@@ -273,8 +273,22 @@ Error EditorExportPlatformWindows::export_project(const Ref<EditorExportPreset> 
 	int export_d3d12 = p_preset->get("application/export_d3d12");
 	bool agility_sdk_multiarch = p_preset->get("application/d3d12_agility_sdk_multiarch");
 	bool include_d3d12_extra_libs = false;
+	const bool uses_atom = String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) == "atom"; // Always uses D3D12.
+	if (uses_atom) {
+		// The files of Atom are the same for the editor and for games.
+		const String atom_path = OS::get_singleton()->get_executable_path().get_base_dir().path_join("atom");
+		if (da->dir_exists(atom_path)) {
+			const String target_path = path.get_base_dir().path_join("atom");
+			if (da->copy_dir(atom_path, target_path) != OK) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not copy \"%s\"."), atom_path));
+				return ERR_CANT_CREATE;
+			}
+		} else {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("Atom was not found at \"%s\", so the game will use Forward+."), atom_path));
+		}
+	}
 	if (export_d3d12 == 0) {
-		include_d3d12_extra_libs = (String(get_project_setting(p_preset, "rendering/rendering_device/driver.windows")) == "d3d12") && (String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) != "gl_compatibility");
+		include_d3d12_extra_libs = (String(get_project_setting(p_preset, "rendering/rendering_device/driver.windows")) == "d3d12" || uses_atom) && (String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) != "gl_compatibility");
 	} else if (export_d3d12 == 1) {
 		include_d3d12_extra_libs = true;
 	}

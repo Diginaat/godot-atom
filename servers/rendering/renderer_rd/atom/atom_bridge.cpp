@@ -30,6 +30,7 @@
 
 #include "atom_bridge.h"
 
+#include "core/io/file_access.h"
 #include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "core/os/semaphore.h"
@@ -193,14 +194,18 @@ static SpeedAtomProbeCamera _to_atom_camera(const AtomCamera &p_camera) {
 	return camera;
 }
 
-// Accepts res:// and user:// paths, absolute paths, and a leading %VARIABLE%.
-static String _path_setting(const String &p_name) {
+// Atom is in the folder "atom" next to the program, unless a setting names another place (to work on Atom itself).
+// Settings accept res:// and user:// paths, absolute paths, and a leading %VARIABLE%.
+static String _path_setting(const String &p_name, const String &p_default = String()) {
 	String path = String(GLOBAL_GET(p_name)).strip_edges();
 	if (path.begins_with("%")) {
 		const int end = path.find_char('%', 1);
 		if (end > 1) {
 			path = OS::get_singleton()->get_environment(path.substr(1, end - 1)) + path.substr(end + 1);
 		}
+	}
+	if (path.is_empty() && !p_default.is_empty()) {
+		return OS::get_singleton()->get_executable_path().get_base_dir().path_join("atom").path_join(p_default);
 	}
 	return path.is_empty() ? path : ProjectSettings::get_singleton()->globalize_path(path).replace_char('\\', '/');
 }
@@ -211,14 +216,14 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 		return Ref<AtomBridge>();
 	}
 
-	const String library_path = _path_setting("rendering/atom/library_path");
-	const CharString engine_path = _path_setting("rendering/atom/engine_path").utf8();
-	const CharString project_path = _path_setting("rendering/atom/project_path").utf8();
+	const String library_path = _path_setting("rendering/atom/library_path", "speed_atom_probe.dll");
+	const CharString engine_path = _path_setting("rendering/atom/engine_path", "engine").utf8();
+	const CharString project_path = _path_setting("rendering/atom/project_path", "project").utf8();
 	const CharString material_map = _path_setting("rendering/atom/material_map").utf8();
 	const CharString model = String(GLOBAL_GET("rendering/atom/model")).utf8();
 	const CharString material = String(GLOBAL_GET("rendering/atom/default_material")).utf8();
-	if (library_path.is_empty() || engine_path.length() == 0 || project_path.length() == 0) {
-		ERR_PRINT("The Atom renderer needs the project settings rendering/atom/library_path, engine_path and project_path.");
+	if (!FileAccess::exists(library_path)) {
+		ERR_PRINT(vformat("Atom was not found at '%s'. The folder \"atom\" belongs next to the Godot program.", library_path));
 		return Ref<AtomBridge>();
 	}
 	if (!library_path.is_absolute_path()) {

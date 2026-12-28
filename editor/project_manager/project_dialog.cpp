@@ -507,6 +507,13 @@ void ProjectDialog::_renderer_selected() {
 				String::utf8("\n•  ") + TTR("Uses RenderingDevice backend.") +
 				String::utf8("\n•  ") + TTR("Slower rendering of simple scenes."));
 		rd_error = !rendering_device_supported;
+	} else if (renderer_type == "atom") {
+		renderer_info->set_text(
+				String::utf8("•  ") + TTR("Supports Windows only.") +
+				String::utf8("\n•  ") + TTR("Advanced 3D graphics, drawn by O3DE's Atom.") +
+				String::utf8("\n•  ") + TTR("Early version: no particles or custom shaders yet.") +
+				String::utf8("\n•  ") + TTR("Uses Direct3D 12."));
+		rd_error = !rendering_device_supported;
 	} else if (renderer_type == "mobile") {
 		renderer_info->set_text(
 				String::utf8("•  ") + TTR("Supports desktop + mobile platforms.") +
@@ -582,7 +589,7 @@ void ProjectDialog::ok_pressed() {
 		EditorSettings::get_singleton()->set("project_manager/default_renderer", renderer_type);
 		EditorSettings::get_singleton()->save();
 
-		if (renderer_type == "forward_plus") {
+		if (renderer_type == "forward_plus" || renderer_type == "atom") {
 			project_features.push_back("Forward Plus");
 		} else if (renderer_type == "mobile") {
 			project_features.push_back("Mobile");
@@ -1139,6 +1146,19 @@ ProjectDialog::ProjectDialog() {
 	if (default_renderer_type == "forward_plus") {
 		rs_button->set_pressed(true);
 	}
+#if defined(RD_ENABLED) && defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
+	rs_button = memnew(CheckBox);
+	rs_button->set_button_group(renderer_button_group);
+	rs_button->set_text("Atom");
+	rs_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	rs_button->set_accessibility_name(TTRC("Renderer:"));
+	rs_button->set_meta(SNAME("rendering_method"), "atom");
+	rs_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_renderer_selected));
+	rvb->add_child(rs_button);
+	if (default_renderer_type == "atom") {
+		rs_button->set_pressed(true);
+	}
+#endif
 	rs_button = memnew(CheckBox);
 	rs_button->set_button_group(renderer_button_group);
 	rs_button->set_text(TTRC("Mobile"));
