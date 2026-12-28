@@ -31,7 +31,7 @@ namespace
     constexpr const char* kSettings = R"json(,
 "Streamer":{"UseAllHardware":false,"ReportHardware":false,"Profiles":{"Generic":{"Stack":{
 "Drive":{"$type":"AZ::IO::WindowsStorageDriveConfig","MaxFileHandles":32,"MaxMetaDataCache":32,"Overcommit":8,
-"EnableFileSharing":false,"EnableUnbufferedReads":true,"MinimalReporting":true},
+"EnableFileSharing":true,"EnableUnbufferedReads":true,"MinimalReporting":true},
 "Splitter":{"$type":"AZ::IO::ReadSplitterConfig","BufferSizeMib":6,"SplitSize":"MaxTransfer","AdjustOffset":true,
 "SplitAlignedRequests":false},
 "Cache":{"$type":"AZ::IO::BlockCacheConfig","CacheSizeMib":10,"BlockSize":"MaxTransfer"},
