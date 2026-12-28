@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/DrawItem.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/CommandList.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/CommandListValidator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ConstantsData.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DrawList.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DrawListContext.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceDrawPacket.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DrawPacket.cpp"

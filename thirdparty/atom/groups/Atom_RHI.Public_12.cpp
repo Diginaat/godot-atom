@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/ShaderResourceGroupDebug.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ShaderResourceGroupInvalidateRegistry.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceShaderResourceGroupPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ShaderResourceGroupPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/MemoryStatisticsBuilder.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceSwapChain.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/SwapChain.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RHISystem.cpp"

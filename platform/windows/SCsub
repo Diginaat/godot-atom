@@ -154,6 +154,14 @@ if env["d3d12"]:
                 Copy("$TARGET", "$SOURCE"),
             )
 
+    # The prepared shaders of the Atom renderer. See atom/pack_data.py.
+    if env.msvc and env["arch"] == "x86_64":
+        env.CommandNoCache(
+            "#bin/atom/assetcatalog.xml",
+            "#thirdparty/atom/data.zip",
+            env.Run(platform_windows_builders.unpack_atom_data),
+        )
+
     # PIX
     if env["use_pix"]:
         pix_dll = "WinPixEventRuntime.dll"

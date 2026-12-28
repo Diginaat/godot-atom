@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Component/EntityBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/EntityIdSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/EntitySerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/EntityUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/NamedEntityId.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/NonUniformScaleBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/TickBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/TransformBus.cpp"

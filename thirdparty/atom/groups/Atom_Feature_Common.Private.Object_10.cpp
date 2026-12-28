@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/ColorGrading/HDRColorGradingSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/Bloom/BloomSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/ChromaticAberration/ChromaticAberrationSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/DepthOfField/DepthOfFieldSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/ExposureControl/ExposureControlSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/FilmGrain/FilmGrainSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/MotionBlur/MotionBlurSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/PaniniProjection/PaniniProjectionSettings.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/EntityVisibilityBoundsUnionSystem.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/EntityVisibilityQuery.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/OcclusionBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/VisibilityDebug.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/VisibleGeometryBus.cpp"
+#include "../Code/Framework/AzFramework/Platform/Windows/AzFramework/Asset/AssetSystemComponentHelper_Windows.cpp"
+#include "../Code/Framework/AzFramework/Platform/Windows/AzFramework/Device/DeviceAttributesCommon_Win.cpp"

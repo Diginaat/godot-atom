@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/IO/SystemFile_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/IO/Streamer/StorageDrive_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/IO/Streamer/StorageDriveConfig_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/IO/Streamer/StreamerConfiguration_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/IPC/SharedMemory_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/Math/Random_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/Module/Internal/ModuleManagerSearchPathTool_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Module/DynamicModuleHandle_WinAPI.cpp"

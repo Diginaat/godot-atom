@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/GeometryView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceDrawPacketBuilder.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DrawPacketBuilder.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Device.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceObject.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/MultiDeviceObject.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/CommandQueue.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ValidationLayer.cpp"

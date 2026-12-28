@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/DeferredMaterial/DeferredDrawPacket.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DeferredMaterial/DeferredDrawPacketManager.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DeferredMaterial/DeferredMeshDrawPacket.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DeferredMaterial/DeferredMaterialFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/AcesOutputTransformPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/AcesOutputTransformLutPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/ApplyShaperLookupTablePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/DisplayMapperPass.cpp"

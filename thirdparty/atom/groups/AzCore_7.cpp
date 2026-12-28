@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/IO/Compressor.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/CompressorStream.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/CompressorZLib.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/CompressorZStd.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/FileIO.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/FileReader.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/IOUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/IStreamerTypes.cpp"

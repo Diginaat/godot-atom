@@ -269,9 +269,9 @@ typedef struct SpeedAtomProbeConfig {
     uint32_t struct_size;             /* 0: sizeof(SpeedAtomProbeConfig) = 144 */
     uint32_t abi_version;             /* 4: SPEED_ATOM_PROBE_ABI_VERSION (2) */
     SpeedAtomLuid required_luid;      /* 8: compared with selected DX12 adapter LUID before scene/assets */
-    const char* engine_path;          /* 16: required absolute (e.g. C:/Repo/o3de) */
-    const char* project_path;         /* 24: required absolute (cooked catalog at <project>/Cache/pc) */
-    const char* regset_file_path;     /* 32: optional (NULL = none); merged via --regset-file=<path> */
+    const char* user_path;            /* 16: required absolute; writable, for the driver's shader cache */
+    const char* data_path;            /* 24: required absolute; the folder with assetcatalog.xml */
+    const char* reserved_path;        /* 32: NULL */
     const SpeedAtomProbeMeshDesc* meshes; /* 40: array or NULL iff mesh_count == 0 */
     uint32_t mesh_count;              /* 48: 1..64 required for the RPI producer (0 + NULL meshes -> UNSUPPORTED) */
     uint32_t ring_depth;              /* 52: 0 = default 3, else 1..3 */
@@ -304,7 +304,7 @@ SPEED_ATOM_PROBE_STATIC_ASSERT(sizeof(SpeedAtomProbeCamera) == 48, "SpeedAtomPro
 SPEED_ATOM_PROBE_STATIC_ASSERT(sizeof(SpeedAtomProbeMeshDesc) == 32, "SpeedAtomProbeMeshDesc size");
 SPEED_ATOM_PROBE_STATIC_ASSERT(sizeof(SpeedAtomProbeConfig) == 144, "SpeedAtomProbeConfig size");
 SPEED_ATOM_PROBE_STATIC_ASSERT(offsetof(SpeedAtomProbeConfig, required_luid) == 8, "Config.required_luid");
-SPEED_ATOM_PROBE_STATIC_ASSERT(offsetof(SpeedAtomProbeConfig, engine_path) == 16, "Config.engine_path");
+SPEED_ATOM_PROBE_STATIC_ASSERT(offsetof(SpeedAtomProbeConfig, user_path) == 16, "Config.user_path");
 SPEED_ATOM_PROBE_STATIC_ASSERT(offsetof(SpeedAtomProbeConfig, meshes) == 40, "Config.meshes");
 SPEED_ATOM_PROBE_STATIC_ASSERT(offsetof(SpeedAtomProbeConfig, camera) == 64, "Config.camera");
 SPEED_ATOM_PROBE_STATIC_ASSERT(offsetof(SpeedAtomProbeConfig, light_lux) == 112, "Config.light_lux");

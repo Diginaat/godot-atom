@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptSystemBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptSystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptTimePoint.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptProperty.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptPropertySerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptPropertyTable.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptPropertyWatcherBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptDebug.cpp"

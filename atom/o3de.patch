@@ -2353,6 +2353,57 @@ index d2ac84a859..29609705ac 100644
  
              AZ::Render::DisplayMapperParameters m_displayMapperParameters = {};
  
+diff --git a/Gems/Atom/Feature/Common/Code/Source/FrameCaptureSystemComponent.cpp b/Gems/Atom/Feature/Common/Code/Source/FrameCaptureSystemComponent.cpp
+index 9bcd410858..f1f60ef65c 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/FrameCaptureSystemComponent.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/FrameCaptureSystemComponent.cpp
+@@ -45,8 +45,10 @@
+ // blocks building against a modern system libtiff. Every O3DE tiffio.h
+ // consumer uses the C99 names, so opt out of the legacy ones entirely.
+ // No-op for older libtiff (the guard is simply not consulted).
++#if !defined(ATOM_WITHOUT_TIFF)
+ #define TIFF_DISABLE_DEPRECATED
+ #include <tiffio.h>
++#endif
+ 
+ namespace AZ
+ {
+@@ -171,6 +173,12 @@ namespace AZ
+             return FrameCaptureOutputResult{FrameCaptureResult::InternalError, "Unable to save frame capture output to '" + outputFilePath + "'"};
+         }
+ 
++#if defined(ATOM_WITHOUT_TIFF)
++        FrameCaptureOutputResult TiffFrameCaptureOutput(const AZStd::string&, const AZ::RPI::AttachmentReadback::ReadbackResult&)
++        {
++            return FrameCaptureOutputResult{ FrameCaptureResult::UnsupportedFormat, "This build cannot save tif files" };
++        }
++#else
+         FrameCaptureOutputResult TiffFrameCaptureOutput(
+             const AZStd::string& outputFilePath, const AZ::RPI::AttachmentReadback::ReadbackResult& readbackResult)
+         {
+@@ -212,6 +220,7 @@ namespace AZ
+             return success ? FrameCaptureOutputResult{ FrameCaptureResult::Success, AZStd::nullopt }
+                            : FrameCaptureOutputResult{ FrameCaptureResult::InternalError, "Unable to save tif frame capture output to " + outputFilePath };
+         }
++#endif
+ 
+         class FrameCaptureNotificationBusHandler final
+             : public FrameCaptureNotificationBus::MultiHandler // Use multi handler as it has to handle all use cases
+diff --git a/Gems/Atom/Feature/Common/Code/Source/ImGui/ImGuiPass.cpp b/Gems/Atom/Feature/Common/Code/Source/ImGui/ImGuiPass.cpp
+index 45443d4141..d9b5c4e624 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/ImGui/ImGuiPass.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/ImGui/ImGuiPass.cpp
+@@ -303,9 +303,7 @@ namespace AZ
+ 
+             auto& io = ImGui::GetIO();
+             io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+-#if defined(AZ_TRAIT_IMGUI_INI_FILENAME)
+-            io.IniFilename = AZ_TRAIT_IMGUI_INI_FILENAME;
+-#endif
++            io.IniFilename = nullptr; // Would be written into the current folder, which can be the user's project.
+ 
+             // ImGui IO Setup
+             {
 diff --git a/Gems/Atom/Feature/Common/Code/Source/ImageBasedLights/ImageBasedLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/ImageBasedLights/ImageBasedLightFeatureProcessor.cpp
 index 51a20aec13..a34114fe17 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/ImageBasedLights/ImageBasedLightFeatureProcessor.cpp

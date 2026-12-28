@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/AliasedHeap.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/AliasingBarrierTracker.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/AsyncUploadQueue.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Buffer.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/BufferMemoryAllocator.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/BufferD3D12MemoryAllocator.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/BufferMemoryView.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/BufferPool.cpp"

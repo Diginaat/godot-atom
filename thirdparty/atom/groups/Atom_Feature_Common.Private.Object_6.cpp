@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/DisplayMapperFullScreenPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/BakeAcesOutputTransformLutPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ImGui/ImGuiSystemComponent.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/GradientGlobalIllumination/GradientGlobalIlluminationCubemapPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/GradientGlobalIllumination/GradientGlobalIlluminationFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ImageBasedLights/ImageBasedLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/LookupTable/LookupTableAsset.cpp"

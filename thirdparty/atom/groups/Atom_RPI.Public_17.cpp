@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/SlowClearPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/DownsampleMipChainPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/DownsampleSinglePassLuminancePass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/ImageAttachmentPreviewPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/EnvironmentCubeMapPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/MSAAResolveFullScreenPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/RenderToTexturePass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/SelectorPass.cpp"

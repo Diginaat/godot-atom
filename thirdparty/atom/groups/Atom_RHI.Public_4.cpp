@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/Factory.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceFence.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Fence.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/BufferFrameAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ImageFrameAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/SwapChainFrameAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraph.cpp"

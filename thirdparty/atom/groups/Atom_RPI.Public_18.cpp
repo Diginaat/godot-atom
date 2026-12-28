@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Specific/SwapChainPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/ShaderVariant.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/ShaderReloadDebugTracker.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/ShaderResourceGroup.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/ShaderResourceGroupPool.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/ShaderSystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Shader/ShaderVariantAsyncLoader.cpp"

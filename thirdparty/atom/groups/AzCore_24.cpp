@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Serialization/PointerObject.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/SerializeContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/SerializeContextEnum.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/DataPatch.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/DataPatchUpgradeManager.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/AnySerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/ArraySerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/BaseJsonSerializer.cpp"

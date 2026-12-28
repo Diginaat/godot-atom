@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Input/Events/InputChannelEventListener.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Events/InputChannelEventSink.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Events/InputTextEventListener.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Mappings/InputMapping.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Mappings/InputMappingAnd.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Mappings/InputMappingOr.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/System/InputSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/FileTag/FileTag.cpp"

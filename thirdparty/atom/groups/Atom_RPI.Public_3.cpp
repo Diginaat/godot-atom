@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/ResourcePoolAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/AttachmentImageAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/AttachmentImageAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/Image.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/ImageAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/ImageMipChainAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/ImageMipChainAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/ImageSystemDescriptor.cpp"

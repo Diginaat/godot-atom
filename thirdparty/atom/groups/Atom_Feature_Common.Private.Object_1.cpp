@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/AuxGeom/FixedShapeProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ColorGrading/LutGenerationPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/CapsuleLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/CascadedShadowmapsPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/CoreLightsSystemComponent.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/DiskLightFeatureProcessor.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderOutputContract.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderVariantKey.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderVariantTreeAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderVariantAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/PrecompiledShaderAssetSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/System/AnyAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/System/AssetAliases.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/System/PipelineRenderSettings.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Physics/RigidBodyBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Shape.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/ShapeConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/SystemBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/ColliderComponentBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/RagdollPhysicsBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/CharacterPhysicsDataBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/CharacterBus.cpp"

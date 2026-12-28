@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/ScreenSpace/DeferredFogSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ScreenSpace/DeferredFogPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Shadows/FullscreenShadowPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Shadows/ProjectedShadowFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshComputePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshDispatchItem.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshOutputStreamManager.cpp"

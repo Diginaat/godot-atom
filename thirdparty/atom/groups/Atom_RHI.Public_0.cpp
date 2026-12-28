@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/Allocator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FreeListAllocator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/LinearAllocator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/PoolAllocator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceBuffer.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Buffer.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/BufferView.cpp"

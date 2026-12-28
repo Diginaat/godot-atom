@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Material/TextureSamplerRegistry.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialTextureRegistry.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Model/Model.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLodUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelSystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelTagSystemComponent.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Model/UvStreamTangentBitmask.cpp"

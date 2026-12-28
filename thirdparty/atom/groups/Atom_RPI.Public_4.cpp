@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/StreamingImageAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/StreamingImageAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/StreamingImageAssetHandler.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/StreamingImageControllerAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/StreamingImagePoolAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Image/StreamingImagePoolAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialPropertyValue.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialAsset.cpp"

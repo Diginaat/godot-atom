@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Module/DynamicModuleHandle.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/EBusInstantiations.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/Environment.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/Module.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/ModuleManagerBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/ModuleManager.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/Internal/ModuleManagerSearchPathTool.cpp"
+#include "../Code/Framework/AzCore/AzCore/Name/Name.cpp"

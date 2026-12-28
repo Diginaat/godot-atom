@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelAnalog.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelAnalogWithPosition2D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelAxis1D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelAxis2D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelAxis3D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelDelta.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelDeltaWithSharedPosition2D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelDigital.cpp"

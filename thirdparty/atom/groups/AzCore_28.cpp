@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Settings/ConfigParser.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/ConfigurableStack.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistry.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistryConsoleUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistryImpl.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistryMergeUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistryOriginTracker.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistryScriptUtils.cpp"

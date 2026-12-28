@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Ragdoll.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Utils.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/ClassConverters.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/WindBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Process/ProcessCommunicator.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Process/ProcessWatcher.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Process/ProcessCommunicatorTracePrinter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/ProjectManager/ProjectManager.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/DescriptorContext.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/DescriptorPool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Device.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/DispatchRaysIndirectBuffer.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/DX12.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Fence.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphCompiler.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroup.cpp"

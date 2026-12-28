@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Asset/Benchmark/BenchmarkSettingsAsset.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/CommandLine/CommandRegistrationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Device/DeviceAttributeDeviceModel.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Device/DeviceAttributeRAM.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Device/DeviceAttributeGPUModel.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Device/DeviceAttributesSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ViewportBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ViewportColors.cpp"

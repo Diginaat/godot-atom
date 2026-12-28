@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/FileRequest.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/FullFileDecompressor.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/ReadSplitter.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/RequestPath.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/Scheduler.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/Statistics.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/StorageDrive.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/StreamerConfiguration.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Name/NameDictionary.cpp"
+#include "../Code/Framework/AzCore/AzCore/Name/NameJsonSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Name/NameSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Name/Internal/NameData.cpp"
+#include "../Code/Framework/AzCore/AzCore/NativeUI/NativeUISystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/NativeUI/NativeUIRequests.cpp"
+#include "../Code/Framework/AzCore/AzCore/Platform.cpp"
+#include "../Code/Framework/AzCore/AzCore/PlatformId/PlatformDefaults.cpp"

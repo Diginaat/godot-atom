@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialTypeAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialTypeAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialFunctor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialVersionUpdate.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Pass/PassAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Pass/PassAttachmentReflect.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Pass/PassData.cpp"

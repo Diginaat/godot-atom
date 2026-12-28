@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/DOM/DomPatch.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomPath.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomValue.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomValueWriter.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomVisitor.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomComparison.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/Backends/JSON/JsonSerializationUtils.cpp"

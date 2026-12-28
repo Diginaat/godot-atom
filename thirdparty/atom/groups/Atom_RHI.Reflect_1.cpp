@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/BufferDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/BufferViewDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/BufferPoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Scissor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Viewport.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/DeviceDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageSubresource.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/3rdParty/ACES/ACES/Aces.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ACES/AcesDisplayMapperFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/PhotometricValue.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/DisplayMapper/DisplayMapperConfigurationDescriptor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/LightingChannel/LightingChannelConfiguration.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/MorphTargets/MorphTargetInputBuffers.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Material/ConvertEmissiveUnitFunctor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingPass.cpp"

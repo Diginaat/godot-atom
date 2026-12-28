@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/JointConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/CollisionConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/RigidBodyConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/StaticRigidBodyConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/SceneConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/SimulatedBodyConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Configuration/SystemConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/DebugDraw/CharacterPhysicsDebugDraw.cpp"

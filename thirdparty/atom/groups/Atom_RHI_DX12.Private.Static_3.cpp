@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroupBase.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroupMerged.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuter.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/HeapAllocator.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Image.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/ImagePool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/ImageView.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/IndirectBufferSignature.cpp"

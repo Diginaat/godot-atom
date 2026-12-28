@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Math/MathReflection.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MathScriptHelpers.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MathUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MathMatrixSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MathStringConversions.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MathVectorSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Matrix3x3.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Matrix3x4.cpp"

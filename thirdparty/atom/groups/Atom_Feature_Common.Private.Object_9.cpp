@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/MorphTargets/MorphTargetDispatchItem.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/OcclusionCullingPlane/OcclusionCullingPlaneFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/OcclusionCullingPlane/OcclusionCullingPlane.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Silhouette/SilhouetteFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Silhouette/SilhouetteCompositePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/PostProcessBase.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/PostProcessFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/PostProcessSettings.cpp"

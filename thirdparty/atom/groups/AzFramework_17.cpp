@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Physics/SimulatedBodies/RigidBody.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/SimulatedBodies/StaticRigidBody.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/PhysicsSystem.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/PhysicsScene.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/AnimationConfiguration.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Character.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/CollisionBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/NameConstants.cpp"

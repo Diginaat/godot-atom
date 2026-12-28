@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/CubeMapCapture/CubeMapCaptureFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CubeMapCapture/CubeMapCapture.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CubeMapCapture/CubeMapRenderer.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Debug/RayTracingDebugFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Debug/RenderDebugFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Debug/RenderDebugSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Decals/DecalTextureArray.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Decals/DecalTextureArrayFeatureProcessor.cpp"

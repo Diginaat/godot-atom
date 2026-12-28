@@ -1,0 +1,6 @@
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Symbol/SymbolPlatform_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/NativeUI/NativeUISystemComponent_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/Platform_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/std/time_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Utils/Utils_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/Utils/Utils_Windows.cpp"

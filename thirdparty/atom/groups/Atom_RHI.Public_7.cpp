@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceStreamingImagePool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceIndirectBufferSignature.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/IndirectBufferSignature.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceIndirectBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/IndirectBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceIndirectBufferWriter.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/IndirectBufferWriter.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Utils/Code/Source/ImGuiGpuProfiler.cpp"
+#include "../Gems/Atom/Utils/Code/Source/DdsFile.cpp"
+#include "../Gems/Atom/Utils/Code/Source/ImageComparison.cpp"
+#include "../Gems/Atom/Utils/Code/Source/MaterialUtils.cpp"
+#include "../Gems/Atom/Utils/Code/Source/PngFile.cpp"
+#include "../Gems/Atom/Utils/Code/Source/PpmFile.cpp"
+#include "../Gems/Atom/Utils/Code/Source/Utils.cpp"
+#include "../Gems/Atom/Utils/Code/Source/AssetCollectionAsyncLoader.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Math/Sfmt.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/ShapeIntersection.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Spline.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Transform.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/TransformSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Uuid.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/UuidSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Vector2.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Components/NonUniformScaleComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/AdapterBuilder.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/AggregateAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/BasicAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/DocumentAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/DocumentSchema.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/ExpanderSettings.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/FilterAdapter.cpp"

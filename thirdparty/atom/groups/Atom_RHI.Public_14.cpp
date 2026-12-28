@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceRayTracingPipelineState.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RayTracingPipelineState.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceRayTracingShaderTable.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RayTracingShaderTable.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceRayTracingBufferPools.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RayTracingBufferPools.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/SpecializationConstant.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RayTracingCompactionQueryPool.cpp"

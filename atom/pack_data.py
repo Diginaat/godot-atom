@@ -1,0 +1,91 @@
+#!/usr/bin/env python
+"""Packs the prepared files that Atom reads while running into thirdparty/atom/data.zip.
+
+Only needed after a change to Atom's shaders, passes or materials; building Godot unpacks the archive next to the program.
+Usage: python atom/pack_data.py <Cache/pc folder made by O3DE's asset tool>
+"""
+
+import os
+import re
+import sys
+import zipfile
+
+# Text versions of the shaders, meshes and settings of O3DE's tools are not used while running.
+EXTENSIONS = {
+    ".attimage",
+    ".azasset",
+    ".azbuffer",
+    ".azmaterial",
+    ".azmaterialtype",
+    ".azshader",
+    ".azshadervariant",
+    ".azshadervarianttree",
+    ".imagemipchain",
+    ".luac",
+    ".pass",
+    ".pool",
+    ".resourcepool",
+    ".streamingimage",
+    ".streamingimagepool",
+}
+# Example content and files of O3DE's editors.
+SKIPPED_FOLDERS = {
+    "assets",
+    "colorgrading",
+    "editor",
+    "envhdri",
+    "icons",
+    "levelassets",
+    "lightingpresets",
+    "materialcanvas",
+    "materialeditor",
+    "models",
+    "objects",
+    "passcanvas",
+    "prefabs",
+    "test",
+    "ui",
+}
+
+
+# Shaders for graphics interfaces that Atom does not use here.
+SKIPPED_NAMES = re.compile(r"_(vulkan|null)_\d+\.azshadervariant$")
+
+
+def without_home(data):
+    """Shaders contain the full path of their source. Replaces the user's folder; the formats need the same length."""
+    home = os.path.expanduser("~").replace("\\", "/").encode()
+    pattern = rb"[/\\]+".join(re.escape(part) for part in home.split(b"/"))
+    return re.sub(pattern, lambda match: b"C:/".ljust(len(match[0]), b"_"), data, flags=re.IGNORECASE)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    source = os.path.normpath(sys.argv[1])
+    target = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "thirdparty", "atom", "data.zip"))
+    files = ["assetcatalog.xml"]
+    for root, folders, names in os.walk(source):
+        if root == source:
+            folders[:] = [folder for folder in folders if folder.lower() not in SKIPPED_FOLDERS]
+        folders.sort()
+        if root != source:
+            files += [
+                os.path.relpath(os.path.join(root, name), source)
+                for name in sorted(names)
+                if os.path.splitext(name)[1].lower() in EXTENSIONS and not SKIPPED_NAMES.search(name)
+            ]
+    size = 0
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for file in files:
+            path = os.path.join(source, file)
+            size += os.path.getsize(path)
+            # A fixed date, so that the same files give the same archive.
+            info = zipfile.ZipInfo(file.replace("\\", "/"), (2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with open(path, "rb") as data:
+                archive.writestr(info, without_home(data.read()))
+    print(f"{len(files)} files, {size / 1e6:.1f} MB, packed {os.path.getsize(target) / 1e6:.1f} MB")
+
+
+main()

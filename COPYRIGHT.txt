@@ -213,6 +213,11 @@ Comment: Arm ASTC Encoder
 Copyright: 2011-2025, Arm Limited
 License: Apache-2.0
 
+Files: thirdparty/atom/*
+Comment: Open 3D Engine, Atom renderer. The libraries in thirdparty/atom/libraries have their own licenses.
+Copyright: Contributors to the Open 3D Engine Project
+License: Apache-2.0 or Expat
+
 Files: thirdparty/basis_universal/*
 Comment: Basis Universal
 Copyright: 2019-2025, Binomial LLC.

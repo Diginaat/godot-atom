@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Memory/Memory.cpp"
+#include "../Code/Framework/AzCore/AzCore/Memory/MimallocAllocator.cpp"
+#include "../Code/Framework/AzCore/AzCore/Metrics/EventLoggerFactoryImpl.cpp"
+#include "../Code/Framework/AzCore/AzCore/Metrics/EventLoggerReflectUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Metrics/EventLoggerUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Metrics/JsonTraceEventLogger.cpp"
+#include "../Code/Framework/AzCore/AzCore/Metrics/IEventLogger.cpp"
+#include "../Code/Framework/AzCore/AzCore/Module/AZStdInstantiations.cpp"

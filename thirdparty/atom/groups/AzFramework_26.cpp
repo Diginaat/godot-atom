@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelDigitalWithPosition2D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelDigitalWithSharedModifierKeyStates.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelDigitalWithSharedPosition2D.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelId.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannelQuaternion.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Contexts/InputContext.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Contexts/InputContextComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/InputDevice.cpp"

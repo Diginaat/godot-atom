@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/FileTag/FileTagBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/FileTag/FileTagComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/UnitTest/TestDebugDisplayRequests.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Slice/SliceEntityBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Slice/SliceInstantiationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Slice/SliceInstantiationTicket.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/BoundsBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Visibility/EntityBoundsUnionBus.cpp"

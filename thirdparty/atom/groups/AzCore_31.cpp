@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Symbol/Internal/SymbolTable.cpp"
+#include "../Code/Framework/AzCore/AzCore/Symbol/Symbol.cpp"
+#include "../Code/Framework/AzCore/AzCore/Symbol/SymbolJsonSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Symbol/SymbolSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Task/Internal/Task.cpp"
+#include "../Code/Framework/AzCore/AzCore/Task/TaskExecutor.cpp"
+#include "../Code/Framework/AzCore/AzCore/Task/TaskGraph.cpp"
+#include "../Code/Framework/AzCore/AzCore/Task/TaskGraphSystemComponent.cpp"

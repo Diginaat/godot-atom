@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Math/Vector3.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Vector4.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/VectorN.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/VertexContainer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Memory/AllocationRecords.cpp"
+#include "../Code/Framework/AzCore/AzCore/Memory/AllocatorBase.cpp"
+#include "../Code/Framework/AzCore/AzCore/Memory/AllocatorManager.cpp"
+#include "../Code/Framework/AzCore/AzCore/Memory/AllocatorTrackingRecorder.cpp"

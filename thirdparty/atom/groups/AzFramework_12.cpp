@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Logging/StartupLogSinkReporter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Logging/MissingAssetLogger.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Logging/MissingAssetNotificationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Scene/Scene.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Scene/SceneSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Script/ScriptComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Script/ScriptDebugAgentBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Script/ScriptDebugMsgReflection.cpp"

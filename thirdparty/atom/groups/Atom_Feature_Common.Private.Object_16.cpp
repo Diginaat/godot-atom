@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/TaaPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/WhiteBalancePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingAccelerationStructurePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ReflectionProbe/ReflectionProbeFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ReflectionProbe/ReflectionProbe.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SpecularReflections/SpecularReflectionsFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ReflectionScreenSpace/ReflectionScreenSpacePass.cpp"

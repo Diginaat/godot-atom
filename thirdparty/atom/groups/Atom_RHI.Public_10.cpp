@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/ResourceView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ResourceViewCache.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceResourceView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceResourcePool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ResourcePool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ResourcePoolDatabase.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Scope.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ScopeProducer.cpp"

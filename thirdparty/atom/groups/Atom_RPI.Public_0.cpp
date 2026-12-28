@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Base.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/FeatureProcessorDescriptor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/GpuQuerySystemDescriptor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/RPISystemDescriptor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Asset/AssetReference.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Asset/AssetUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Asset/BuiltInAssetHandler.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Buffer/BufferAsset.cpp"

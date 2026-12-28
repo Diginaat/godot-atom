@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/ScriptCanvas/ScriptCanvasOnDemandNames.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/DataOverlayProviderMsgs.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/DynamicSerializableField.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/EnumConstantJsonSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/EditContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Locale.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/SerializationUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/ObjectStream.cpp"

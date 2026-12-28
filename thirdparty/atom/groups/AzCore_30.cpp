@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceMetadataInfoComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/Socket/AzSocket.cpp"
+#include "../Code/Framework/AzCore/AzCore/State/HSM.cpp"
+#include "../Code/Framework/AzCore/AzCore/Statistics/RunningStatistic.cpp"
+#include "../Code/Framework/AzCore/AzCore/Statistics/StatisticalProfilerProxySystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/StringFunc/StringFunc.cpp"
+#include "../Code/Framework/AzCore/AzCore/Symbol/Internal/SymbolArena.cpp"
+#include "../Code/Framework/AzCore/AzCore/Symbol/Internal/SymbolGroup.cpp"

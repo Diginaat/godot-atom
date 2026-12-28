@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ConstantsLayout.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/PipelineLayoutDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderStageFunction.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderDataMappings.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderResourceGroupLayout.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderResourceGroupLayoutDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderResourceGroupPoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/SwapChainDescriptor.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/AsyncWorkQueue.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/AliasedHeap.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/AliasingBarrierTracker.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceTransientAttachmentPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/TransientAttachmentPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RHIUtils.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceRayTracingAccelerationStructure.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/RayTracingAccelerationStructure.cpp"

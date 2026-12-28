@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/FastDepthAwareBlurPasses.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/GtaoPasses.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/HDRColorGradingPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/LookModificationCompositePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/LookModificationTransformPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/LuminanceHistogramGeneratorPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/NewDepthOfFieldPasses.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.cpp"

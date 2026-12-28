@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldBokehBlurPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldMaskPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldParentPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldReadBackFocusDepthPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldWriteFocusDepthFromGpuPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldCopyFocusDepthToCpuPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthUpsamplePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/EyeAdaptationPass.cpp"

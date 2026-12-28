@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/Object.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/PageTileAllocator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/PhysicalDevice.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DevicePipelineLibrary.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/PipelineLibrary.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DevicePipelineState.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/PipelineState.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp"

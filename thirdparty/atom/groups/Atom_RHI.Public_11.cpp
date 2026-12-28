@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/BufferScopeAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ImageScopeAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ResolveScopeAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ScopeAttachment.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceShaderResourceGroup.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ShaderResourceGroup.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceShaderResourceGroupData.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ShaderResourceGroupData.cpp"

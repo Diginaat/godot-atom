@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorMethodImpl.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/ChronoReflection.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/ReflectContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/ReflectionManager.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/TypeInfo.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptAsset.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/Script/ScriptContextDebug.cpp"

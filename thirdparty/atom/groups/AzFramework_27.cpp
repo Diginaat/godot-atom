@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/InputDeviceId.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/Gamepad/InputDeviceGamepad.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/Keyboard/InputDeviceKeyboard.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/Motion/InputDeviceMotion.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/Mouse/InputDeviceMouse.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/VirtualKeyboard/InputDeviceVirtualKeyboard.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Devices/Touch/InputDeviceTouch.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Events/InputChannelEventFilter.cpp"

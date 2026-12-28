@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Quality/QualityCVarGroup.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Quality/QualitySystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Quality/QualitySystemBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Render/GameIntersectorComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Render/GeometryIntersectionBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Render/Intersector.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Render/RenderSystemBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/RootSpawnableInterface.cpp"

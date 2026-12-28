@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/AmbientOcclusion/AoSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/WhiteBalance/WhiteBalanceSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/Vignette/VignetteSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcess/LookModification/LookModificationSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/AoParentPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomDownsamplePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomBlurPass.cpp"

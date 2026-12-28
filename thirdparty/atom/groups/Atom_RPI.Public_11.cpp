@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/ViewportContextManager.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/VisibleObjectContext.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/WindowContext.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/AuxGeomFeatureProcessorInterface.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Buffer/Buffer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Buffer/BufferPool.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Buffer/BufferSystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Buffer/RingBuffer.cpp"

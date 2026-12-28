@@ -30,14 +30,15 @@
 
 #include "atom_bridge.h"
 
-#include "core/io/file_access.h"
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/os/semaphore.h"
 #include "core/os/thread.h"
 #include "servers/rendering/rendering_device.h"
 
-#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
+#ifdef ATOM_ENABLED
 
 #include "speed_atom_scene.h"
 
@@ -49,15 +50,16 @@
 
 using Microsoft::WRL::ComPtr;
 
+extern "C" void *speed_atom_find_function(const char *p_name);
+
 static constexpr uint32_t RING_DEPTH = SPEED_ATOM_PROBE_MAX_SLOTS;
 static constexpr int MIN_SIZE = 64;
 static constexpr int MAX_SIZE = 3840;
 static constexpr DWORD GPU_IDLE_TIMEOUT_MS = 5000;
 
-// With rendering/atom/render_ahead one thread renders Atom's next frame while Godot works on its own. The library is
+// With rendering/atom/render_ahead one thread renders Atom's next frame while Godot works on its own. Atom is
 // never entered by two threads at once: everything else waits for this thread to become idle first.
 struct AtomBridgeData {
-	HMODULE library = nullptr;
 	void *instance = nullptr;
 	ComPtr<ID3D12Device> device;
 	ComPtr<ID3D12CommandQueue> queue;
@@ -68,7 +70,6 @@ struct AtomBridgeData {
 	uint64_t textures_written_frame = 0;
 	bool textures_written = false; // Atom does not know it yet.
 
-	decltype(&speed_atom_probe_abi_version) abi_version = nullptr;
 	decltype(&speed_atom_probe_create_ex) create = nullptr;
 	decltype(&speed_atom_probe_destroy) destroy = nullptr;
 	decltype(&speed_atom_probe_viewport_create) viewport_create = nullptr;
@@ -119,7 +120,7 @@ struct AtomBridgeData {
 
 	template <typename T>
 	bool load_symbol(T &r_function, const char *p_name) {
-		r_function = reinterpret_cast<T>(reinterpret_cast<void *>(GetProcAddress(library, p_name)));
+		r_function = reinterpret_cast<T>(speed_atom_find_function(p_name));
 		return r_function != nullptr;
 	}
 
@@ -149,9 +150,6 @@ struct AtomBridgeData {
 		}
 		if (instance) {
 			destroy(instance);
-		}
-		if (library) {
-			FreeLibrary(library);
 		}
 	}
 };
@@ -194,18 +192,14 @@ static SpeedAtomProbeCamera _to_atom_camera(const AtomCamera &p_camera) {
 	return camera;
 }
 
-// Atom is in the folder "atom" next to the program, unless a setting names another place (to work on Atom itself).
-// Settings accept res:// and user:// paths, absolute paths, and a leading %VARIABLE%.
-static String _path_setting(const String &p_name, const String &p_default = String()) {
+// Accepts res:// and user:// paths, absolute paths, and a leading %VARIABLE%.
+static String _path_setting(const String &p_name) {
 	String path = String(GLOBAL_GET(p_name)).strip_edges();
 	if (path.begins_with("%")) {
 		const int end = path.find_char('%', 1);
 		if (end > 1) {
 			path = OS::get_singleton()->get_environment(path.substr(1, end - 1)) + path.substr(end + 1);
 		}
-	}
-	if (path.is_empty() && !p_default.is_empty()) {
-		return OS::get_singleton()->get_executable_path().get_base_dir().path_join("atom").path_join(p_default);
 	}
 	return path.is_empty() ? path : ProjectSettings::get_singleton()->globalize_path(path).replace_char('\\', '/');
 }
@@ -216,20 +210,19 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 		return Ref<AtomBridge>();
 	}
 
-	const String library_path = _path_setting("rendering/atom/library_path", "speed_atom_probe.dll");
-	const CharString engine_path = _path_setting("rendering/atom/engine_path", "engine").utf8();
-	const CharString project_path = _path_setting("rendering/atom/project_path", "project").utf8();
+	// Atom's prepared shaders are next to the program. The graphics driver's version of them is kept for all projects together.
+	const String data_dir = OS::get_singleton()->get_executable_path().get_base_dir().path_join("atom");
+	if (!FileAccess::exists(data_dir.path_join("assetcatalog.xml"))) {
+		ERR_PRINT(vformat("Atom's shaders were not found in '%s'. This folder belongs next to the Godot program.", data_dir));
+		return Ref<AtomBridge>();
+	}
+	const String user_dir = OS::get_singleton()->get_cache_path().path_join("godot_atom");
+	DirAccess::make_dir_recursive_absolute(user_dir);
+	const CharString data_path = data_dir.utf8();
+	const CharString user_path = user_dir.utf8();
 	const CharString material_map = _path_setting("rendering/atom/material_map").utf8();
 	const CharString model = String(GLOBAL_GET("rendering/atom/model")).utf8();
 	const CharString material = String(GLOBAL_GET("rendering/atom/default_material")).utf8();
-	if (!FileAccess::exists(library_path)) {
-		ERR_PRINT(vformat("Atom was not found at '%s'. The folder \"atom\" belongs next to the Godot program.", library_path));
-		return Ref<AtomBridge>();
-	}
-	if (!library_path.is_absolute_path()) {
-		ERR_PRINT("rendering/atom/library_path must be an absolute path: " + library_path);
-		return Ref<AtomBridge>();
-	}
 
 	Ref<AtomBridge> bridge;
 	bridge.instantiate();
@@ -247,17 +240,6 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 	data.luid.low = luid.LowPart;
 	data.luid.high = luid.HighPart;
 
-	// The altered search path makes the O3DE libraries next to this one resolvable.
-	const String native_path = library_path.replace_char('/', '\\');
-	data.library = LoadLibraryExW((LPCWSTR)native_path.utf16().get_data(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-	if (!data.library) {
-		ERR_PRINT(vformat("Cannot load the Atom library '%s' (Windows error %d).", library_path, (int64_t)GetLastError()));
-		return Ref<AtomBridge>();
-	}
-	if (!data.load_symbol(data.abi_version, "speed_atom_probe_abi_version") || data.abi_version() != SPEED_ATOM_PROBE_ABI_VERSION) {
-		ERR_PRINT(vformat("The Atom library '%s' has another interface version; expected %d.", library_path, SPEED_ATOM_PROBE_ABI_VERSION));
-		return Ref<AtomBridge>();
-	}
 	if (!data.load_symbol(data.create, "speed_atom_probe_create_ex") ||
 			!data.load_symbol(data.destroy, "speed_atom_probe_destroy") ||
 			!data.load_symbol(data.viewport_create, "speed_atom_probe_viewport_create") ||
@@ -269,7 +251,7 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats") ||
 			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing") ||
 			!data.load_symbol(data.viewport_share_depth, "speed_atom_scene_viewport_share_depth")) {
-		ERR_PRINT(vformat("The Atom library '%s' is missing functions.", library_path));
+		ERR_PRINT("Atom is missing functions.");
 		return Ref<AtomBridge>();
 	}
 
@@ -283,8 +265,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 	config.struct_size = sizeof(config);
 	config.abi_version = SPEED_ATOM_PROBE_ABI_VERSION;
 	config.required_luid = data.luid;
-	config.engine_path = engine_path.get_data();
-	config.project_path = project_path.get_data();
+	config.user_path = user_path.get_data();
+	config.data_path = data_path.get_data();
 	if (model.length()) {
 		config.meshes = &mesh;
 		config.mesh_count = 1;
@@ -328,7 +310,7 @@ void *AtomBridge::get_instance() const {
 }
 
 void *AtomBridge::get_symbol(const char *p_name) const {
-	return reinterpret_cast<void *>(GetProcAddress(data->library, p_name));
+	return speed_atom_find_function(p_name);
 }
 
 RID AtomBridge::open_texture(uint64_t p_handle, int p_size, int p_layers, int p_mipmaps, uint32_t p_usage) {
@@ -631,12 +613,9 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 
 AtomViewport::~AtomViewport() {}
 
-#endif // WINDOWS_ENABLED && D3D12_ENABLED
+#endif // ATOM_ENABLED
 
 void AtomBridge::register_project_settings() {
-	GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/atom/library_path", PROPERTY_HINT_GLOBAL_FILE, "*.dll"), "");
-	GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/atom/engine_path", PROPERTY_HINT_GLOBAL_DIR), "");
-	GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/atom/project_path", PROPERTY_HINT_GLOBAL_DIR), "");
 	GLOBAL_DEF_RST("rendering/atom/model", "");
 	GLOBAL_DEF_RST("rendering/atom/default_material", "");
 	GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/atom/material_map", PROPERTY_HINT_GLOBAL_FILE, "*.tsv"), "");

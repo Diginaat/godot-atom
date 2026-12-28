@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterial.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterialId.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterialAsset.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterialPropertyValue.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterialSlots.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterialManager.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Material/PhysicsMaterialSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/HeightfieldProviderBus.cpp"

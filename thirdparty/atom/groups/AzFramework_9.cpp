@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/PropertyEditorNodes.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/PropertyEditorSystem.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/CvarAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/MetaAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/RoutingAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/SettingsRegistryAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/SortAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/ValueStringSort.cpp"

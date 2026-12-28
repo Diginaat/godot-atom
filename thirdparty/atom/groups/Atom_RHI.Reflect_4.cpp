@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/QueryPoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ResourcePoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/AttachmentLoadStoreAction.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/BufferScopeAttachmentDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageScopeAttachmentDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ResolveScopeAttachmentDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ScopeAttachmentDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/UnifiedScopeAttachmentDescriptor.cpp"

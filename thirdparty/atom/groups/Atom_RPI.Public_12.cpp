@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/DynamicDraw/DynamicBuffer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/DynamicDraw/DynamicBufferAllocator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/DynamicDraw/DynamicDrawContext.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/DynamicDraw/DynamicDrawSystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/AttachmentImage.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/AttachmentImagePool.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/ImageSystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/ImageTagSystemComponent.cpp"

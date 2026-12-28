@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/PlatformId/PlatformId.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/AzStdOnDemandReflectionSpecializations.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorClassBuilder.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorContextUtilities.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorEBusBuilder.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorEBusEvent.cpp"
+#include "../Code/Framework/AzCore/AzCore/RTTI/BehaviorEBusHandler.cpp"

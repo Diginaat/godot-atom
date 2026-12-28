@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/PipelineState.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/RenderPipeline.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/RPISystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/RPIUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/ViewGroup.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/ViewportContext.cpp"

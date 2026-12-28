@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/std/parallel/internal/thread_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/std/parallel/internal/thread_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Process/ProcessInfo_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Windows/AzCore/Debug/StackTracer_Windows.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Debug/Trace_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/IO/AnsiTerminalUtils_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/IO/FileIO_WinAPI.cpp"
+#include "../Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/IO/Streamer/StreamerContext_WinAPI.cpp"

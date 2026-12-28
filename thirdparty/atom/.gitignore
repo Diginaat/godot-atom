@@ -1,0 +1,2 @@
+# Godot's list ignores folders such as `Debug`, which contain source files here.
+!*

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/Streamer.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/StreamerContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/StreamerComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/StreamStackEntry.cpp"
+#include "../Code/Framework/AzCore/AzCore/IPC/SharedMemory.cpp"
+#include "../Code/Framework/AzCore/AzCore/Jobs/Internal/JobManagerBase.cpp"
+#include "../Code/Framework/AzCore/AzCore/Jobs/Internal/JobManagerWorkStealing.cpp"
+#include "../Code/Framework/AzCore/AzCore/Jobs/Job.cpp"

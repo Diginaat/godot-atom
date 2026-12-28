@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomCompositePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomParentPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/ChromaticAberrationPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/FilmGrainPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/MotionBlurPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/PaniniProjectionPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/VignettePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldCompositePass.cpp"

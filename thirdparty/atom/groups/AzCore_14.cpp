@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Math/Matrix4x4.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MatrixMxN.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/MatrixUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Obb.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Plane.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/PolygonPrism.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Quaternion.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Ray.cpp"

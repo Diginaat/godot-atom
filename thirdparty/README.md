@@ -74,6 +74,24 @@ Files extracted from upstream source:
 - `LICENSE.txt`
 
 
+## atom
+
+- Upstream: https://github.com/o3de/o3de
+- Version: git (c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa, 2026)
+- License: Apache-2.0 or MIT, and the licenses of the libraries in `libraries/`
+
+Copied by `atom/import_o3de.py` from an O3DE source tree with our changes:
+
+- `Code/`, `Gems/`: the renderer Atom, and the parts of `AzCore` and `AzFramework` that it uses
+- `generated/`: files that O3DE's build generates
+- `libraries/`: libraries that O3DE uses and Godot does not have
+- `groups/`, `sources.txt`, `includes.txt`: what is compiled, together in the same way as in O3DE
+- `LICENSE.txt`, `LICENSE_APACHE2.TXT`, `LICENSE_MIT.TXT`
+
+`data.zip` has Atom's shaders, passes and materials, prepared by O3DE's asset tool and packed by `atom/pack_data.py`.
+
+Patches: `atom/o3de.patch`, for the version above. It is already applied.
+
 ## basis_universal
 
 - Upstream: https://github.com/BinomialLLC/basis_universal

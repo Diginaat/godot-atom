@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/AzCoreModule.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetCommon.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetContainer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetDataStream.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetJsonSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetManager.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetManagerBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetManagerComponent.cpp"

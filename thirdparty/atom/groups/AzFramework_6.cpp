@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Entity/BehaviorEntity.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/GameEntityContextComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/GameEntityContextBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/EntityContext.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/EntityContextBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/EntityDebugDisplayBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/EntityOwnershipServiceBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/SliceEntityOwnershipServiceBus.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/System/RenderPipelineDescriptor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/System/SceneDescriptor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/DllMain.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/FeatureProcessor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/FeatureProcessorFactory.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/PipelinePassChanges.cpp"

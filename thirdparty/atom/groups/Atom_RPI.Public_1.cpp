@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Buffer/BufferAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Buffer/BufferAssetView.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelAssetHelpers.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelKdTree.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelLodAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelLodAssetCreator.cpp"

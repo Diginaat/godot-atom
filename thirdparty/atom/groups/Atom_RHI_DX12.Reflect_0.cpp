@@ -1,0 +1,5 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI.Reflect/BufferPoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI.Reflect/PipelineLayoutDescriptor.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI.Reflect/ShaderStageFunction.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI.Reflect/ReflectSystemComponent.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI.Reflect/PlatformLimitsDescriptor.cpp"

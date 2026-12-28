@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonSerializationResult.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonSystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/MapSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/PathSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/PointerJsonSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/RegistrationContext.cpp"

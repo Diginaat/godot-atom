@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassFactory.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassFilter.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassLibrary.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassSystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RasterPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/MSAAResolvePass.cpp"

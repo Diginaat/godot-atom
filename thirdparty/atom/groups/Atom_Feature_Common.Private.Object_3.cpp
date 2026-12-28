@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/SimplePointLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/SimpleSpotLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/Shadow.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/ShadowmapAtlas.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/ShadowmapPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Checkerboard/CheckerboardColorResolvePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Checkerboard/CheckerboardPass.cpp"

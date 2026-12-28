@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/InputStreamLayoutBuilder.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/MultisampleState.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/RenderAttachmentLayout.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/RenderAttachmentLayoutBuilder.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/PipelineLibraryData.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/RenderStates.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/SamplerState.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderSemantic.cpp"

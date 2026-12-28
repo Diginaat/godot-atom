@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/ModelMaterialSlot.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/MorphTargetDelta.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/MorphTargetMetaAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/MorphTargetMetaAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/SkinJointIdPadding.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/SkinMetaAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Model/SkinMetaAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/ResourcePoolAsset.cpp"

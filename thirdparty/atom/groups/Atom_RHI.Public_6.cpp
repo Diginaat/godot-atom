@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceImage.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Image.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceImageView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ImageView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceImagePool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ImagePool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceImagePoolBase.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/ImagePoolBase.cpp"

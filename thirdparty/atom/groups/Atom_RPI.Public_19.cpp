@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/ColorManagement/TransformColor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/GpuQuery/GpuQuerySystem.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/GpuQuery/GpuQueryTypes.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/GpuQuery/Query.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/GpuQuery/QueryPool.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/GpuQuery/TimestampQueryPool.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/GpuQuery/GpuPassProfiler.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/PerformanceCollectionNotificationBus.cpp"

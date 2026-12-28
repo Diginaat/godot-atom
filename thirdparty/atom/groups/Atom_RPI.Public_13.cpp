@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/StreamingImage.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/StreamingImageContext.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/StreamingImageController.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Image/StreamingImagePool.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Material/Material.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialShaderParameterLayout.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialShaderParameter.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialSystem.cpp"

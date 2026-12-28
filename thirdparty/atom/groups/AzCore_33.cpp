@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/std/allocator_stateless.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/hash.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/chrono/time.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/string/alphanum.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/string/fixed_string.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/string/memorytoascii.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/string/regex.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/string/string.cpp"

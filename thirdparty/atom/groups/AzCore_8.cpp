@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/IO/GenericStreams.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/OpenMode.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Path/Path.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Path/PathReflect.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/SystemFile.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/BlockCache.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/DedicatedCache.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/Streamer/FileRange.cpp"

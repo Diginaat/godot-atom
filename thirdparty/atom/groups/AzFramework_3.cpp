@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetBundleManifest.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetCatalogBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetSystemBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/CustomAssetTypeComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/FileTagAsset.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/XmlSchemaAsset.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/Benchmark/BenchmarkAsset.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/Benchmark/BenchmarkCommands.cpp"

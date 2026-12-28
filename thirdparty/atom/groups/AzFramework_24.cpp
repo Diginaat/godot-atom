@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputDeviceRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputHapticFeedbackRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputLightBarRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputMotionSensorRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputSystemRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputSystemCursorRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputTextEntryRequestBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Channels/InputChannel.cpp"

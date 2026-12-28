@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialNameContext.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/LuaMaterialFunctor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/LuaScriptUtilities.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialDynamicMetadata.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialPropertyCollection.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialPropertyDescriptor.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialPropertiesLayout.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/Script/SpawnableScriptAssetRef.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/Script/SpawnableScriptBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/Script/SpawnableScriptMediator.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/InMemorySpawnableAssetContainer.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/Spawnable.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableAssetBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableAssetHandler.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableAssetUtils.cpp"

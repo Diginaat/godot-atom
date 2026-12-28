@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceManager.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInfoManager.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/ModelReloader.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/ModelReloaderSystem.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/StreamBufferViewsBuilder.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/MorphTargets/MorphTargetComputePass.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Compression/compression.cpp"
+#include "../Code/Framework/AzCore/AzCore/Compression/zstd_compression.cpp"
+#include "../Code/Framework/AzCore/AzCore/Console/Console.cpp"
+#include "../Code/Framework/AzCore/AzCore/Console/ConsoleFunctor.cpp"
+#include "../Code/Framework/AzCore/AzCore/Console/LoggerSystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/Date/DateFormat.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/Budget.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/BudgetTracker.cpp"

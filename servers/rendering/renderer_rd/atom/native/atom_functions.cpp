@@ -1,0 +1,62 @@
+#include "../speed_atom_scene.h"
+
+#include <cstring>
+
+// The functions of Atom by name. Godot's side looks them up here, so that it also compiles for platforms without Atom.
+extern "C" void* speed_atom_find_function(const char* name)
+{
+#define ATOM_FUNCTION(function) { #function, reinterpret_cast<void*>(&function) }
+    static const struct
+    {
+        const char* name;
+        void* function;
+    } functions[] = {
+        ATOM_FUNCTION(speed_atom_probe_abi_version),
+        ATOM_FUNCTION(speed_atom_probe_create_ex),
+        ATOM_FUNCTION(speed_atom_probe_destroy),
+        ATOM_FUNCTION(speed_atom_probe_viewport_create),
+        ATOM_FUNCTION(speed_atom_probe_viewport_destroy),
+        ATOM_FUNCTION(speed_atom_probe_viewport_set_visible),
+        ATOM_FUNCTION(speed_atom_probe_viewport_set_camera),
+        ATOM_FUNCTION(speed_atom_probe_viewport_request_frame),
+        ATOM_FUNCTION(speed_atom_probe_viewport_acquire_ready),
+        ATOM_FUNCTION(speed_atom_probe_viewport_recycle),
+        ATOM_FUNCTION(speed_atom_probe_viewport_stats),
+        ATOM_FUNCTION(speed_atom_scene_version),
+        ATOM_FUNCTION(speed_atom_scene_texture_set),
+        ATOM_FUNCTION(speed_atom_scene_texture_remove),
+        ATOM_FUNCTION(speed_atom_scene_material_set),
+        ATOM_FUNCTION(speed_atom_scene_material_remove),
+        ATOM_FUNCTION(speed_atom_scene_mesh_set),
+        ATOM_FUNCTION(speed_atom_scene_mesh_remove),
+        ATOM_FUNCTION(speed_atom_scene_instance_set),
+        ATOM_FUNCTION(speed_atom_scene_instance_set_transform),
+        ATOM_FUNCTION(speed_atom_scene_instance_set_pose),
+        ATOM_FUNCTION(speed_atom_scene_instance_set_copies),
+        ATOM_FUNCTION(speed_atom_scene_instance_set_visible),
+        ATOM_FUNCTION(speed_atom_scene_instance_remove),
+        ATOM_FUNCTION(speed_atom_scene_set_lod_threshold),
+        ATOM_FUNCTION(speed_atom_scene_light_set),
+        ATOM_FUNCTION(speed_atom_scene_light_remove),
+        ATOM_FUNCTION(speed_atom_scene_environment_set),
+        ATOM_FUNCTION(speed_atom_scene_post_effects_set),
+        ATOM_FUNCTION(speed_atom_scene_viewport_set_antialiasing),
+        ATOM_FUNCTION(speed_atom_scene_viewport_share_depth),
+        ATOM_FUNCTION(speed_atom_scene_sky_create),
+        ATOM_FUNCTION(speed_atom_scene_reflection_probe_create_image),
+        ATOM_FUNCTION(speed_atom_scene_reflection_probe_set),
+        ATOM_FUNCTION(speed_atom_scene_reflection_probe_remove),
+        ATOM_FUNCTION(speed_atom_scene_image_fence),
+        ATOM_FUNCTION(speed_atom_scene_images_written),
+        ATOM_FUNCTION(speed_atom_scene_last_error),
+    };
+#undef ATOM_FUNCTION
+    for (const auto& entry : functions)
+    {
+        if (std::strcmp(entry.name, name) == 0)
+        {
+            return entry.function;
+        }
+    }
+    return nullptr;
+}

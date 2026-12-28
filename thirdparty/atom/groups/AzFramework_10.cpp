@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/ReflectionAdapter.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/Reflection/LegacyReflectionBridge.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/Reflection/Visitor.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/DocumentPropertyEditor/SettingsRegistrar.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/FileFunc/FileFunc.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Gem/GemInfo.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/InGameUI/UiFrameworkBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/IO/LocalFileIO.cpp"

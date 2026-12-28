@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Entity/SliceEntityOwnershipService.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/SliceGameEntityOwnershipService.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Entity/SliceGameEntityOwnershipServiceBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Components/CameraBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Components/TransformComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Components/ConsoleBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Components/DeprecatedComponentsBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Components/AzFrameworkConfigurationSystemComponent.cpp"

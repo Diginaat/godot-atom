@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/IO/FileOperations.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/IO/RemoteFileIO.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/IO/RemoteStorageDrive.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Math/EasingCurve.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Network/AssetProcessorConnection.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Network/SocketConnection.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Logging/LogFile.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Logging/LoggingComponent.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/EsmShadowmapsPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingRemap.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/LtcCommon.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/PointLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/PolygonLightFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/ProjectedShadowmapsPass.cpp"

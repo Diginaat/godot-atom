@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshInputBuffers.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshInstance.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkyBox/SkyBoxFogSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SplashScreen/SplashScreenSettings.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Utils/FrameCaptureBus.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Utils/GpuBufferHandler.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Utils/LightingPreset.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Utils/ModelPreset.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Thermal/ThermalInfo.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Windowing/WindowBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Windowing/NativeWindow.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Notifications/InputChannelNotificationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Notifications/InputDeviceNotificationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Notifications/InputSystemNotificationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Notifications/InputTextNotificationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Input/Buses/Requests/InputChannelRequestBus.cpp"

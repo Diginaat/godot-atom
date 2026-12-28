@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphAttachmentDatabase.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphCompileContext.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphCompiler.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphExecuteContext.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphExecuteGroup.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphExecuter.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameGraphLogger.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp"

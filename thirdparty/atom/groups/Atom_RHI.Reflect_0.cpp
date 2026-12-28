@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/AttachmentEnums.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/UnifiedAttachmentDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Base.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ClearValue.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Format.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Interval.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Origin.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/Size.cpp"

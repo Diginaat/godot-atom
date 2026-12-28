@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/PipelineStateDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceQuery.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Query.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceQueryPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/QueryPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/QueryPoolSubAllocator.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceResource.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/Resource.cpp"

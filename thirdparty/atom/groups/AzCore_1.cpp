@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Asset/AssetTypeInfoBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/Component.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/ComponentApplicationBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/ComponentApplicationLifecycle.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/ComponentBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/Entity.cpp"
+#include "../Code/Framework/AzCore/AzCore/Component/EntityActiveSystemComponent.cpp"

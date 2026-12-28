@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/QueryPoolResolver.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Sampler.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Scope.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/ShaderResourceGroup.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/ShaderResourceGroupPool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/StagingMemoryAllocator.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/StreamingImagePool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/SystemComponent.cpp"

@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Collision/CollisionLayers.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Collision/CollisionGroups.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Common/PhysicsJoint.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Common/PhysicsSceneQueries.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Common/PhysicsSimulatedBody.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Common/PhysicsSimulatedBodyAutomation.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Common/PhysicsSimulatedBodyEvents.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Components/SimulatedBodyComponentBus.cpp"

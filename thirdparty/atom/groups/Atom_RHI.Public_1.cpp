@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceIndexBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/IndexBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceStreamBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/StreamBufferView.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceBufferPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/BufferPool.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/DeviceBufferPoolBase.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI/BufferPoolBase.cpp"

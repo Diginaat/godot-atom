@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Asset/SimpleAsset.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetCatalog.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetCatalogComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetProcessorMessages.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetRegistry.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetSeedList.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Asset/GenericAssetHandler.cpp"

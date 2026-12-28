@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ViewportConstants.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/SingleViewportController.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ViewportControllerList.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ViewportScreen.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ScreenGeometry.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/CameraState.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/CameraInput.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Viewport/ClickDetector.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Pass/PassRequest.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Pass/PassTemplate.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderStageType.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAsset.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderInputContract.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderOptionGroup.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderOptionGroupLayout.cpp"

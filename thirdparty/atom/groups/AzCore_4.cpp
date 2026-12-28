@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Debug/ITrace.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/PerformanceCollector.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/Profiler.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/ProfilerReflection.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/Trace.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/TraceMessageBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Debug/TraceReflection.cpp"
+#include "../Code/Framework/AzCore/AzCore/DOM/DomBackend.cpp"

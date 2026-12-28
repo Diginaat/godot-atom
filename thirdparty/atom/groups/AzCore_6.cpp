@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/EBus/EBusEnvironment.cpp"
+#include "../Code/Framework/AzCore/AzCore/EBus/EventSchedulerSystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/EBus/ScheduledEvent.cpp"
+#include "../Code/Framework/AzCore/AzCore/EBus/ScheduledEventHandle.cpp"
+#include "../Code/Framework/AzCore/AzCore/Instance/InstanceData.cpp"
+#include "../Code/Framework/AzCore/AzCore/Instance/InstanceId.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/AnsiTerminalUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/IO/CompressionBus.cpp"

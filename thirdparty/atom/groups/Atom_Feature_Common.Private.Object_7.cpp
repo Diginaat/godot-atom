@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/Material/SubsurfaceTransmissionParameterFunctor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Material/Transform2DFunctor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Material/UseTextureFunctor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Material/FallbackPBRMaterial.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Material/FallbackPBRMaterialManager.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Math/GaussianMathFilter.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Math/MathFilter.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupKey.cpp"

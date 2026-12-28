@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableEntitiesContainer.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableEntitiesInterface.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableEntitiesManager.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableMetaData.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableMonitor.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Spawnable/SpawnableSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/SurfaceData/SurfaceData.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Terrain/TerrainDataRequestBus.cpp"

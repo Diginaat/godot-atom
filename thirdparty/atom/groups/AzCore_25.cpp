@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/BasicContainerSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/BoolSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/DoubleSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/IntSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonDeserializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonImporter.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonMerger.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/JsonSerialization.cpp"

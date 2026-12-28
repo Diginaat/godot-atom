@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/TransientAttachmentPool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/RayTracingBlas.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/RayTracingClusterBlas.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/RayTracingCompactionQueryPool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/RayTracingTlas.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/RayTracingPipelineState.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/RayTracingShaderTable.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/ShaderUtils.cpp"

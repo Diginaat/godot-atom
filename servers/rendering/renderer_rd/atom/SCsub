@@ -3,4 +3,81 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-env.add_source_files(env.servers_sources, "*.cpp")
+# O3DE's Atom, and the parts of O3DE's base code that it uses. See atom/import_o3de.py.
+env_bridge = env.Clone()
+if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] == "x86_64":
+    thirdparty_dir = "#thirdparty/atom/"
+
+    env_bridge.Append(CPPDEFINES=["ATOM_ENABLED"])
+    env_atom = env.Clone()
+    env_atom.disable_warnings()
+    env_atom["CXXFLAGS"] = ["/std:c++20" if str(flag).startswith("/std:") else flag for flag in env_atom["CXXFLAGS"]]
+    # Godot's strict floating point mode is slower, and not what Atom was made with.
+    env_atom["CCFLAGS"] = ["/fp:precise" if flag == "/fp:strict" else flag for flag in env_atom["CCFLAGS"]]
+    env_atom.Append(CCFLAGS=["/bigobj", "/Zc:__cplusplus", "/Zc:lambda", "/Zc:preprocessor"])
+    env_atom.Append(
+        CXXFLAGS=["/FI" + File(thirdparty_dir + "Code/Framework/AzCore/Platform/Common/VisualStudio/AzCore/Compat/VSCompat.h").abspath]
+    )
+    env_atom.Append(
+        CPPDEFINES=[
+            "AZ_MONOLITHIC_BUILD",  # Everything is in one program, instead of a library per part.
+            "_RELEASE",
+            "RELEASE",
+            "AZ_RELEASE_BUILD",
+            "NDEBUG",
+            ("AZ_BUILD_CONFIGURATION_TYPE", '\\"release\\"'),
+            "_ENABLE_EXTENDED_ALIGNED_STORAGE",
+            "_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING",
+            "_WIN32",
+            "WIN32",
+            "_WIN64",
+            "WIN64",
+            "NOMINMAX",
+            "D3D12MA_USING_DIRECTX_HEADERS",
+            ("O3DE_STACK_CAPTURE_DEPTH", "3"),
+            "LY_ARCHIVE_FILE_SEARCH_MODE=",
+            "_CRT_SECURE_NO_WARNINGS",
+            "ATOM_WITHOUT_TIFF",
+        ]
+    )
+    with open(File(thirdparty_dir + "includes.txt").abspath) as file:
+        include_dirs = [thirdparty_dir + line.strip() for line in file]
+    # The versions of Godot.
+    include_dirs += [
+        "#thirdparty/zlib",
+        "#thirdparty/zstd",
+        "#thirdparty/meshoptimizer",
+        "#thirdparty/d3d12ma",
+        "#thirdparty/directx_headers/include",
+        "#thirdparty/directx_headers/include/directx",
+    ]
+    env_atom.Prepend(CPPPATH=include_dirs)
+
+    env_avx2 = env_atom.Clone()  # Atom checks at run time whether the processor has it.
+    env_avx2.Append(CCFLAGS=["/arch:AVX2"])
+    env_lua = env_atom.Clone()
+    env_lua.Append(CPPDEFINES=["MAKE_LIB"])
+    env_mimalloc = env_atom.Clone()
+    # Compiled as C++, like in O3DE.
+    env_mimalloc["CFLAGS"] = [flag for flag in env_mimalloc["CFLAGS"] if not str(flag).startswith("/std:")]
+    env_mimalloc.Append(CFLAGS=["/TP", "/std:c++20"])
+    env_mimalloc.Append(
+        CPPDEFINES=[("MI_OPT_SIMD", "1"), ("MI_SKIP_COLLECT_ON_EXIT", "1"), ("MI_PROFILE", "0")]
+    )
+    atom_obj = []
+    with open(File(thirdparty_dir + "sources.txt").abspath) as file:
+        for line in file:
+            project, source = line.strip().split(" ", 1)
+            env_source = {"lua": env_lua, "mimalloc": env_mimalloc}.get(project, env_atom)
+            if source.endswith("AVX2.cpp"):
+                env_source = env_avx2
+            env_source.add_source_files(atom_obj, thirdparty_dir + source)
+    env_native = env_atom.Clone()
+    env_native.Append(CCFLAGS=["/EHsc"])  # Catches C++ exceptions, such as a lack of memory.
+    env_native.add_source_files(atom_obj, "native/*.cpp")
+    atom_lib = env_atom.add_library("atom", atom_obj)
+    env.Prepend(LIBS=[atom_lib])
+    env.Append(LINKFLAGS=["d3d12.lib", "version.lib"])  # Libraries of Windows.
+    env.Alias("atom", atom_lib)
+
+env_bridge.add_source_files(env.servers_sources, "*.cpp")

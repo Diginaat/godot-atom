@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Math/ColorSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Crc.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/CrcSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Frustum.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Geometry2DUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Geometry3DUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/IntersectSegment.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/LineSegment.cpp"

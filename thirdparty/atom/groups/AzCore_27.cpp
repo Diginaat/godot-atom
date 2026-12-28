@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/SmartPointerSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/StackedString.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/StringSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/TupleSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/UnorderedSetSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Serialization/Json/UnsupportedTypesSerializer.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/CommandLine.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/CommandLineParser.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCommon.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/FrameCaptureSystemComponent.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/ProfilingCaptureSystemComponent.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/AuxGeom/AuxGeomFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/AuxGeom/AuxGeomDrawQueue.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/AuxGeom/AuxGeomDrawProcessorShared.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/AuxGeom/DynamicPrimitiveProcessor.cpp"

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/IndirectBufferWriter.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/MemoryPageAllocator.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/MemoryView.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/PipelineLayout.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/PipelineState.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/PipelineLibrary.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Query.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/QueryPool.cpp"

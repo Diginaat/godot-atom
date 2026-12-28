@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/BufferView.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/CommandList.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/CommandListBase.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/CommandListPool.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/CommandQueue.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/CommandQueueContext.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Conversions.cpp"
+#include "../Gems/Atom/RHI/DX12/Code/Source/RHI/Descriptor.cpp"

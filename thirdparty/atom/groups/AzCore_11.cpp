@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Jobs/JobContext.cpp"
+#include "../Code/Framework/AzCore/AzCore/Jobs/JobManager.cpp"
+#include "../Code/Framework/AzCore/AzCore/Jobs/JobManagerBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/JSON/rapidjson.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Aabb.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/Color.cpp"
+#include "../Code/Framework/AzCore/AzCore/Math/ColorGradient.cpp"

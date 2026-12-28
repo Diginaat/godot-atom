@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Settings/SettingsRegistryVisitorUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Settings/TextParser.cpp"
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceAsset.cpp"
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceAssetHandler.cpp"
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceBus.cpp"
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceSystemComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/Slice/SliceMetadataInfoBus.cpp"

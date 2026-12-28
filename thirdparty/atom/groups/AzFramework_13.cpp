@@ -1,0 +1,7 @@
+#include "../Code/Framework/AzFramework/AzFramework/StreamingInstall/StreamingInstall.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/PaintBrush/PaintBrush.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/PaintBrush/PaintBrushNotificationBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/PaintBrush/PaintBrushSessionBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/PaintBrush/PaintBrushSystemComponent.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/PaintBrush/PaintBrushSettings.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Physics/Collision/CollisionEvents.cpp"

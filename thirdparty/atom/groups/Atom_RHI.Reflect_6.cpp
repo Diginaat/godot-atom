@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ReflectSystemComponent.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/AliasedHeapEnums.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/TransientBufferDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/TransientImageDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/PlatformLimitsDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ShaderInputNameIndex.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/IndexFormat.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/VertexFormat.cpp"

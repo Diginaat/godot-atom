@@ -1,0 +1,6 @@
+#include "../Code/Framework/AzFramework/AzFramework/Asset/AssetSystemComponentHelper.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/API/ApplicationAPI.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/Archive.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ArchiveBus.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ArchiveFileIO.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ArchiveFindData.cpp"

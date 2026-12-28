@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/AttachmentReadback.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/CopyPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/FullscreenTrianglePass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ParentPass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Pass.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassAttachment.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Public/Pass/PassTree.cpp"

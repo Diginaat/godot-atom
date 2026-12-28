@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzFramework/AzFramework/Archive/MissingFileReport.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/NestedArchive.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ZipDirCache.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ZipDirCacheFactory.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ZipDirFind.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ZipDirList.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ZipDirStructures.cpp"
+#include "../Code/Framework/AzFramework/AzFramework/Archive/ZipDirTree.cpp"

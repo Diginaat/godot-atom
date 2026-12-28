@@ -1,0 +1,8 @@
+#include "../Code/Framework/AzCore/AzCore/Threading/ThreadUtils.cpp"
+#include "../Code/Framework/AzCore/AzCore/Time/TimeSystem.cpp"
+#include "../Code/Framework/AzCore/AzCore/UserSettings/UserSettings.cpp"
+#include "../Code/Framework/AzCore/AzCore/UserSettings/UserSettingsComponent.cpp"
+#include "../Code/Framework/AzCore/AzCore/UserSettings/UserSettingsProvider.cpp"
+#include "../Code/Framework/AzCore/AzCore/Utils/TypeHash.cpp"
+#include "../Code/Framework/AzCore/AzCore/Utils/Utils.cpp"
+#include "../Code/Framework/AzCore/AzCore/std/allocator.cpp"

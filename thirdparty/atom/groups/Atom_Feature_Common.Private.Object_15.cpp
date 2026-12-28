@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SMAABasePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SMAABlendingWeightCalculationPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SMAAConfigurationDescriptor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SMAAEdgeDetectionPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SMAAFeatureProcessor.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SMAANeighborhoodBlendingPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SsaoPasses.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/PostProcessing/SubsurfaceScatteringPass.cpp"

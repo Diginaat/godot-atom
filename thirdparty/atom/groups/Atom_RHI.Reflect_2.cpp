@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageViewDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/ImagePoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/StreamingImagePoolDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/IndirectBufferLayout.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/MemoryUsage.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/PhysicalDeviceDescriptor.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/PhysicalDeviceDriverInfoSerializer.cpp"
+#include "../Gems/Atom/RHI/Code/Source/RHI.Reflect/InputStreamLayout.cpp"
