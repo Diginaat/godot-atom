@@ -149,6 +149,14 @@ AtomPostEffects RenderAtom::_get_post_effects(RID p_environment, RID p_camera_at
 		result.ssao_intensity = environment_get_ssao_intensity(p_environment);
 		result.ssao_power = environment_get_ssao_power(p_environment);
 	}
+	result.ssr = environment_get_ssr_enabled(p_environment);
+	if (result.ssr) {
+		// Atom has its own number of steps.
+		result.ssr_half_size = get_ss_effects()->ssr_is_half_size();
+		result.ssr_fade_in = environment_get_ssr_fade_in(p_environment);
+		result.ssr_fade_out = environment_get_ssr_fade_out(p_environment);
+		result.ssr_depth_tolerance = environment_get_ssr_depth_tolerance(p_environment);
+	}
 	result.glow = environment_get_glow_enabled(p_environment);
 	if (result.glow) {
 		if (environment_get_glow_map(p_environment).is_valid() && environment_get_glow_map_strength(p_environment) > 0.0f) {

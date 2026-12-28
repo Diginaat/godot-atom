@@ -71,6 +71,12 @@ struct AtomPostEffects {
 	float ssao_intensity = 0.0;
 	float ssao_power = 0.0;
 
+	bool ssr = false;
+	bool ssr_half_size = false;
+	float ssr_fade_in = 0.0;
+	float ssr_fade_out = 0.0;
+	float ssr_depth_tolerance = 0.0;
+
 	bool glow = false;
 	RSE::EnvironmentGlowBlendMode glow_blend_mode = RSE::ENV_GLOW_BLEND_MODE_ADDITIVE;
 	Vector<float> glow_levels;

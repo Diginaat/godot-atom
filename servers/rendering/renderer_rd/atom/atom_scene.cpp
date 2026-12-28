@@ -1009,6 +1009,13 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 		description.glow_white = MAX(p_effects.white, 1.0f);
 	}
 
+	if (p_effects.ssr) {
+		description.flags |= SPEED_ATOM_POST_REFLECTIONS | (p_effects.ssr_half_size ? SPEED_ATOM_POST_REFLECTIONS_HALF_SIZE : 0);
+		description.reflections_fade_in = MAX(p_effects.ssr_fade_in, 0.0f);
+		description.reflections_fade_out = MAX(p_effects.ssr_fade_out, 0.0f);
+		description.reflections_depth_tolerance = MAX(p_effects.ssr_depth_tolerance, 0.001f);
+	}
+
 	if (p_effects.dof) {
 		description.flags |= SPEED_ATOM_POST_DEPTH_OF_FIELD;
 		description.dof_near_begin = p_effects.dof_near_begin;

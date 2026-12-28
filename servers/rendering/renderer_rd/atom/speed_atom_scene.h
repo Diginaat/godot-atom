@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 12u
+#define SPEED_ATOM_SCENE_VERSION 13u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -245,6 +245,8 @@ enum SpeedAtomTonemapper {
 #define SPEED_ATOM_POST_GLOW 0x8u
 #define SPEED_ATOM_POST_AUTO_EXPOSURE 0x10u
 #define SPEED_ATOM_POST_DEPTH_OF_FIELD 0x20u
+#define SPEED_ATOM_POST_REFLECTIONS 0x40u /* screen space reflections */
+#define SPEED_ATOM_POST_REFLECTIONS_HALF_SIZE 0x80u
 
 enum SpeedAtomAmbientOcclusion {
     SPEED_ATOM_AO_OFF = 0,
@@ -316,7 +318,10 @@ typedef struct SpeedAtomScenePostEffects {
     float dof_far_begin;        /* very high for no far blur */
     float dof_far_end;
     float dof_radius;           /* of the complete blur, in pixels */
-    uint32_t reserved;          /* 0 */
+    /* Screen space reflections. The fades are powers for the length of the ray on the screen; 0 for no fade. */
+    float reflections_fade_in;
+    float reflections_fade_out;
+    float reflections_depth_tolerance; /* metres; above 0 */
 } SpeedAtomScenePostEffects;
 
 /* Atom samples reflections with this mip for the highest roughness, 1.0; lower ones scale linearly. */
