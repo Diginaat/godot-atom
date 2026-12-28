@@ -55,8 +55,10 @@ class AtomProbes {
 	Api *api = nullptr;
 	AtomCubemapFilter filter;
 	HashMap<RID, Probe> probes;
+	HashMap<RID, LocalVector<RID>> atlas_views; // One view per reflection, by the texture of the atlas. Freed with that texture.
 
 	bool _check(int32_t p_status, const char *p_what) const;
+	RID _get_atlas_view(RID p_reflections, uint32_t p_index);
 	bool _create_image(RID p_instance, Probe &r_probe, int p_size);
 	void _draw(RID p_instance, Probe &r_probe, RID p_probe_instance, const Basis &p_orientation, uint64_t p_frame);
 	void _send(RID p_instance, Probe &r_probe, const RendererSceneCull::Instance &p_source, float p_exposure);

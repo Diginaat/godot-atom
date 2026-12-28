@@ -94,6 +94,30 @@ bool AtomProbes::_create_image(RID p_instance, Probe &r_probe, int p_size) {
 	return true;
 }
 
+// The render graph forgets the layout of a view that is freed, so the views are kept.
+RID AtomProbes::_get_atlas_view(RID p_reflections, uint32_t p_index) {
+	RenderingDevice *rd = RD::get_singleton();
+	if (!atlas_views.has(p_reflections)) {
+		LocalVector<RID> freed;
+		for (const KeyValue<RID, LocalVector<RID>> &E : atlas_views) {
+			if (!rd->texture_is_valid(E.key)) {
+				freed.push_back(E.key);
+			}
+		}
+		for (const RID &texture : freed) {
+			atlas_views.erase(texture);
+		}
+	}
+	LocalVector<RID> &views = atlas_views[p_reflections];
+	if (views.size() <= p_index) {
+		views.resize(p_index + 1);
+	}
+	if (views[p_index].is_null()) {
+		views[p_index] = rd->texture_create_shared_from_slice(RD::TextureView(), p_reflections, p_index, 0, rd->texture_get_format(p_reflections).mipmaps, RD::TEXTURE_SLICE_2D);
+	}
+	return views[p_index];
+}
+
 void AtomProbes::_draw(RID p_instance, Probe &r_probe, RID p_probe_instance, const Basis &p_orientation, uint64_t p_frame) {
 	LightStorage *storage = LightStorage::get_singleton();
 	RID atlas;
@@ -123,9 +147,7 @@ void AtomProbes::_draw(RID p_instance, Probe &r_probe, RID p_probe_instance, con
 	RENDER_TIMESTAMP("Atom Reflection Probe");
 	RenderingDevice *rd = RD::get_singleton();
 	rd->draw_command_begin_label("Atom Reflection Probe");
-	const RID radiance = rd->texture_create_shared_from_slice(RD::TextureView(), reflections, index, 0, rd->texture_get_format(reflections).mipmaps, RD::TEXTURE_SLICE_2D);
-	filter.draw_specular(radiance, r_probe.mips, size, AtomCubemapFilter::create_push_constant(p_orientation, storage->reflection_atlas_get_border_size(atlas)));
-	rd->free_rid(radiance); // Once the GPU is done with it.
+	filter.draw_specular(_get_atlas_view(reflections, index), r_probe.mips, size, AtomCubemapFilter::create_push_constant(p_orientation, storage->reflection_atlas_get_border_size(atlas)));
 	rd->draw_command_end_label();
 	r_probe.drawn_frame = p_frame;
 	bridge->textures_written(p_frame);
