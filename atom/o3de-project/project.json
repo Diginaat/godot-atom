@@ -1,0 +1,24 @@
+{
+    "project_name":  "SpeedAtomProbe",
+    "product_name":  "SpeedAtomProbe",
+    "version":  "0.1.0",
+    "executable_name":  "SpeedAtomProbeLauncher",
+    "display_name":  "SpeedAtomProbe",
+    "modules":  [
+
+                ],
+    "project_id":  "{7E7A4B5F-6C1D-4F0B-9B5E-2A0C1D3E4F50}",
+    "engine":  "o3de",
+    "external_subdirectories":  [
+
+                                ],
+    "gem_names":  [
+                      "Atom_RHI_DX12",
+                      "Atom_RHI",
+                      "Atom_RPI",
+                      "Atom_Feature_Common",
+                      "Atom_Bootstrap",
+                      "ImageProcessingAtom",
+                      "PrimitiveAssets"
+                  ]
+}

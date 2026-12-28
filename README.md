@@ -1,3 +1,8 @@
+# godot-atom
+
+Godot 4.8 with O3DE's Atom as a native renderer. **To build it with Atom and to see what works, read [atom/README.md](atom/README.md).**
+This is an unofficial fork; it is not made or supported by the Godot or O3DE projects. The original README of Godot follows.
+
 # Godot Engine
 
 <p align="center">

@@ -1,0 +1,264 @@
+// Host-filled part of the Atom scene: textures, materials, meshes, instances, lights and environment that
+// arrive through speed_atom_scene.h. Owned by the producer instance; lives between scene activation and teardown.
+#pragma once
+
+#include "speed_atom_scene.h"
+
+#include <Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h>
+#include <Atom/Feature/CoreLights/DiskLightFeatureProcessorInterface.h>
+#include <Atom/Feature/CoreLights/PointLightFeatureProcessorInterface.h>
+#include <Atom/Feature/DisplayMapper/DisplayMapperFeatureProcessorInterface.h>
+#include <Atom/Feature/SpecularReflections/SpecularReflectionsFeatureProcessorInterface.h>
+#include <Atom/Feature/ImageBasedLights/ImageBasedLightFeatureProcessorInterface.h>
+#include <Atom/Feature/Mesh/MeshFeatureProcessorInterface.h>
+#include <Atom/Feature/CoreLights/QuadLightFeatureProcessorInterface.h>
+#include <Atom/Feature/PostProcess/PostProcessSettingsInterface.h>
+#include <Atom/Feature/ReflectionProbe/ReflectionProbeFeatureProcessorInterface.h>
+#include <Atom/Feature/SkinnedMesh/SkinnedMeshFeatureProcessorInterface.h>
+#include <Atom/Feature/SkinnedMesh/SkinnedMeshInputBuffers.h>
+#include <Atom/RPI.Reflect/Model/MorphTargetMetaAsset.h>
+#include <Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h>
+#include <Atom/RPI.Public/Culling.h>
+#include <Atom/RPI.Public/Image/StreamingImage.h>
+#include <Atom/RPI.Public/Material/Material.h>
+#include <Atom/RPI.Public/Scene.h>
+#include <Atom/RPI.Reflect/Material/MaterialAsset.h>
+#include <Atom/RPI.Reflect/Model/ModelAsset.h>
+
+#include <AzCore/std/containers/array.h>
+#include <AzCore/std/containers/unordered_map.h>
+#include <AzCore/std/containers/vector.h>
+#include <AzCore/std/smart_ptr/unique_ptr.h>
+
+#include <RHI/Fence.h>
+
+#include <string>
+
+class SceneHost
+{
+public:
+    using MeshFp = AZ::Render::MeshFeatureProcessorInterface;
+    using SkinFp = AZ::Render::SkinnedMeshFeatureProcessorInterface;
+    using DirectionalFp = AZ::Render::DirectionalLightFeatureProcessorInterface;
+    using PointFp = AZ::Render::PointLightFeatureProcessorInterface;
+    using DiskFp = AZ::Render::DiskLightFeatureProcessorInterface;
+    using QuadFp = AZ::Render::QuadLightFeatureProcessorInterface;
+    using ProbeFp = AZ::Render::ReflectionProbeFeatureProcessorInterface;
+
+    bool Init(AZ::RPI::Scene& scene, std::string& error);
+    void Shutdown();
+
+    // Called right before a frame is rendered.
+    void CompileMaterials();
+    void StartPendingSkins();
+    void UpdateAutoExposure();
+    // Gives shadows to the point and spot lights that matter most to the camera. Call before every frame.
+    void SelectShadowedLights(const AZ::Vector3& cameraPosition);
+    void SetShadowCamera(const ::Camera::Configuration& configuration, const AZ::Transform& transform);
+
+    SpeedAtomStatus SetTexture(uint64_t id, const SpeedAtomSceneTexture& texture);
+    void RemoveTexture(uint64_t id);
+    SpeedAtomStatus SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& material);
+    void RemoveMaterial(uint64_t id);
+    SpeedAtomStatus SetMesh(uint64_t id, const SpeedAtomSceneSurface* surfaces, uint32_t surfaceCount);
+    void RemoveMesh(uint64_t id);
+    SpeedAtomStatus SetInstance(uint64_t id, const SpeedAtomSceneInstance& object);
+    SpeedAtomStatus SetInstanceTransform(uint64_t id, const float transform[12]);
+    SpeedAtomStatus SetInstancePose(uint64_t id, const SpeedAtomScenePose& pose);
+    SpeedAtomStatus SetCopies(uint64_t id, const SpeedAtomSceneCopies& copies);
+    SpeedAtomStatus SetInstanceVisible(uint64_t id, bool visible);
+    void RemoveInstance(uint64_t id);
+    void SetLodThreshold(float threshold) { m_lodThreshold = threshold; }
+    float GetLodThreshold() const { return m_lodThreshold; }
+    SpeedAtomStatus SetLight(uint64_t id, const SpeedAtomSceneLight& light);
+    void RemoveLight(uint64_t id);
+    SpeedAtomStatus SetEnvironment(const SpeedAtomSceneEnvironment& environment);
+    SpeedAtomStatus SetPostEffects(const SpeedAtomScenePostEffects& effects);
+    SpeedAtomStatus CreateSky(SpeedAtomSceneSkyImages& images);
+    SpeedAtomStatus CreateProbeImage(uint64_t id, uint32_t size, uint64_t& handle);
+    SpeedAtomStatus SetProbe(uint64_t id, const SpeedAtomSceneReflectionProbe& probe);
+    void RemoveProbe(uint64_t id);
+    SpeedAtomStatus GetImageFence(uint64_t& handle);
+    SpeedAtomStatus ImagesWritten(uint64_t fenceValue);
+
+private:
+    struct MaterialEntry
+    {
+        AZ::Data::Instance<AZ::RPI::Material> material;
+        // Changing one of these selects other shaders or pipeline states, so it needs a new material.
+        uint32_t flags = 0;
+        uint32_t opacityMode = 0;
+    };
+
+    struct MeshEntry
+    {
+        AZ::Data::Asset<AZ::RPI::ModelAsset> model;
+        AZ::Data::Asset<AZ::RPI::ModelAsset> mirrored; // created when an instance first needs it
+        AZStd::array<float, AZ::RPI::Cullable::MaxLodCount> lodErrors = {}; // of the model's lods; the first is the full mesh
+        // Inputs of the skinning shader for both models, created when an instance first needs them.
+        AZStd::intrusive_ptr<AZ::Render::SkinnedMeshInputBuffers> skinInputs;
+        AZStd::intrusive_ptr<AZ::Render::SkinnedMeshInputBuffers> mirroredSkinInputs;
+        bool deformable = false; // has bones or blend shapes
+        uint32_t boneLimit = 0; // above every bone index that is used
+        uint32_t shapeCount = 0;
+        // The blend shapes of the surfaces, and for each of these the index of its weight.
+        AZStd::vector<AZ::RPI::MorphTargetMetaAsset::MorphTarget> shapes;
+        AZStd::vector<uint32_t> shapeIndices;
+        AZ::RPI::BufferAssetView shapeDeltas;
+        AZ::RPI::BufferAssetView mirroredShapeDeltas;
+        uint32_t surfaceCount = 0;
+        uint64_t version = 0;
+    };
+
+    // The vertices of one instance with a skeleton or blend shapes, computed by Atom from the mesh and the pose.
+    struct Skin
+    {
+        AZStd::vector<float> matrices; // the first one is an identity matrix, for surfaces without bones
+        AZStd::vector<float> shapeWeights;
+        uint32_t boneLimit = 0; // of the mesh
+        AZStd::vector<uint32_t> targetShapes; // the shapeIndices of the mesh
+        AZStd::vector<float> targetWeights; // the weights that belong to these
+        AZ::Aabb bounds = AZ::Aabb::CreateNull();
+        AZStd::intrusive_ptr<AZ::Render::SkinnedMeshInputBuffers> inputs;
+        AZStd::intrusive_ptr<AZ::Render::SkinnedMeshInstance> output;
+        SkinFp::SkinnedMeshHandle handle; // invalid until the first frame with a render pipeline
+    };
+
+    struct InstanceEntry
+    {
+        AZStd::unique_ptr<Skin> skin;
+        MeshFp::MeshHandle handle;
+        uint64_t mesh = 0;
+        uint64_t meshVersion = 0;
+        bool mirrored = false;
+        float lodBias = 1.0f;
+        uint32_t layers = 1;
+        uint32_t flags = 0; // SPEED_ATOM_INSTANCE_*
+        bool visible = true; // as asked by the host
+        bool drawable = true; // false while the transform has no volume
+        AZStd::vector<uint64_t> materials;
+        float transform[12] = {};
+    };
+
+    struct CopiesEntry
+    {
+        AZStd::vector<InstanceEntry> copies;
+        bool visible = true;
+    };
+
+    struct LightEntry
+    {
+        uint32_t type = SPEED_ATOM_LIGHT_DIRECTIONAL;
+        DirectionalFp::LightHandle directional;
+        PointFp::LightHandle point;
+        DiskFp::LightHandle disk;
+        QuadFp::LightHandle quad;
+        uint32_t cascadeCount = 0;
+        bool shadow = false; // for a sun: whether it asks for one
+        SpeedAtomSceneLight light = {}; // as asked by the host; a point or spot light only gets its shadow when it is important enough
+    };
+
+    // Owns the NT handle with which the host opens an image or fence.
+    struct SharedHandle
+    {
+        void* value = nullptr;
+
+        SharedHandle() = default;
+        SharedHandle(SharedHandle&& other) noexcept : value(other.value) { other.value = nullptr; }
+        SharedHandle& operator=(SharedHandle&& other) noexcept;
+        ~SharedHandle();
+        uint64_t ForHost() const { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(value)); }
+    };
+
+    // A cubemap that the host writes on the GPU.
+    struct SharedImage
+    {
+        AZ::Data::Instance<AZ::RPI::Image> image; // null when it could not be created
+        SharedHandle handle;
+    };
+
+    struct ImageFence
+    {
+        AZ::DX12::Fence written;
+        SharedHandle handle;
+
+        ~ImageFence() { written.Shutdown(); }
+    };
+
+    struct Sky
+    {
+        SharedImage background;
+        SharedImage specular;
+        SharedImage diffuse;
+    };
+
+    struct ProbeEntry
+    {
+        SharedImage image;
+        AZ::Render::ReflectionProbeHandle handle = AZ::Render::ReflectionProbeHandle::CreateNull(); // until the first set
+    };
+
+    static SharedImage CreateSharedImage(const char* name, uint32_t size, uint16_t mips);
+    void UpdateShadowedSun();
+    void ApplyLocalLight(LightEntry& entry);
+    void ReleaseLocalLight(LightEntry& entry);
+    void SetLocalShadow(LightEntry& entry, bool shadow);
+    AZ::Data::Instance<AZ::RPI::Material> FindMaterial(uint64_t id) const;
+    AZ::Data::Instance<AZ::RPI::Image> FindTexture(uint64_t id) const;
+    void ApplyMaterialProperties(AZ::RPI::Material& material, const SpeedAtomSceneMaterial& desc);
+    AZ::Render::CustomMaterialMap MakeMaterialMap(const InstanceEntry& entry) const;
+    SpeedAtomStatus RefreshInstance(InstanceEntry& entry);
+    SpeedAtomStatus CheckInstance(const SpeedAtomSceneInstance& object) const;
+    SpeedAtomStatus UpdateInstance(InstanceEntry& entry, const SpeedAtomSceneInstance& object, const AZStd::vector<uint64_t>& materials, const float transform[12]);
+    template<typename Function>
+    void ForEachInstance(Function&& function);
+    AZ::Data::Asset<AZ::RPI::ModelAsset> CreateSkinnedModel(Skin& skin, MeshEntry& mesh, bool mirrored);
+    void SetPose(Skin& skin, const SpeedAtomScenePose& pose);
+    static bool HasSizeOf(const Skin& skin, const SpeedAtomScenePose& pose);
+    AZStd::vector<float> PoseMatrices(const InstanceEntry& entry) const;
+    void ApplyPose(InstanceEntry& entry);
+    void ApplyShapeWeights(Skin& skin);
+    void ReleaseInstanceMesh(InstanceEntry& entry);
+    void ApplyLods(const InstanceEntry& entry, const MeshEntry& mesh);
+    void ApplyTransform(InstanceEntry& entry);
+    void ReleaseLight(LightEntry& entry);
+
+    MeshFp* m_meshFp = nullptr;
+    SkinFp* m_skinFp = nullptr;
+    bool m_hasPendingSkins = false;
+    DirectionalFp* m_directionalFp = nullptr;
+    PointFp* m_pointFp = nullptr;
+    DiskFp* m_diskFp = nullptr;
+    QuadFp* m_quadFp = nullptr;
+    AZ::Render::ImageBasedLightFeatureProcessorInterface* m_iblFp = nullptr;
+    AZ::Render::SkyBoxFeatureProcessorInterface* m_skyFp = nullptr;
+    AZ::Render::DisplayMapperFeatureProcessorInterface* m_displayMapperFp = nullptr;
+    AZ::Render::SpecularReflectionsFeatureProcessorInterface* m_reflectionsFp = nullptr;
+    ProbeFp* m_probeFp = nullptr;
+    AZ::Render::PostProcessSettingsInterface* m_postSettings = nullptr;
+    float m_autoExposureSpeed = 0.0f; // 0 = off
+    uint32_t m_autoExposureJumpFrames = 0;
+    AZStd::unique_ptr<Sky> m_sky; // null until the host asks for the images
+    AZStd::unique_ptr<ImageFence> m_imageFence; // the same
+
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> m_baseMaterial;
+    AZ::Data::Instance<AZ::RPI::Material> m_defaultMaterial;
+    AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> m_textures;
+    AZStd::unordered_map<uint64_t, MaterialEntry> m_materials;
+    AZStd::unordered_map<uint64_t, MeshEntry> m_meshes;
+    AZStd::unordered_map<uint64_t, InstanceEntry> m_instances;
+    AZStd::unordered_map<uint64_t, CopiesEntry> m_copies;
+    AZStd::unordered_map<uint64_t, LightEntry> m_lights;
+    AZStd::unordered_map<uint64_t, ProbeEntry> m_probes;
+    DirectionalFp::LightHandle m_shadowedSun; // Atom has shadows for one
+    // Lights with a shadow that nobody uses now. Adding or removing a shadow makes Atom rebuild the draw data of the whole
+    // scene, so these are kept for the next light that needs one.
+    AZStd::vector<PointFp::LightHandle> m_freeShadowedPoints;
+    AZStd::vector<DiskFp::LightHandle> m_freeShadowedDisks;
+    AZStd::vector<AZ::Data::Instance<AZ::RPI::Material>> m_pendingCompile;
+    uint64_t m_nextMeshVersion = 1;
+    float m_lodThreshold = 1.0f / 1920.0f;
+};
+
+// Implemented by the producer: the scene of a valid instance on its owner thread, else null.
+SceneHost* GetSceneHost(void* instance);

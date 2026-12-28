@@ -1,0 +1,12 @@
+{
+    "Amazon": {
+        "AssetProcessor": {
+            "Settings": {
+                "Jobs": {
+                    "minJobs": 1,
+                    "maxJobs": 10
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,2 @@
+# Has to stay byte for byte the same to apply.
+o3de.patch -text -diff
