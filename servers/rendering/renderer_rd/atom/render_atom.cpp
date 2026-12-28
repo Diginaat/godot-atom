@@ -42,12 +42,23 @@ using namespace RendererSceneRenderImplementation;
 
 #define RB_SCOPE_ATOM SNAME("atom")
 
-bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal) const {
+bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal, uint32_t p_visible_layers) const {
 	if (bridge_failed || p_reflection_probe.is_valid() || p_render_buffers.is_null()) {
 		return false;
 	}
-	if (Engine::get_singleton()->is_editor_hint() && !render_in_editor) {
-		return false;
+	if (Engine::get_singleton()->is_editor_hint()) {
+		if (!render_in_editor) {
+			return false;
+		}
+		// Atom draws one world: that of the 3D editor, not that of the first thumbnail. Only the cameras of the 3D editor
+		// show some of the layers above 20. Other cameras show none or all of them.
+		const uint32_t editor_layers = p_visible_layers >> 20;
+		if ((!atom_scene || !atom_scene->has_scenario()) && (editor_layers == 0 || editor_layers == 0xFFF)) {
+			return false;
+		}
+	}
+	if (RendererRD::TextureStorage::get_singleton()->render_target_get_transparent(p_render_buffers->get_render_target())) {
+		return false; // Atom's image has no alpha.
 	}
 	if (get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_DISABLED || p_render_buffers->get_view_count() != 1) {
 		return false;
@@ -58,7 +69,7 @@ bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, 
 
 bool RenderAtom::poses_meshes(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const {
 	// Atom starts with the first view that it can render. If that fails, the poses are only one frame late.
-	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->main_projection, p_camera_data->is_orthogonal);
+	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->visible_layers);
 }
 
 AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_clear_color, float p_exposure) const {
@@ -266,13 +277,32 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	antialiasing.smaa = rb->get_screen_space_aa() != RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED; // Atom has no FXAA.
 	static_assert(int(RSE::VIEWPORT_MSAA_8X) == 3);
 	antialiasing.msaa_samples = 1u << int(rb->get_msaa_3d());
-	const RID texture = viewport->render(size, camera, antialiasing, frame);
+	overlay_instances.clear();
+	for (uint64_t i = 0; i < p_render_data->instances->size(); i++) {
+		RenderGeometryInstance *instance = (*p_render_data->instances)[i];
+		if (AtomScene::is_overlay(static_cast<RenderGeometryInstanceBase *>(instance)->layer_mask)) {
+			overlay_instances.push_back(instance);
+		}
+	}
+	const bool has_overlay = overlay_instances.size() > 0;
+	const RID texture = viewport->render(size, camera, antialiasing, has_overlay, frame);
 	if (texture.is_null()) {
 		return false;
 	}
 
 	// Atom's image is already tonemapped and sRGB encoded, like a regular render target. HDR 2D targets are linear.
 	const bool to_linear = texture_storage->render_target_is_using_hdr(render_target);
+	if (const RID depth = has_overlay ? viewport->get_depth_texture() : RID(); depth.is_valid()) {
+		if (!overlay) {
+			overlay = memnew(AtomOverlay);
+		}
+		const AtomOverlay::Target target = overlay->begin(rb, size, texture, depth);
+		_render_overlay(p_render_data, overlay_instances, target.color, target.depth);
+		copy_effects->copy_to_fb_rect(overlay->end(rb), texture_storage->render_target_get_rd_framebuffer(render_target), Rect2i(Point2i(), size),
+				false, false, false, !to_linear, RID(), false, true);
+		_disable_clear_request(p_render_data);
+		return true;
+	}
 	copy_effects->copy_to_fb_rect(texture, texture_storage->render_target_get_rd_framebuffer(render_target), Rect2i(Point2i(), size),
 			false, false, false, false, RID(), false, true, to_linear);
 	_disable_clear_request(p_render_data);
@@ -281,7 +311,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 
 void RenderAtom::_render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
 	const RenderSceneDataRD *scene_data = p_render_data->scene_data;
-	if (_can_render(p_render_data->render_buffers, p_render_data->reflection_probe, scene_data->cam_projection, scene_data->cam_orthogonal) && _render_with_atom(p_render_data, p_default_bg_color)) {
+	if (_can_render(p_render_data->render_buffers, p_render_data->reflection_probe, scene_data->cam_projection, scene_data->cam_orthogonal, scene_data->camera_visible_layers) && _render_with_atom(p_render_data, p_default_bg_color)) {
 		return;
 	}
 	RenderForwardClustered::_render_scene(p_render_data, p_default_bg_color);
@@ -298,9 +328,15 @@ RenderAtom::RenderAtom() {
 	use_atom_aces = int(GLOBAL_GET("rendering/atom/tonemapper")) == 1;
 	default_ssao = GLOBAL_GET("rendering/atom/default_ambient_occlusion");
 	RendererRD::MeshStorage::get_singleton()->keep_multimesh_buffers = true;
+	RendererRD::TextureStorage::get_singleton()->track_changed_textures = true;
+	overlay_instances.set_page_pool(&overlay_pool);
 }
 
 RenderAtom::~RenderAtom() {
+	overlay_instances.reset();
+	if (overlay) {
+		memdelete(overlay);
+	}
 	if (atom_sky) {
 		memdelete(atom_sky);
 	}

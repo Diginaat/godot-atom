@@ -647,6 +647,10 @@ void AtomScene::_update_instance(RID p_instance) {
 		}
 		return;
 	}
+	if (shown && is_overlay(instance->layer_mask)) {
+		_remove_instance(p_instance);
+		return;
+	}
 	const RID multimesh = shown && instance->base_type == RSE::INSTANCE_MULTIMESH ? instance->base : RID();
 	RID mesh_rid;
 	if (multimesh.is_valid()) {
@@ -907,6 +911,33 @@ void AtomScene::_update_environment(const AtomEnvironment &p_environment, const 
 	}
 }
 
+// Makes every user of a texture with new contents ask for it again.
+void AtomScene::_remove_changed_textures() {
+	HashSet<RID> &changed = TextureStorage::get_singleton()->changed_textures;
+	if (changed.is_empty()) {
+		return;
+	}
+	for (KeyValue<RID, MaterialEntry> &E : materials) {
+		for (const TextureKey &key : E.value.textures) {
+			if (!changed.has(key.texture)) {
+				continue;
+			}
+			E.value.version = UINT64_MAX;
+			const uint64_t *id = textures.getptr(key);
+			if (id) { // Otherwise another material removed it already.
+				if (*id != 0) {
+					api->texture_remove(api->instance, *id);
+				}
+				textures.erase(key);
+			}
+		}
+	}
+	if (changed.has(color_correction)) {
+		_update_color_correction(RID(), false);
+	}
+	changed.clear();
+}
+
 // Sends the lookup table for sRGB encoded colors: a cube, or a row with a curve for every channel.
 void AtomScene::_update_color_correction(RID p_texture, bool p_1d) {
 	if (color_correction == p_texture) {
@@ -1157,6 +1188,7 @@ bool AtomScene::sync(RID p_scenario, const Vector3 &p_camera_position, const Ato
 	}
 	changed_instances.clear();
 	_update_visibility_ranges(p_camera_position);
+	_remove_changed_textures();
 
 	for (const KeyValue<RID, MaterialEntry> &E : materials) {
 		const MaterialStorage::Material *material = MaterialStorage::get_singleton()->get_material(E.key);

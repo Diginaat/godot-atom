@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "servers/rendering/renderer_rd/atom/atom_overlay.h"
 #include "servers/rendering/renderer_rd/atom/atom_scene.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
 
@@ -41,13 +42,16 @@ class RenderAtom : public RenderForwardClustered {
 	Ref<AtomBridge> bridge;
 	AtomScene *atom_scene = nullptr;
 	AtomSky *atom_sky = nullptr; // Null with a fixed model, which comes with its own sky.
+	AtomOverlay *overlay = nullptr; // Created when something is drawn over Atom's image.
+	PagedArrayPool<RenderGeometryInstance *> overlay_pool;
+	PagedArray<RenderGeometryInstance *> overlay_instances; // Of the viewport being rendered.
 	RID scenario; // Of the viewport being rendered.
 	bool bridge_failed = false;
 	bool render_in_editor = false;
 	bool use_atom_aces = false;
 	bool default_ssao = true;
 
-	bool _can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal) const;
+	bool _can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal, uint32_t p_visible_layers) const;
 	AtomEnvironment _get_environment(RID p_environment, const Color &p_clear_color, float p_exposure) const;
 	AtomPostEffects _get_post_effects(RID p_environment, RID p_camera_attributes, bool p_debanding, float p_z_far) const;
 	bool _render_with_atom(RenderDataRD *p_render_data, const Color &p_default_bg_color);

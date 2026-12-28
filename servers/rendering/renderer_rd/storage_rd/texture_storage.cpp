@@ -1629,6 +1629,18 @@ RID TextureStorage::texture_create_from_native_handle(RSE::TextureType p_type, I
 	return texture;
 }
 
+void TextureStorage::_texture_contents_changed(RID p_texture) {
+	if (!track_changed_textures) {
+		return;
+	}
+	changed_textures.insert(p_texture);
+	const Texture *tex = texture_owner.get_or_null(p_texture);
+	ERR_FAIL_NULL(tex);
+	for (const RID &proxy : tex->proxies) {
+		changed_textures.insert(proxy);
+	}
+}
+
 void TextureStorage::_texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer, bool p_immediate) {
 	ERR_FAIL_COND(p_image.is_null() || p_image->is_empty());
 
@@ -1649,6 +1661,7 @@ void TextureStorage::_texture_2d_update(RID p_texture, const Ref<Image> &p_image
 	Ref<Image> validated = _validate_texture_format(p_image, f);
 
 	RD::get_singleton()->texture_update(tex->rd_texture, p_layer, validated->get_data());
+	_texture_contents_changed(p_texture);
 }
 
 void TextureStorage::texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer) {
@@ -1691,6 +1704,7 @@ void TextureStorage::texture_3d_update(RID p_texture, const Vector<Ref<Image>> &
 	}
 
 	RD::get_singleton()->texture_update(tex->rd_texture, 0, all_data);
+	_texture_contents_changed(p_texture);
 }
 
 void TextureStorage::texture_external_update(RID p_texture, int p_width, int p_height, uint64_t p_external_buffer) {
@@ -1737,6 +1751,7 @@ void TextureStorage::texture_proxy_update(RID p_texture, RID p_proxy_to) {
 		tex->rd_view.format_override = tex->rd_format_srgb;
 		tex->rd_texture_srgb = RD::get_singleton()->texture_create_shared(tex->rd_view, proxy_to->rd_texture);
 	}
+	_texture_contents_changed(p_texture);
 }
 
 // Output textures in p_textures must ALL BE THE SAME SIZE
@@ -1755,6 +1770,9 @@ void TextureStorage::texture_drawable_blit_rect(const TypedArray<RID> &p_texture
 
 	RendererRD::MaterialStorage::TexBlitShaderData *shader_data = m->shader_data;
 	ERR_FAIL_NULL(shader_data);
+	for (int target = 0; target < p_textures.size(); target++) {
+		_texture_contents_changed(p_textures[target]);
+	}
 	material_storage->_update_queued_materials();
 	RID shaderRD = tex_blit_shader.shader.version_get_shader(shader_data->version, p_source_textures.size() - 1);
 
@@ -2097,6 +2115,7 @@ void TextureStorage::texture_replace(RID p_texture, RID p_by_texture) {
 
 	decal_atlas_mark_dirty_on_texture(p_texture);
 	area_light_atlas_mark_dirty_on_texture(p_texture);
+	_texture_contents_changed(p_texture);
 }
 
 void TextureStorage::texture_replace_compatible(RID p_texture, RID p_by_texture) {
@@ -2155,6 +2174,7 @@ void TextureStorage::texture_replace_compatible(RID p_texture, RID p_by_texture)
 	texture_owner.free(p_by_texture);
 
 	decal_atlas_mark_dirty_on_texture(p_texture);
+	_texture_contents_changed(p_texture);
 }
 
 void TextureStorage::texture_set_size_override(RID p_texture, int p_width, int p_height) {

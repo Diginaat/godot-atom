@@ -2671,6 +2671,55 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	}
 }
 
+void RenderForwardClustered::_render_overlay(RenderDataRD *p_render_data, const PagedArray<RenderGeometryInstance *> &p_instances, RID p_color, RID p_depth) {
+	RENDER_TIMESTAMP("Render 3D Overlay");
+	RD::get_singleton()->draw_command_begin_label("Render 3D Overlay");
+
+	// This is the last thing that is drawn with this data.
+	RenderSceneDataRD &scene_data = *p_render_data->scene_data;
+	scene_data.calculate_motion_vectors = false;
+	scene_data.taa_jitter = Vector2();
+	scene_data.directional_light_count = 0;
+	scene_data.opaque_prepass_threshold = 0.99f;
+	scene_data.emissive_exposure_normalization = -1.0;
+
+	RenderDataRD render_data;
+	render_data.scene_data = p_render_data->scene_data;
+	render_data.cluster_size = 1;
+	render_data.cluster_max_elements = 32;
+	render_data.instances = &p_instances;
+
+	scene_state.used_uniform_buffer_count = 0;
+	const RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(p_color, p_depth);
+	const Size2i size = RD::get_singleton()->framebuffer_get_size(framebuffer);
+	const uint32_t uniform_buffer_index = _setup_environment(&render_data, true, size, size, Color());
+	_update_render_base_uniform_set();
+
+	_fill_render_list(RENDER_LIST_OPAQUE, &render_data, PASS_MODE_COLOR); // Also fills the list with transparent surfaces.
+	render_list[RENDER_LIST_OPAQUE].sort_by_key();
+	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
+	_fill_instance_data(RENDER_LIST_OPAQUE);
+	_fill_instance_data(RENDER_LIST_ALPHA);
+
+	const bool reverse_cull = scene_data.cam_transform.basis.determinant() < 0;
+	if (!render_list[RENDER_LIST_OPAQUE].elements.is_empty()) {
+		// Opaque surfaces are only drawn where the depth is equal to their own.
+		const RID uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, false, RID(), RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default(), uniform_buffer_index);
+		RenderListParameters parameters(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_DEPTH, 0, true, false, uniform_set, false, Vector2(), scene_data.lod_distance_multiplier, scene_data.screen_mesh_lod_threshold, 1, 0, scene_shader.default_specialization);
+		_render_list_with_draw_list(&parameters, FramebufferCacheRD::get_singleton()->get_cache(p_depth));
+	}
+	const RenderListType lists[2] = { RENDER_LIST_OPAQUE, RENDER_LIST_ALPHA };
+	for (const RenderListType list : lists) {
+		if (render_list[list].elements.is_empty()) {
+			continue;
+		}
+		const RID uniform_set = _setup_render_pass_uniform_set(list, nullptr, false, RID(), RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default(), uniform_buffer_index);
+		RenderListParameters parameters(render_list[list].elements.ptr(), render_list[list].element_info.ptr(), render_list[list].elements.size(), reverse_cull, PASS_MODE_COLOR, list == RENDER_LIST_ALPHA ? COLOR_PASS_FLAG_TRANSPARENT : 0, true, false, uniform_set, false, Vector2(), scene_data.lod_distance_multiplier, scene_data.screen_mesh_lod_threshold, 1, 0, scene_shader.default_specialization);
+		_render_list_with_draw_list(&parameters, framebuffer);
+	}
+	RD::get_singleton()->draw_command_end_label();
+}
+
 void RenderForwardClustered::_render_buffers_debug_draw(const RenderDataRD *p_render_data) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 

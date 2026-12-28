@@ -102,6 +102,7 @@ class AtomViewport : public RenderBufferCustomDataRD {
 
 	bool _create_state(const Size2i &p_size);
 	void _destroy_state();
+	void _share_depth();
 
 public:
 	// The buffers are reconfigured on every resize step; the shared textures are replaced in render() instead.
@@ -110,7 +111,10 @@ public:
 
 	// Renders the Atom scene. Returns the texture to show, holding display-referred sRGB bytes, or an
 	// invalid RID when this viewport cannot be rendered by Atom.
-	RID render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, uint64_t p_frame);
+	RID render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, uint64_t p_frame);
+
+	// The depth of the image that render() returned, in the same format as Godot's. Null if it was not asked for.
+	RID get_depth_texture() const;
 
 	void set_bridge(const Ref<AtomBridge> &p_bridge) { bridge = p_bridge; }
 

@@ -188,15 +188,21 @@ class AtomScene {
 	void _update_light(RID p_light_instance, const Vector3 &p_camera_position, float p_exposure);
 	void _update_environment(const AtomEnvironment &p_environment, const AtomSky *p_sky);
 	void _update_color_correction(RID p_texture, bool p_1d);
+	void _remove_changed_textures();
 	void _remove_unused();
 	void _clear();
 
 public:
 	// Returns null after printing the reason when the library has no matching scene interface.
+	// Scenes use layers 1 to 20. The editor has its gizmos, grid and selection on higher ones; Godot draws those over
+	// Atom's image.
+	static bool is_overlay(uint32_t p_layers) { return p_layers != 0 && (p_layers & ((1 << 20) - 1)) == 0; }
+
 	static AtomScene *create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighting);
 
 	void instance_changed(RID p_instance);
 	bool mirrors(RID p_scenario) const { return scenario == p_scenario; }
+	bool has_scenario() const { return scenario.is_valid(); }
 
 	// Brings Atom up to date with the scenario. Returns false for any scenario but the mirrored one.
 	bool sync(RID p_scenario, const Vector3 &p_camera_position, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame);

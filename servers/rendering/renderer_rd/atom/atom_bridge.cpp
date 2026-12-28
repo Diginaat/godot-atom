@@ -78,6 +78,7 @@ struct AtomBridgeData {
 	decltype(&speed_atom_probe_viewport_recycle) viewport_recycle = nullptr;
 	decltype(&speed_atom_probe_viewport_stats) viewport_stats = nullptr;
 	decltype(&speed_atom_scene_viewport_set_antialiasing) viewport_set_antialiasing = nullptr;
+	decltype(&speed_atom_scene_viewport_share_depth) viewport_share_depth = nullptr;
 	HashMap<void *, uint32_t> msaa_samples; // Of every viewport.
 
 	Thread thread;
@@ -160,6 +161,9 @@ struct AtomViewportState {
 	uint32_t slot_count = 0;
 	ComPtr<ID3D12Resource> resources[RING_DEPTH];
 	RID textures[RING_DEPTH];
+	ComPtr<ID3D12Resource> depth_resources[RING_DEPTH];
+	RID depth_textures[RING_DEPTH];
+	bool depth_requested = false;
 	ComPtr<ID3D12Fence> ready_fence;
 	ComPtr<ID3D12Fence> recycle_fence;
 	uint64_t recycle_token = 0;
@@ -258,7 +262,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_acquire_ready, "speed_atom_probe_viewport_acquire_ready") ||
 			!data.load_symbol(data.viewport_recycle, "speed_atom_probe_viewport_recycle") ||
 			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats") ||
-			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing")) {
+			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing") ||
+			!data.load_symbol(data.viewport_share_depth, "speed_atom_scene_viewport_share_depth")) {
 		ERR_PRINT(vformat("The Atom library '%s' is missing functions.", library_path));
 		return Ref<AtomBridge>();
 	}
@@ -431,6 +436,11 @@ void AtomViewport::_destroy_state() {
 			RenderingDevice::get_singleton()->free_rid(texture);
 		}
 	}
+	for (const RID &texture : state->depth_textures) {
+		if (texture.is_valid()) {
+			RenderingDevice::get_singleton()->free_rid(texture);
+		}
+	}
 	if (state->viewport) {
 		data.msaa_samples.erase(state->viewport);
 		if (state->frames > 0) {
@@ -452,7 +462,31 @@ void AtomViewport::_destroy_state() {
 	state = nullptr;
 }
 
-RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, uint64_t p_frame) {
+void AtomViewport::_share_depth() {
+	AtomBridgeData &data = *bridge->data;
+	state->depth_requested = true; // Also when it fails, so that it is not tried again in every frame.
+	uint64_t handles[SPEED_ATOM_PROBE_MAX_SLOTS] = {};
+	const SpeedAtomStatus status = data.viewport_share_depth(data.instance, state->viewport, handles);
+	ERR_FAIL_COND_MSG(status != SPEED_ATOM_OK, vformat("Atom could not share its depth (status %d).", status));
+	for (uint32_t i = 0; i < state->slot_count; i++) {
+		ComPtr<ID3D12Resource> &resource = state->depth_resources[i];
+		ERR_FAIL_COND(FAILED(data.device->OpenSharedHandle(reinterpret_cast<HANDLE>(handles[i]), IID_PPV_ARGS(&resource))));
+		const D3D12_RESOURCE_DESC desc = resource->GetDesc();
+		ERR_FAIL_COND_MSG((desc.Format != DXGI_FORMAT_R32_TYPELESS && desc.Format != DXGI_FORMAT_R32_FLOAT) ||
+						desc.Width != (UINT64)state->size.width || desc.Height != (UINT)state->size.height ||
+						!(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS),
+				"Atom shared a depth texture with an unexpected layout.");
+		state->depth_textures[i] = RenderingDevice::get_singleton()->texture_create_from_extension(RenderingDevice::TEXTURE_TYPE_2D,
+				RenderingDevice::DATA_FORMAT_R32_SFLOAT, RenderingDevice::TEXTURE_SAMPLES_1, RenderingDevice::TEXTURE_USAGE_SAMPLING_BIT,
+				reinterpret_cast<uint64_t>(resource.Get()), state->size.width, state->size.height, 1, 1);
+	}
+}
+
+RID AtomViewport::get_depth_texture() const {
+	return state && state->held_slot >= 0 ? state->depth_textures[state->held_slot] : RID();
+}
+
+RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, uint64_t p_frame) {
 	if (failed || bridge.is_null()) {
 		return RID();
 	}
@@ -484,6 +518,9 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
 	const SpeedAtomProbeCamera camera = _to_atom_camera(p_camera);
 	data.wait_idle();
+	if (p_needs_depth && !state->depth_requested) {
+		_share_depth();
+	}
 	SpeedAtomStatus status = SPEED_ATOM_OK;
 	SpeedAtomFrame frame = {};
 	const uint32_t antialiasing = (p_antialiasing.taa ? SPEED_ATOM_AA_TAA : 0) | (p_antialiasing.smaa ? SPEED_ATOM_AA_SMAA : 0);
@@ -579,7 +616,11 @@ bool AtomBridge::publish_textures(uint64_t p_frame) {
 
 AtomBridge::~AtomBridge() {}
 
-RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, uint64_t p_frame) {
+RID AtomViewport::get_depth_texture() const {
+	return RID();
+}
+
+RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, uint64_t p_frame) {
 	return RID();
 }
 
@@ -599,6 +640,6 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/sky_size", PROPERTY_HINT_RANGE, "128,4096,1,suffix:px"), 1024); // Of a cubemap face.
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/tonemapper", PROPERTY_HINT_ENUM, "Environment,Atom ACES"), 0);
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
-	GLOBAL_DEF_RST("rendering/atom/render_in_editor", false);
+	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
 	GLOBAL_DEF_RST("rendering/atom/render_ahead", false);
 }
