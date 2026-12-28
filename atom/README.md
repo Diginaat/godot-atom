@@ -32,11 +32,15 @@ Choose **Atom** when you make a project, or in the renderer menu at the top righ
 
 An exported game gets the `atom` folder next to it.
 
+**Light from the surroundings:** add a `PXTGI3D` node, or switch on SDFGI in the Environment. Atom has no SDFGI, so PXTGI replaces
+it. It traces what is on screen and the collision shapes of what is not. Objects without collision shapes only count while they
+are visible, except glowing meshes.
+
 ## What does not work yet
 
 - Particles are not drawn.
 - Custom shaders (`ShaderMaterial`) are gray.
-- Glowing objects, SDFGI and SSIL do not light their surroundings.
+- SSIL. Transparent objects do not receive light from their surroundings.
 - `CompositorEffect`, volumetric fog and triplanar textures.
 - One 3D world with one environment at a time. Orthogonal views, debug views, thumbnails and viewports with a transparent
   background are drawn by Forward+.

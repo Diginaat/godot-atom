@@ -88,6 +88,121 @@ index db9d9601df..f4bfef1fb0 100644
                  {
                      "Name": "DiffuseInputOutput",
                      "SlotType": "InputOutput",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostLightInputs.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostLightInputs.pass
+new file mode 100644
+index 0000000000..f499cc5671
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostLightInputs.pass
+@@ -0,0 +1,109 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostLightInputsTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "NormalInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "SpecularF0Input",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "ColorInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "NormalRoughnessOutput",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    // Needed because the image is attached after the pass is built. Without it Atom does not bind the output.
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Color"
++                        ]
++                    },
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                },
++                {
++                    "Name": "ColorOutput",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    // Needed because the image is attached after the pass is built. Without it Atom does not bind the output.
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Color"
++                        ]
++                    },
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "ExportedNormalRoughness",
++                    "Lifetime": "Imported", // set by the host that shares the image
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R8G8B8A8_UNORM",
++                        "SharedQueueMask": "Graphics"
++                    }
++                },
++                {
++                    "Name": "ExportedColor",
++                    "Lifetime": "Imported", // set by the host that shares the image
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R16G16B16A16_FLOAT",
++                        "SharedQueueMask": "Graphics"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "NormalRoughnessOutput",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "ExportedNormalRoughness"
++                    }
++                },
++                {
++                    "LocalSlot": "ColorOutput",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "ExportedColor"
++                    }
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/DiffuseGlobalIllumination/HostLightInputs.shader"
++                },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 index e883eded7d..9b15c762f2 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
@@ -114,7 +229,7 @@ index e883eded7d..9b15c762f2 100644
                      "Name": "MotionVectorPass",
                      "TemplateName": "MotionVectorParentTemplate",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
-index 4340cbc72b..f69dd06c9c 100644
+index 4340cbc72b..ea25d0d12c 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
 @@ -231,6 +231,34 @@
@@ -166,11 +281,46 @@ index 4340cbc72b..f69dd06c9c 100644
                          {
                              "LocalSlot": "DepthStencilInputOutput",
                              "AttachmentRef": {
+@@ -519,6 +554,34 @@
+                             }
+                         }
+                     ]
++                },
++                {
++                    "Name": "HostLightInputsPass",
++                    "TemplateName": "HostLightInputsTemplate",
++                    "Enabled": false, // until a host calculates indirect light
++                    "Connections": [
++                        {
++                            "LocalSlot": "NormalInput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "NormalOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "SpecularF0Input",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "SpecularF0Output"
++                            }
++                        },
++                        {
++                            "LocalSlot": "ColorInput",
++                            "AttachmentRef": {
++                                "Pass": "DiffuseSpecularMergePass",
++                                "Attachment": "Output"
++                            }
++                        }
++                    ]
+                 }
+             ]
+         }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..27d0681cfa 100644
+index d482cd402b..a60a5332e6 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-@@ -60,6 +60,10 @@
+@@ -60,6 +60,14 @@
                  "Name": "FullscreenCopyTemplate",
                  "Path": "Passes/FullscreenCopy.pass"
              },
@@ -178,10 +328,14 @@ index d482cd402b..27d0681cfa 100644
 +                "Name": "DepthExportTemplate",
 +                "Path": "Passes/DepthExport.pass"
 +            },
++            {
++                "Name": "HostLightInputsTemplate",
++                "Path": "Passes/HostLightInputs.pass"
++            },
              {
                  "Name": "ModulateTextureTemplate",
                  "Path": "Passes/ModulateTexture.pass"
-@@ -340,6 +344,10 @@
+@@ -340,6 +348,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -456,33 +610,236 @@ index 0000000000..5c12281d5a
 +    return (dither - 0.5) / 255.0;
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
-index 8211eedae1..c1799a422c 100644
+index 8211eedae1..aa26601edc 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
-@@ -20,6 +20,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+@@ -20,8 +20,15 @@ ShaderResourceGroup PassSrg : SRG_PerPass
      Texture2DMS<float4> m_albedo;       // RGB8 = Albedo with pre-multiplied factors, A = Unused here
      Texture2DMS<float4> m_normal;       // RGB10 = Normal (Encoded), A2 = Flags
      Texture2DMS<float>  m_depth;
 +    Texture2DMS<float4> m_probeAmbient; // RGB = ambient light of the reflection probes, A = remaining part of the global IBL
++
++    Texture2DArray<float4> m_hostLight; // see HostLight.azsli
++    row_major float4x4 m_hostLightWorldToClip;
++    uint m_hostLightEnabled;
  }
  
++#include "HostLight.azsli"
++
  // Vertex Shader
-@@ -72,11 +73,13 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+ VSOutput MainVS(VSInput input)
+ {
+@@ -35,7 +42,7 @@ VSOutput MainVS(VSInput input)
+ }
+ 
+ // retrieve irradiance from the global IBL diffuse cubemap
+-float3 SampleGlobalIBL(uint sampleIndex, uint2 screenCoords, float depth, float3 normal)
++float3 SampleGlobalIBL(uint sampleIndex, uint2 screenCoords, float depth, float3 normal, out float3 positionWS)
+ {
+     uint2 dimensions;
+     uint samples;
+@@ -49,7 +56,7 @@ float3 SampleGlobalIBL(uint sampleIndex, uint2 screenCoords, float depth, float3
+     float4 projectedPos = float4(x, y, depth, 1.0f);
+     float4 positionVS = mul(ViewSrg::m_projectionMatrixInverse, projectedPos);
+     positionVS /= positionVS.w;
+-    float3 positionWS = mul(ViewSrg::m_viewMatrixInverse, positionVS).xyz;  
++    positionWS = mul(ViewSrg::m_viewMatrixInverse, positionVS).xyz;  
+ 
+     // apply global IBL
+     float3 dirToCamera = normalize(ViewSrg::m_worldPosition.xyz - positionWS);
+@@ -71,12 +78,19 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+     float3 normal = DecodeNormalSignedOctahedron(encodedNormal.rgb);
      float4 albedo = PassSrg::m_albedo.Load(screenCoords, sampleIndex);
  
-     float3 irradiance = SampleGlobalIBL(sampleIndex, screenCoords, depth, normal);
+-    float3 irradiance = SampleGlobalIBL(sampleIndex, screenCoords, depth, normal);
 -    float3 diffuse = albedo.rgb * irradiance;
++    float3 positionWS;
++    float3 irradiance = SampleGlobalIBL(sampleIndex, screenCoords, depth, normal, positionWS);
  
      // adjust IBL lighting by exposure.
      float iblExposureFactor = pow(2.0, SceneSrg::m_iblExposure);
 -    diffuse *= iblExposureFactor;
 +    irradiance *= iblExposureFactor;
 +
++    float4 hostAmbient, hostReflection;
++    SampleHostLight(positionWS, normal, hostAmbient, hostReflection);
++    irradiance = irradiance * (1.0f - hostAmbient.a) + hostAmbient.rgb;
++
 +    float4 probeAmbient = PassSrg::m_probeAmbient.Load(screenCoords, sampleIndex);
 +    float3 diffuse = albedo.rgb * (probeAmbient.rgb + probeAmbient.a * irradiance);
   
      PSOutput OUT;
      OUT.m_color = float4(diffuse, 1.0f);
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
+new file mode 100644
+index 0000000000..e0ffd75e93
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++// Indirect light that the host calculated from the previous frame, see HostLightInputs.azsl. The PassSrg needs:
++//   Texture2DArray<float4> m_hostLight;         ambient light, reflection (alpha = the part of the global IBL that it replaces), and
++//                                               the normal and the distance along the view of the surface that they belong to
++//   row_major float4x4     m_hostLightWorldToClip;   of the previous frame
++//   uint                   m_hostLightEnabled;
++
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++
++// Finds the surface at this position in the previous frame. Returns light that is already multiplied by its alpha.
++void SampleHostLight(float3 positionWS, float3 normalWS, out float4 ambient, out float4 reflection)
++{
++    ambient = float4(0.0f, 0.0f, 0.0f, 0.0f);
++    reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
++    if (!PassSrg::m_hostLightEnabled)
++    {
++        return;
++    }
++    const float4 clip = mul(PassSrg::m_hostLightWorldToClip, float4(positionWS, 1.0f));
++    if (clip.w <= 0.0f)
++    {
++        return;
++    }
++    uint width, height, layers;
++    PassSrg::m_hostLight.GetDimensions(width, height, layers);
++    const int2 size = int2(width, height);
++    // What was outside the previous image gets the light at its edge.
++    const float2 uv = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f);
++    const float2 center = uv * size - 0.5f;
++    const int2 first = int2(floor(center));
++    const float2 blend = center - first;
++    float total = 0.0f;
++    for (int i = 0; i < 4; ++i)
++    {
++        const int2 offset = int2(i & 1, i >> 1);
++        const int2 pixel = clamp(first + offset, int2(0, 0), size - 1);
++        const float4 surface = PassSrg::m_hostLight.Load(int4(pixel, 2, 0));
++        if (surface.w <= 0.0f)
++        {
++            continue;
++        }
++        const float3 normal = float3(surface.x, -surface.z, surface.y); // the host has Y up
++        const float2 bilinear = lerp(1.0f - blend, blend, float2(offset));
++        const float distanceWeight = exp(-abs(surface.w - clip.w) / clip.w * 40.0f);
++        const float normalWeight = pow(saturate(dot(normal, normalWS)), 8.0f);
++        // Light of another surface is better than none, which would show the sky inside a building.
++        const float weight = (bilinear.x * bilinear.y + 0.001f) * (distanceWeight * normalWeight + 0.0001f);
++        const float4 ambientSample = PassSrg::m_hostLight.Load(int4(pixel, 0, 0));
++        const float4 reflectionSample = PassSrg::m_hostLight.Load(int4(pixel, 1, 0));
++        ambient += float4(ambientSample.rgb * ambientSample.a, ambientSample.a) * weight;
++        reflection += float4(reflectionSample.rgb * reflectionSample.a, reflectionSample.a) * weight;
++        total += weight;
++    }
++    if (total > 0.0f)
++    {
++        ambient /= total;
++        reflection /= total;
++        ambient.rgb = TransformColor(ambient.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
++        reflection.rgb = TransformColor(reflection.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLightInputs.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLightInputs.azsl
+new file mode 100644
+index 0000000000..636fe31bcc
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLightInputs.azsl
+@@ -0,0 +1,50 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Writes what a host needs to calculate indirect light: normal and roughness, and the image before post effects.
++
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++#include <Atom/RPI/Math.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2DMS<float4> m_normal;     // RGB10 = EncodeNormalSignedOctahedron(worldNormal)
++    Texture2DMS<float4> m_specularF0; // A8 = Roughness
++    Texture2D<float4>   m_color;      // ACEScg
++}
++
++struct LightInputs
++{
++    float4 m_normalRoughness : SV_Target0;
++    float4 m_color : SV_Target1;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++LightInputs MainPS(VSOutput IN)
++{
++    const float3 normalWS = DecodeNormalSignedOctahedron(PassSrg::m_normal.Load(IN.m_position.xy, 0).rgb);
++    const float3 normalVS = normalize(mul((float3x3)ViewSrg::m_viewMatrix, normalWS));
++    LightInputs OUT;
++    OUT.m_normalRoughness = float4(normalVS * 0.5f + 0.5f, PassSrg::m_specularF0.Load(IN.m_position.xy, 0).a * 127.0f / 255.0f);
++    const float3 color = PassSrg::m_color.Load(int3(IN.m_position.xy, 0)).rgb;
++    OUT.m_color = float4(max(TransformColor(color, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB), 0.0f), 1.0f);
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLightInputs.shader b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLightInputs.shader
+new file mode 100644
+index 0000000000..80c2883dd6
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLightInputs.shader
+@@ -0,0 +1,32 @@
++{
++    "Source" : "HostLightInputs.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    },
++
++    "Supervariants":
++    [
++        {
++            "Name": "NoMSAA",
++            "AddBuildArguments": {
++                "azslc": ["--no-ms"]
++            }
++        }
++    ]
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/BloomCompositeCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/BloomCompositeCS.azsl
 index af01205b82..124f9cccb7 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/BloomCompositeCS.azsl
@@ -901,15 +1258,38 @@ index e8f6466ef7..ffa89fd971 100644
  {
      float2 UV = saturate(screenCoords / dimensions);
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
-index f41d5b2ebe..d4b9b0fdce 100644
+index f41d5b2ebe..6fa8127853 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
-@@ -106,7 +106,7 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+@@ -45,6 +45,10 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+     Texture2DMS<float>  m_blendWeight;
+     Texture2D<float2>   m_brdfMap;
+ 
++    Texture2DArray<float4> m_hostLight; // see HostLight.azsli
++    row_major float4x4 m_hostLightWorldToClip;
++    uint m_hostLightEnabled;
++
+     Sampler LinearSampler
+     {
+         MinFilter = Linear;
+@@ -57,6 +61,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+ }
+ 
+ #include "ReflectionCommon.azsli"
++#include "../DiffuseGlobalIllumination/HostLight.azsli"
+ 
+ // Vertex Shader
+ VSOutput MainVS(VSInput input)
+@@ -106,7 +111,11 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
      float3 dirToCamera = normalize(ViewSrg::m_worldPosition.xyz - positionWS);
      float3 reflectDir = reflect(-dirToCamera, normal);
      reflectDir = MultiplyVectorQuaternion(reflectDir, SceneSrg::m_iblOrientation);
 -    float3 globalSpecular = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetRoughnessMip(roughness)).rgb;
 +    float3 globalSpecular = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetReflectionMip(roughness)).rgb;
++
++    float4 hostAmbient, hostReflection;
++    SampleHostLight(positionWS, normal, hostAmbient, hostReflection);
++    globalSpecular = globalSpecular * (1.0f - hostReflection.a) + hostReflection.rgb;
  
      float NdotV = saturate(dot(normal, dirToCamera));
      NdotV = max(NdotV, 0.01f);    // [GFX TODO][ATOM-4466] This is a current band-aid for specular noise at grazing angles.
@@ -1755,7 +2135,7 @@ index 5d28927e44..cf16667e5f 100644
      
  #if HAS_LINEAR_DEPTH
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..a6dc015f98 100644
+index 89be0f5315..8c8a20906f 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -121,6 +121,7 @@ set(FILES
@@ -1766,7 +2146,15 @@ index 89be0f5315..a6dc015f98 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -207,6 +208,7 @@ set(FILES
+@@ -146,6 +147,7 @@ set(FILES
+     Passes/GtaoCompute.pass
+     Passes/GtaoParent.pass
+     Passes/HDRColorGrading.pass
++    Passes/HostLightInputs.pass
+     Passes/ImGui.pass
+     Passes/KawaseShadowBlur.pass
+     Passes/LightAdaptationParent.pass
+@@ -207,6 +209,7 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -1774,7 +2162,7 @@ index 89be0f5315..a6dc015f98 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -366,6 +368,7 @@ set(FILES
+@@ -366,6 +369,7 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -1782,7 +2170,7 @@ index 89be0f5315..a6dc015f98 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -646,8 +649,11 @@ set(FILES
+@@ -646,8 +650,11 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -3861,7 +4249,7 @@ index 6632d0c52b..371cfafab3 100644
      inline bool IsMipMoreDetailedThan(uint32_t mipA, uint32_t mipB)
      {
 diff --git a/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp b/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp
-index 69418c9657..8780328d3e 100644
+index 69418c9657..4d3f34b4cd 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp
 +++ b/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp
 @@ -57,12 +57,58 @@ namespace AZ::RHI
@@ -3877,11 +4265,11 @@ index 69418c9657..8780328d3e 100644
 +            outReason = "shareable image must be 2D";
 +            return false;
 +        }
-+        const bool isSingle = descriptor.m_arraySize == 1 && descriptor.m_mipLevels == 1 && descriptor.m_isCubemap == 0;
++        const bool isPlain = descriptor.m_arraySize >= 1 && descriptor.m_mipLevels == 1 && descriptor.m_isCubemap == 0;
 +        const bool isCubemap = descriptor.m_arraySize == ImageDescriptor::NumCubeMapSlices && descriptor.m_isCubemap != 0;
-+        if (!isSingle && !isCubemap)
++        if (!isPlain && !isCubemap)
 +        {
-+            outReason = "shareable image must be a single-layer, single-mip 2D image or one cubemap";
++            outReason = "shareable image must be a single-mip 2D image or array, or one cubemap";
 +            return false;
 +        }
 +        if (descriptor.m_multisampleState.m_samples != 1)

@@ -31,7 +31,9 @@
 #include <Atom/RPI.Public/Material/Material.h>
 #include <Atom/RPI.Public/Model/Model.h>
 #include <Atom/RPI.Public/Pass/ParentPass.h>
+#include <Atom/RPI.Public/Image/ImageSystemInterface.h>
 #include <Atom/RPI.Public/Pass/PassFilter.h>
+#include <Atom/RPI.Public/Pass/RenderPass.h>
 #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
 #include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
@@ -349,6 +351,15 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         AZ::Data::Instance<AZ::RPI::AttachmentImage> depthImages[SPEED_ATOM_PROBE_MAX_SLOTS];
         HANDLE depthHandles[SPEED_ATOM_PROBE_MAX_SLOTS] = { nullptr, nullptr, nullptr };
         bool sharesDepth = false;
+        // Empty until the host asks for them, see SpeedAtomSceneLightImages.
+        AZ::Data::Asset<AZ::RPI::AttachmentImageAsset> lightInputAssets[2];
+        AZ::Data::Instance<AZ::RPI::AttachmentImage> lightInputs[2];
+        HANDLE lightInputHandles[2] = { nullptr, nullptr };
+        AZ::Data::Instance<AZ::RPI::AttachmentImage> light;
+        HANDLE lightHandle = nullptr;
+        bool drawsLightInputs = false;
+        bool usesLight = false;
+        AZ::Matrix4x4 lastWorldToClip = AZ::Matrix4x4::CreateIdentity(); // of the last frame, which the light belongs to
         HANDLE readyHandle = nullptr;
         HANDLE recycleHandle = nullptr;
         uint32_t nextSlot = 0;
@@ -1222,6 +1233,14 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                 viewport->depthHandles[i] = nullptr;
             }
         }
+        for (HANDLE* handle : { &viewport->lightInputHandles[0], &viewport->lightInputHandles[1], &viewport->lightHandle })
+        {
+            if (*handle != nullptr)
+            {
+                CloseHandle(*handle);
+                *handle = nullptr;
+            }
+        }
         if (viewport->readyHandle != nullptr)
         {
             CloseHandle(viewport->readyHandle);
@@ -1346,6 +1365,79 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         return !viewport.sharesDepth || (output != nullptr && output->m_importedResource == viewport.depthImages[slot]);
     }
 
+    AZ::RPI::Pass* FindLightInputsPass(const Viewport& viewport)
+    {
+        const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("HostLightInputsPass"), viewport.pipeline.get());
+        AZ::RPI::Pass* pass = AZ::RPI::PassSystemInterface::Get()->FindFirstPass(filter);
+        return pass != nullptr && pass->GetOutputCount() == 2 && pass->GetOutputBinding(0).GetAttachment() && pass->GetOutputBinding(1).GetAttachment() ? pass : nullptr;
+    }
+
+    void SetHostLight(const Viewport& viewport)
+    {
+        if (viewport.light == nullptr)
+        {
+            return;
+        }
+        if (AZ::RPI::Pass* pass = FindLightInputsPass(viewport))
+        {
+            for (uint32_t i = 0; i < 2; ++i)
+            {
+                AZ::RPI::PassAttachment* output = pass->GetOutputBinding(i).GetAttachment().get();
+                output->m_importedResource = viewport.lightInputs[i];
+                output->m_descriptor.m_image = viewport.lightInputs[i]->GetRHIImage()->GetDescriptor();
+            }
+            if (pass->IsEnabled() != viewport.drawsLightInputs)
+            {
+                pass->SetEnabled(viewport.drawsLightInputs);
+            }
+        }
+        for (const char* name : { "DiffuseGlobalFullscreenPass", "ReflectionGlobalFullscreenPass" })
+        {
+            const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
+            auto* pass = azrtti_cast<AZ::RPI::RenderPass*>(AZ::RPI::PassSystemInterface::Get()->FindFirstPass(filter));
+            const auto srg = pass != nullptr ? pass->GetShaderResourceGroup() : nullptr;
+            if (srg != nullptr)
+            {
+                srg->SetImage(srg->FindShaderInputImageIndex(AZ::Name("m_hostLight")), viewport.light);
+                srg->SetConstant(srg->FindShaderInputConstantIndex(AZ::Name("m_hostLightWorldToClip")), viewport.lastWorldToClip);
+                srg->SetConstant(srg->FindShaderInputConstantIndex(AZ::Name("m_hostLightEnabled")), viewport.usesLight ? 1u : 0u);
+            }
+        }
+    }
+
+    bool HasLightInputs(const Viewport& viewport)
+    {
+        if (!viewport.drawsLightInputs || viewport.light == nullptr)
+        {
+            return true;
+        }
+        AZ::RPI::Pass* pass = FindLightInputsPass(viewport);
+        return pass != nullptr && pass->GetOutputBinding(0).GetAttachment()->m_importedResource == viewport.lightInputs[0] &&
+            pass->GetOutputBinding(1).GetAttachment()->m_importedResource == viewport.lightInputs[1];
+    }
+
+    // An image with 3 layers that the host writes.
+    const char* CreateLightImage(LoadedState& loaded, Viewport& viewport)
+    {
+        using namespace AZ;
+        RPI::CreateAttachmentImageRequest request;
+        request.m_imageName = Name("SpeedHostLight");
+        request.m_imagePool = RPI::ImageSystemInterface::Get()->GetSystemAttachmentPool().get();
+        request.m_imageDescriptor = RHI::ImageDescriptor::Create2DArray(
+            RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, viewport.width, viewport.height, 3, RHI::Format::R16G16B16A16_FLOAT);
+        request.m_imageDescriptor.m_isShareable = true;
+        const Data::Instance<RPI::AttachmentImage> image = RPI::AttachmentImage::Create(request);
+        auto* native = image != nullptr ? static_cast<DX12::Image*>(image->GetRHIImage()->GetDeviceImage(0).get())->GetMemoryView().GetMemory() : nullptr;
+        HANDLE handle = nullptr;
+        if (native == nullptr || loaded.dx12Device->CreateSharedHandle(native, handle) != RHI::ResultCode::Success || handle == nullptr)
+        {
+            return "cannot create a shared image for indirect light";
+        }
+        viewport.light = image;
+        viewport.lightHandle = handle;
+        return nullptr;
+    }
+
     // Releases the pipeline and assets of a viewport. Called before the viewport's memory is freed and while the
     // scene + DX12 device are still alive.
     void ReleaseViewportResources(Viewport* viewport, Instance* instance, bool waitForIdle)
@@ -1376,6 +1468,12 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             viewport->depthImages[i] = nullptr;
             viewport->depthAssets[i] = {};
         }
+        for (uint32_t i = 0; i < 2; ++i)
+        {
+            viewport->lightInputs[i] = nullptr;
+            viewport->lightInputAssets[i] = {};
+        }
+        viewport->light = nullptr;
         viewport->readyFence.Shutdown();
         viewport->recycleFence.Shutdown();
         CloseViewportHandles(viewport);
@@ -2263,6 +2361,64 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
     }
 }
 
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_share_light(
+    void* instance, void* viewport, SpeedAtomSceneLightImages* out_images)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || out_images == nullptr ||
+        !static_cast<Instance*>(instance)->MayCall() || static_cast<Instance*>(instance)->loaded == nullptr)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto* vp = static_cast<Viewport*>(viewport);
+    LoadedState& loaded = *static_cast<Instance*>(instance)->loaded;
+    try
+    {
+        constexpr AZ::RHI::Format formats[2] = { AZ::RHI::Format::R8G8B8A8_UNORM, AZ::RHI::Format::R16G16B16A16_FLOAT };
+        const char* problem = nullptr;
+        for (uint32_t i = 0; i < 2 && problem == nullptr; ++i)
+        {
+            if (vp->lightInputHandles[i] == nullptr)
+            {
+                char name[96];
+                std::snprintf(name, sizeof(name), "SpeedViewport%p_g%u_l%u", instance, vp->generation, i);
+                problem = CreateSharedImage(loaded, name, vp->width, vp->height, formats[i], vp->lightInputAssets[i], vp->lightInputs[i], vp->lightInputHandles[i]);
+            }
+        }
+        if (problem == nullptr && vp->light == nullptr)
+        {
+            problem = CreateLightImage(loaded, *vp);
+        }
+        if (problem != nullptr)
+        {
+            RecordViewportError(vp, SPEED_ATOM_SHARING_UNSUPPORTED, problem);
+            return SPEED_ATOM_SHARING_UNSUPPORTED;
+        }
+        const auto forHost = [](HANDLE handle) { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle)); };
+        out_images->normal_roughness = forHost(vp->lightInputHandles[0]);
+        out_images->color = forHost(vp->lightInputHandles[1]);
+        out_images->light = forHost(vp->lightHandle);
+        return SPEED_ATOM_OK;
+    }
+    catch (...)
+    {
+        RecordViewportError(vp, SPEED_ATOM_INTERNAL, "internal error while sharing the images for indirect light");
+        return SPEED_ATOM_INTERNAL;
+    }
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_light(
+    void* instance, void* viewport, int draw_inputs, int use_light)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || !static_cast<Instance*>(instance)->MayCall())
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto* vp = static_cast<Viewport*>(viewport);
+    vp->drawsLightInputs = draw_inputs != 0 && vp->light != nullptr;
+    vp->usesLight = use_light != 0 && vp->light != nullptr;
+    return SPEED_ATOM_OK;
+}
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_viewport_request_frame(void* instance, void* viewport)
 {
     if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport))
@@ -2354,6 +2510,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         {
             SetOutputImage(*vp, chosenSlot);
             SetDepthOutput(*vp, chosenSlot);
+            SetHostLight(*vp);
             ApplyAntialiasing(*vp); // a rebuilt pipeline starts without it
             vp->pipeline->AddToRenderTickOnce();
             // Pump TickBus (queued functions / streamer) and SystemTickBus (RPISystemComponent -> SimulationTick +
@@ -2361,8 +2518,9 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             inst->app->Tick();
             beforeSystemTick = g_profile.enabled ? NowMs() : 0.0;
             inst->app->TickSystem();
-            drawn = HasOutputImage(*vp, chosenSlot) && HasDepthOutput(*vp, chosenSlot);
+            drawn = HasOutputImage(*vp, chosenSlot) && HasDepthOutput(*vp, chosenSlot) && HasLightInputs(*vp);
         }
+        vp->lastWorldToClip = vp->view->GetWorldToClipMatrixWithOffset();
         if (g_profile.enabled)
         {
             g_profile.materials += beforeTick - start;

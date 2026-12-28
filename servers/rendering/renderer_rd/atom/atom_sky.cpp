@@ -141,9 +141,9 @@ bool AtomSky::_create_images(int p_specular_size) {
 	const SpeedAtomStatus status = sky_create(bridge->get_instance(), &shared);
 	ERR_FAIL_COND_V_MSG(status != SPEED_ATOM_OK, false, vformat("Atom could not create the sky images (status %d): %s", status, String::utf8(last_error())));
 
-	images->background = bridge->open_texture(shared.background_handle, images->background_size, FACES, 1, RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT);
-	images->specular = bridge->open_texture(shared.specular_handle, images->specular_size, FACES, SPECULAR_MIPS, RD::TEXTURE_USAGE_STORAGE_BIT);
-	images->diffuse = bridge->open_texture(shared.diffuse_handle, DIFFUSE_SIZE, FACES, 1, RD::TEXTURE_USAGE_STORAGE_BIT);
+	images->background = bridge->open_texture(shared.background_handle, Size2i(images->background_size, images->background_size), FACES, 1, RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT);
+	images->specular = bridge->open_texture(shared.specular_handle, Size2i(images->specular_size, images->specular_size), FACES, SPECULAR_MIPS, RD::TEXTURE_USAGE_STORAGE_BIT);
+	images->diffuse = bridge->open_texture(shared.diffuse_handle, Size2i(DIFFUSE_SIZE, DIFFUSE_SIZE), FACES, 1, RD::TEXTURE_USAGE_STORAGE_BIT);
 	ERR_FAIL_COND_V(images->background.is_null() || images->specular.is_null() || images->diffuse.is_null(), false);
 
 	RenderingDevice *rd = RD::get_singleton();

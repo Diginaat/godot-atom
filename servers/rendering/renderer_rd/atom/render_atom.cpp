@@ -285,9 +285,22 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		}
 	}
 	const bool has_overlay = overlay_instances.size() > 0;
-	const RID texture = viewport->render(size, camera, antialiasing, has_overlay, frame);
+	const AtomLightProvider &light = AtomLightProvider::singleton;
+	if (light.use_for_sdfgi) {
+		const RID env = p_render_data->environment;
+		const bool has_sdfgi = env.is_valid() && environment_get_sdfgi_enabled(env);
+		light.use_for_sdfgi(scenario, has_sdfgi, has_sdfgi ? environment_get_sdfgi_energy(env) : 0.0f);
+	}
+	const bool has_light = light.render && light.is_active(scenario);
+	const RID texture = viewport->render(size, camera, antialiasing, has_overlay || has_light, has_light, frame);
 	if (texture.is_null()) {
 		return false;
+	}
+	if (has_light) {
+		const AtomLightImages images = viewport->begin_light();
+		if (images.is_valid() && light.render(p_render_data, scenario, images)) {
+			viewport->end_light(frame);
+		}
 	}
 
 	// Atom's image is already tonemapped and sRGB encoded, like a regular render target. HDR 2D targets are linear.

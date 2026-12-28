@@ -81,6 +81,8 @@ struct AtomBridgeData {
 	decltype(&speed_atom_probe_viewport_stats) viewport_stats = nullptr;
 	decltype(&speed_atom_scene_viewport_set_antialiasing) viewport_set_antialiasing = nullptr;
 	decltype(&speed_atom_scene_viewport_share_depth) viewport_share_depth = nullptr;
+	decltype(&speed_atom_scene_viewport_share_light) viewport_share_light = nullptr;
+	decltype(&speed_atom_scene_viewport_use_light) viewport_use_light = nullptr;
 	HashMap<void *, uint32_t> msaa_samples; // Of every viewport.
 
 	Thread thread;
@@ -163,6 +165,11 @@ struct AtomViewportState {
 	ComPtr<ID3D12Resource> depth_resources[RING_DEPTH];
 	RID depth_textures[RING_DEPTH];
 	bool depth_requested = false;
+	bool light_requested = false;
+	bool light_has_frame = false; // since the last begin_light()
+	bool light_written = false; // for the next frame
+	RID light_array;
+	AtomLightImages light;
 	ComPtr<ID3D12Fence> ready_fence;
 	ComPtr<ID3D12Fence> recycle_fence;
 	uint64_t recycle_token = 0;
@@ -250,7 +257,9 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_recycle, "speed_atom_probe_viewport_recycle") ||
 			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats") ||
 			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing") ||
-			!data.load_symbol(data.viewport_share_depth, "speed_atom_scene_viewport_share_depth")) {
+			!data.load_symbol(data.viewport_share_depth, "speed_atom_scene_viewport_share_depth") ||
+			!data.load_symbol(data.viewport_share_light, "speed_atom_scene_viewport_share_light") ||
+			!data.load_symbol(data.viewport_use_light, "speed_atom_scene_viewport_use_light")) {
 		ERR_PRINT("Atom is missing functions.");
 		return Ref<AtomBridge>();
 	}
@@ -313,19 +322,29 @@ void *AtomBridge::get_symbol(const char *p_name) const {
 	return speed_atom_find_function(p_name);
 }
 
-RID AtomBridge::open_texture(uint64_t p_handle, int p_size, int p_layers, int p_mipmaps, uint32_t p_usage) {
+RID AtomBridge::open_texture(uint64_t p_handle, const Size2i &p_size, int p_layers, int p_mipmaps, uint32_t p_usage, RenderingDevice::DataFormat p_format) {
 	ComPtr<ID3D12Resource> resource;
 	ERR_FAIL_COND_V(FAILED(data->device->OpenSharedHandle(reinterpret_cast<HANDLE>(p_handle), IID_PPV_ARGS(&resource))), RID());
 	const D3D12_RESOURCE_DESC desc = resource->GetDesc();
-	const bool format_ok = desc.Format == DXGI_FORMAT_R16G16B16A16_TYPELESS || desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+	bool format_ok = false;
+	switch (p_format) {
+		case RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT:
+			format_ok = desc.Format == DXGI_FORMAT_R16G16B16A16_TYPELESS || desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+			break;
+		case RenderingDevice::DATA_FORMAT_R8G8B8A8_UNORM:
+			format_ok = desc.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
+			break;
+		default:
+			break;
+	}
 	ERR_FAIL_COND_V_MSG(desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || !format_ok ||
-					desc.Width != (UINT64)p_size || desc.Height != (UINT)p_size || desc.MipLevels != p_mipmaps || desc.DepthOrArraySize != p_layers ||
+					desc.Width != (UINT64)p_size.width || desc.Height != (UINT)p_size.height || desc.MipLevels != p_mipmaps || desc.DepthOrArraySize != p_layers ||
 					!(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS),
 			RID(), vformat("Atom shared a texture with an unexpected layout: format %d, %dx%d, %d mipmaps, %d layers, flags %x.",
 						   (int)desc.Format, (int64_t)desc.Width, desc.Height, desc.MipLevels, desc.DepthOrArraySize, (int)desc.Flags));
-	const RID texture = RenderingDevice::get_singleton()->texture_create_from_extension(RenderingDevice::TEXTURE_TYPE_2D_ARRAY,
-			RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT, RenderingDevice::TEXTURE_SAMPLES_1, RenderingDevice::TEXTURE_USAGE_SAMPLING_BIT | p_usage,
-			reinterpret_cast<uint64_t>(resource.Get()), p_size, p_size, 1, p_layers, p_mipmaps);
+	const RID texture = RenderingDevice::get_singleton()->texture_create_from_extension(p_layers > 1 ? RenderingDevice::TEXTURE_TYPE_2D_ARRAY : RenderingDevice::TEXTURE_TYPE_2D,
+			p_format, RenderingDevice::TEXTURE_SAMPLES_1, RenderingDevice::TEXTURE_USAGE_SAMPLING_BIT | p_usage,
+			reinterpret_cast<uint64_t>(resource.Get()), p_size.width, p_size.height, 1, p_layers, p_mipmaps);
 	if (texture.is_valid()) {
 		data->opened_textures.insert(texture, resource);
 	}
@@ -428,6 +447,14 @@ void AtomViewport::_destroy_state() {
 			RenderingDevice::get_singleton()->free_rid(texture);
 		}
 	}
+	for (const RID &texture : { state->light.ambient, state->light.reflection, state->light.guide }) {
+		if (texture.is_valid()) {
+			RenderingDevice::get_singleton()->free_rid(texture);
+		}
+	}
+	for (const RID &texture : { state->light_array, state->light.normal_roughness, state->light.color }) {
+		bridge->close_texture(texture);
+	}
 	if (state->viewport) {
 		data.msaa_samples.erase(state->viewport);
 		if (state->frames > 0) {
@@ -469,11 +496,51 @@ void AtomViewport::_share_depth() {
 	}
 }
 
+void AtomViewport::_share_light() {
+	AtomBridgeData &data = *bridge->data;
+	state->light_requested = true; // Also when it fails, so that it is not tried again in every frame.
+	SpeedAtomSceneLightImages images = {};
+	const SpeedAtomStatus status = data.viewport_share_light(data.instance, state->viewport, &images);
+	if (status != SPEED_ATOM_OK) {
+		SpeedAtomProbeStats stats = {};
+		stats.struct_size = sizeof(stats);
+		stats.abi_version = SPEED_ATOM_PROBE_ABI_VERSION;
+		data.viewport_stats(data.instance, state->viewport, &stats);
+		ERR_FAIL_MSG(vformat("Atom could not share the images for indirect light (status %d): %s", status, String::utf8(stats.last_error_text)));
+	}
+	RenderingDevice *rd = RenderingDevice::get_singleton();
+	AtomLightImages light;
+	light.size = state->size;
+	light.normal_roughness = state->light.normal_roughness = bridge->open_texture(images.normal_roughness, state->size, 1, 1, 0, RD::DATA_FORMAT_R8G8B8A8_UNORM);
+	light.color = state->light.color = bridge->open_texture(images.color, state->size, 1, 1, 0);
+	state->light_array = bridge->open_texture(images.light, state->size, 3, 1, RD::TEXTURE_USAGE_STORAGE_BIT);
+	ERR_FAIL_COND(light.normal_roughness.is_null() || light.color.is_null() || state->light_array.is_null());
+	light.ambient = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 0, 0);
+	light.reflection = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 1, 0);
+	light.guide = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 2, 0);
+	state->light = light;
+}
+
+AtomLightImages AtomViewport::begin_light() {
+	if (!state || !state->light_has_frame || !state->light.is_valid() || get_depth_texture().is_null()) {
+		return AtomLightImages();
+	}
+	state->light_has_frame = false;
+	AtomLightImages images = state->light;
+	images.depth = get_depth_texture();
+	return images;
+}
+
+void AtomViewport::end_light(uint64_t p_frame) {
+	bridge->textures_written(p_frame);
+	state->light_written = true;
+}
+
 RID AtomViewport::get_depth_texture() const {
 	return state && state->held_slot >= 0 ? state->depth_textures[state->held_slot] : RID();
 }
 
-RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, uint64_t p_frame) {
+RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, uint64_t p_frame) {
 	if (failed || bridge.is_null()) {
 		return RID();
 	}
@@ -507,6 +574,13 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 	data.wait_idle();
 	if (p_needs_depth && !state->depth_requested) {
 		_share_depth();
+	}
+	if (p_needs_light && !state->light_requested) {
+		_share_light();
+	}
+	if (state->light_requested) {
+		data.viewport_use_light(data.instance, state->viewport, p_needs_light, p_needs_light && state->light_written);
+		state->light_written = false;
 	}
 	SpeedAtomStatus status = SPEED_ATOM_OK;
 	SpeedAtomFrame frame = {};
@@ -546,6 +620,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 			}
 			state->held_slot = frame.slot_index;
 			state->held_since_frame = p_frame;
+			state->light_has_frame = p_needs_light;
 			state->frames++;
 			state->render_usec += OS::get_singleton()->get_ticks_usec() - start;
 		}
@@ -589,7 +664,7 @@ void *AtomBridge::get_symbol(const char *p_name) const {
 	return nullptr;
 }
 
-RID AtomBridge::open_texture(uint64_t p_handle, int p_size, int p_layers, int p_mipmaps, uint32_t p_usage) {
+RID AtomBridge::open_texture(uint64_t p_handle, const Size2i &p_size, int p_layers, int p_mipmaps, uint32_t p_usage, RenderingDevice::DataFormat p_format) {
 	return RID();
 }
 
@@ -607,7 +682,13 @@ RID AtomViewport::get_depth_texture() const {
 	return RID();
 }
 
-RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, uint64_t p_frame) {
+AtomLightImages AtomViewport::begin_light() {
+	return AtomLightImages();
+}
+
+void AtomViewport::end_light(uint64_t p_frame) {}
+
+RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, uint64_t p_frame) {
 	return RID();
 }
 

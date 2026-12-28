@@ -66,11 +66,11 @@ namespace AZ::RHI
             outReason = "shareable image must be 2D";
             return false;
         }
-        const bool isSingle = descriptor.m_arraySize == 1 && descriptor.m_mipLevels == 1 && descriptor.m_isCubemap == 0;
+        const bool isPlain = descriptor.m_arraySize >= 1 && descriptor.m_mipLevels == 1 && descriptor.m_isCubemap == 0;
         const bool isCubemap = descriptor.m_arraySize == ImageDescriptor::NumCubeMapSlices && descriptor.m_isCubemap != 0;
-        if (!isSingle && !isCubemap)
+        if (!isPlain && !isCubemap)
         {
-            outReason = "shareable image must be a single-layer, single-mip 2D image or one cubemap";
+            outReason = "shareable image must be a single-mip 2D image or array, or one cubemap";
             return false;
         }
         if (descriptor.m_multisampleState.m_samples != 1)

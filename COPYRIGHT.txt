@@ -193,6 +193,11 @@ Comment: AccessKit
 Copyright: 2023, The AccessKit Authors.
 License: Expat
 
+Files: modules/pxtgi/*
+Comment: PXTGI
+Copyright: 2026, Wild Ox Studios
+License: Expat
+
 Files: thirdparty/amd-fsr/*
 Comment: AMD FidelityFX Super Resolution
 Copyright: 2021, Advanced Micro Devices, Inc.

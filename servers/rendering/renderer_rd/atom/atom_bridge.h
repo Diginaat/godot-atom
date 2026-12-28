@@ -32,7 +32,9 @@
 
 #include "core/math/transform_3d.h"
 #include "core/object/ref_counted.h"
+#include "servers/rendering/renderer_rd/atom/atom_light.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h"
+#include "servers/rendering/rendering_device.h"
 
 // Only this bridge talks to Atom. Atom runs in its own library on its own D3D12 device and hands finished
 // frames over as shared textures; two shared fences order the work of both devices on the GPU.
@@ -73,8 +75,8 @@ public:
 	void *get_instance() const;
 	void *get_symbol(const char *p_name) const;
 
-	// Opens a 2D texture array with 16-bit float RGBA texels that the library shares, for drawing.
-	RID open_texture(uint64_t p_handle, int p_size, int p_layers, int p_mipmaps, uint32_t p_usage);
+	// Opens a texture that the library shares, for drawing. A 2D texture array if it has more than one layer.
+	RID open_texture(uint64_t p_handle, const Size2i &p_size, int p_layers, int p_mipmaps, uint32_t p_usage, RenderingDevice::DataFormat p_format = RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT);
 	// Waits for the GPU, except for the frame that is being recorded.
 	void close_texture(RID p_texture);
 
@@ -103,6 +105,7 @@ class AtomViewport : public RenderBufferCustomDataRD {
 	bool _create_state(const Size2i &p_size);
 	void _destroy_state();
 	void _share_depth();
+	void _share_light();
 
 public:
 	// The buffers are reconfigured on every resize step; the shared textures are replaced in render() instead.
@@ -111,10 +114,16 @@ public:
 
 	// Renders the Atom scene. Returns the texture to show, holding display-referred sRGB bytes, or an
 	// invalid RID when this viewport cannot be rendered by Atom.
-	RID render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, uint64_t p_frame);
+	RID render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, uint64_t p_frame);
 
 	// The depth of the image that render() returned, in the same format as Godot's. Null if it was not asked for.
 	RID get_depth_texture() const;
+
+	// The images for a light provider, of the image that render() returned. Not valid if they were not asked for, or if there is
+	// no new image since the last call.
+	AtomLightImages begin_light();
+	// Call this after drawing them.
+	void end_light(uint64_t p_frame);
 
 	void set_bridge(const Ref<AtomBridge> &p_bridge) { bridge = p_bridge; }
 

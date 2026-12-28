@@ -84,7 +84,7 @@ bool AtomProbes::_create_image(RID p_instance, Probe &r_probe, int p_size) {
 	if (!_check(api->create_image(bridge->get_instance(), p_instance.get_id(), p_size, &handle), "reflection probe image")) {
 		return false;
 	}
-	r_probe.image = bridge->open_texture(handle, p_size, AtomCubemapFilter::FACES, AtomCubemapFilter::SPECULAR_MIPS, RD::TEXTURE_USAGE_STORAGE_BIT);
+	r_probe.image = bridge->open_texture(handle, Size2i(p_size, p_size), AtomCubemapFilter::FACES, AtomCubemapFilter::SPECULAR_MIPS, RD::TEXTURE_USAGE_STORAGE_BIT);
 	ERR_FAIL_COND_V(r_probe.image.is_null(), false);
 	r_probe.image_size = p_size;
 	for (int i = 0; i < AtomCubemapFilter::SPECULAR_MIPS; i++) {
