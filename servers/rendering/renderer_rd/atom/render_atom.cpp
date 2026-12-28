@@ -261,7 +261,12 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	}
 
 	RENDER_TIMESTAMP("Atom");
-	const RID texture = viewport->render(size, camera, frame);
+	AtomAntialiasing antialiasing;
+	antialiasing.taa = rb->get_use_taa();
+	antialiasing.smaa = rb->get_screen_space_aa() != RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED; // Atom has no FXAA.
+	static_assert(int(RSE::VIEWPORT_MSAA_8X) == 3);
+	antialiasing.msaa_samples = 1u << int(rb->get_msaa_3d());
+	const RID texture = viewport->render(size, camera, antialiasing, frame);
 	if (texture.is_null()) {
 		return false;
 	}

@@ -48,6 +48,12 @@ struct AtomCamera {
 	float z_far = 4000.0;
 };
 
+struct AtomAntialiasing {
+	bool taa = false;
+	bool smaa = false;
+	uint32_t msaa_samples = 1;
+};
+
 class AtomBridge : public RefCounted {
 	GDSOFTCLASS(AtomBridge, RefCounted);
 
@@ -104,7 +110,7 @@ public:
 
 	// Renders the Atom scene. Returns the texture to show, holding display-referred sRGB bytes, or an
 	// invalid RID when this viewport cannot be rendered by Atom.
-	RID render(const Size2i &p_size, const AtomCamera &p_camera, uint64_t p_frame);
+	RID render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, uint64_t p_frame);
 
 	void set_bridge(const Ref<AtomBridge> &p_bridge) { bridge = p_bridge; }
 

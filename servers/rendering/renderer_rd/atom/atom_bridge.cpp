@@ -77,6 +77,8 @@ struct AtomBridgeData {
 	decltype(&speed_atom_probe_viewport_acquire_ready) viewport_acquire_ready = nullptr;
 	decltype(&speed_atom_probe_viewport_recycle) viewport_recycle = nullptr;
 	decltype(&speed_atom_probe_viewport_stats) viewport_stats = nullptr;
+	decltype(&speed_atom_scene_viewport_set_antialiasing) viewport_set_antialiasing = nullptr;
+	HashMap<void *, uint32_t> msaa_samples; // Of every viewport.
 
 	Thread thread;
 	Semaphore job_posted;
@@ -255,7 +257,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_request_frame, "speed_atom_probe_viewport_request_frame") ||
 			!data.load_symbol(data.viewport_acquire_ready, "speed_atom_probe_viewport_acquire_ready") ||
 			!data.load_symbol(data.viewport_recycle, "speed_atom_probe_viewport_recycle") ||
-			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats")) {
+			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats") ||
+			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing")) {
 		ERR_PRINT(vformat("The Atom library '%s' is missing functions.", library_path));
 		return Ref<AtomBridge>();
 	}
@@ -429,6 +432,7 @@ void AtomViewport::_destroy_state() {
 		}
 	}
 	if (state->viewport) {
+		data.msaa_samples.erase(state->viewport);
 		if (state->frames > 0) {
 			SpeedAtomProbeStats stats = {};
 			stats.struct_size = sizeof(stats);
@@ -448,7 +452,7 @@ void AtomViewport::_destroy_state() {
 	state = nullptr;
 }
 
-RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, uint64_t p_frame) {
+RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, uint64_t p_frame) {
 	if (failed || bridge.is_null()) {
 		return RID();
 	}
@@ -482,6 +486,14 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, uint6
 	data.wait_idle();
 	SpeedAtomStatus status = SPEED_ATOM_OK;
 	SpeedAtomFrame frame = {};
+	const uint32_t antialiasing = (p_antialiasing.taa ? SPEED_ATOM_AA_TAA : 0) | (p_antialiasing.smaa ? SPEED_ATOM_AA_SMAA : 0);
+	data.viewport_set_antialiasing(data.instance, state->viewport, antialiasing, p_antialiasing.msaa_samples);
+	data.msaa_samples[state->viewport] = p_antialiasing.msaa_samples;
+	for (const KeyValue<void *, uint32_t> &E : data.msaa_samples) {
+		if (E.value != p_antialiasing.msaa_samples) {
+			WARN_PRINT_ONCE("Atom uses the highest MSAA setting of all viewports for every viewport.");
+		}
+	}
 	if (state->frame_started) {
 		// The frame that was started during the previous Godot frame.
 		state->frame_started = false;
@@ -567,7 +579,7 @@ bool AtomBridge::publish_textures(uint64_t p_frame) {
 
 AtomBridge::~AtomBridge() {}
 
-RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, uint64_t p_frame) {
+RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, uint64_t p_frame) {
 	return RID();
 }
 

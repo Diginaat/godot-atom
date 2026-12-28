@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 13u
+#define SPEED_ATOM_SCENE_VERSION 14u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -412,6 +412,13 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_envi
 /* Applies to all viewports. Until the first call Atom's ACES is used with an exposure of 1. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post_effects_set(
     void* instance, const SpeedAtomScenePostEffects* effects);
+#define SPEED_ATOM_AA_TAA 0x1u  /* with sharpening */
+#define SPEED_ATOM_AA_SMAA 0x2u
+/* Applies to the following frames of one viewport. msaa_samples is 1, 2, 4 or 8; Atom has one number of samples for all
+ * viewports and uses the highest one. Changing that number rebuilds the render passes. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_antialiasing(
+    void* instance, void* viewport, uint32_t flags, uint32_t msaa_samples);
+
 /* Replaces the images. An environment that uses the previous ones keeps them until it is set again. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_sky_create(
     void* instance, SpeedAtomSceneSkyImages* images);
