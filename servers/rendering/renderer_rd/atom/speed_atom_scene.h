@@ -1,0 +1,435 @@
+/*
+ * speed_atom_scene.h - Prototype C interface for filling an Atom scene from a host engine (Godot).
+ *
+ * Extends speed_atom_probe.h, which owns the instance, camera, frame ring and thread rules: same calling
+ * convention, same owner thread, same SpeedAtomStatus values. The library exports both. The host calls
+ * speed_atom_scene_version() first and refuses the library unless it returns SPEED_ATOM_SCENE_VERSION.
+ *
+ * Objects are addressed by host-chosen 64-bit ids that must not be 0 (0 = none / default). Every *_set call
+ * creates the object or replaces it completely; *_remove of an unknown id is a no-op. All pointers are read
+ * during the call only. Changes are visible in the next requested frame, except that a new model can appear
+ * one frame later.
+ *
+ * Removing a texture, material or mesh that is still referenced is allowed: users keep the old data until
+ * they are set again.
+ *
+ * Space: everything is in the host's world (Godot): metres, right-handed, Y up, looking along -Z. The library
+ * converts to Atom's Z-up world. Colours are linear sRGB primaries. Triangles are clockwise seen from the front.
+ */
+#ifndef SPEED_ATOM_SCENE_H
+#define SPEED_ATOM_SCENE_H
+
+#include "speed_atom_probe.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SPEED_ATOM_SCENE_VERSION 12u
+
+/*
+ * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
+ * and no sun, lamps or sky are created from the config; use the functions below.
+ */
+#define SPEED_ATOM_CONFIG_HOST_SCENE 0x1u
+
+/*
+ * Value for SpeedAtomProbeConfig::flags: replaces the owner thread rule. Functions may be called from any thread,
+ * but the host guarantees that no two calls overlap and that each call sees the effects of the previous one.
+ */
+#define SPEED_ATOM_CONFIG_HOST_SYNCHRONIZED 0x2u
+
+enum SpeedAtomTextureFormat {
+    SPEED_ATOM_TEXTURE_RGBA8 = 0,
+    SPEED_ATOM_TEXTURE_RGBA8_SRGB = 1,
+    SPEED_ATOM_TEXTURE_R8 = 2,
+    /* Normal map: signed, G (bitangent) in the first byte and R (tangent) in the second, as Atom expects. */
+    SPEED_ATOM_TEXTURE_NORMAL_GR8_SNORM = 3,
+    SPEED_ATOM_TEXTURE_BC1 = 4,
+    SPEED_ATOM_TEXTURE_BC1_SRGB = 5,
+    SPEED_ATOM_TEXTURE_BC3 = 6,
+    SPEED_ATOM_TEXTURE_BC3_SRGB = 7,
+    SPEED_ATOM_TEXTURE_BC7 = 8,
+    SPEED_ATOM_TEXTURE_BC7_SRGB = 9
+};
+
+/* data holds the mips from large to small, tightly packed. Block formats need sizes divisible by 4. */
+typedef struct SpeedAtomSceneTexture {
+    uint32_t struct_size;
+    uint32_t format; /* SpeedAtomTextureFormat */
+    uint32_t width;  /* 1..16384 */
+    uint32_t height;
+    uint32_t mip_count; /* 1..full chain */
+    uint32_t depth;     /* 0 = 2D texture; else 3D: 1..2048, with one mip of at most 2048x2048 */
+    const void* data;
+    uint64_t data_size;
+} SpeedAtomSceneTexture;
+
+enum SpeedAtomOpacityMode {
+    SPEED_ATOM_OPACITY_OPAQUE = 0,
+    SPEED_ATOM_OPACITY_CUTOUT = 1,
+    SPEED_ATOM_OPACITY_BLENDED = 2
+};
+
+#define SPEED_ATOM_MATERIAL_DOUBLE_SIDED 0x1u
+#define SPEED_ATOM_MATERIAL_UNSHADED 0x2u
+#define SPEED_ATOM_MATERIAL_VERTEX_COLOR 0x4u
+
+/* Atom StandardPBR. Texture ids are 0 when unused. A single channel texture replaces metallic and is multiplied
+ * with roughness. emission is the emitted radiance in the unit of the light values below. */
+typedef struct SpeedAtomSceneMaterial {
+    uint32_t struct_size;
+    uint32_t flags;
+    uint32_t opacity_mode;   /* SpeedAtomOpacityMode */
+    float alpha_threshold;   /* cutout: alpha below this is discarded */
+    float base_color[4];     /* a = opacity for blended materials */
+    float emission[3];
+    float metallic;
+    float roughness;
+    float specular;          /* 0.5 = 4 % reflectance */
+    float normal_strength;
+    float occlusion_strength;
+    float uv_scale[2];
+    float uv_offset[2];
+    uint64_t base_color_texture;
+    uint64_t metallic_texture;
+    uint64_t roughness_texture;
+    uint64_t normal_texture;
+    uint64_t emission_texture;
+    uint64_t occlusion_texture;
+} SpeedAtomSceneMaterial;
+
+/* A simpler version of a surface that uses the same vertices. */
+typedef struct SpeedAtomSceneLod {
+    uint32_t struct_size;
+    uint32_t index_count; /* multiple of 3; indices are validated */
+    const uint32_t* indices;
+    float error;          /* how much the surface can differ from the original, in metres of the mesh */
+    uint32_t reserved;    /* 0 */
+} SpeedAtomSceneLod;
+
+#define SPEED_ATOM_SCENE_MAX_LODS 9u
+
+/* One indexed triangle list. normals, tangents, uvs and colors may be NULL. lods go from detailed to simple with
+ * errors that do not decrease. */
+typedef struct SpeedAtomSceneSurface {
+    uint32_t struct_size;
+    uint32_t vertex_count;
+    uint32_t index_count; /* multiple of 3; indices are validated */
+    uint32_t lod_count;   /* 0..SPEED_ATOM_SCENE_MAX_LODS */
+    const uint32_t* indices;
+    const float* positions; /* xyz */
+    const float* normals;   /* xyz */
+    const float* tangents;  /* xyzw, bitangent = cross(normal, tangent) * w */
+    const float* uvs;       /* uv, v down */
+    const float* uvs2;      /* uv */
+    const float* colors;    /* rgba, linear */
+    const SpeedAtomSceneLod* lods;
+    /* For skeletons, else 0 and NULL. Every vertex has bones_per_vertex (an even number, at most 8) indices below 65535
+     * and as many weights. */
+    uint32_t bones_per_vertex;
+    uint32_t shape_count; /* blend shapes; the same for all surfaces of a mesh, at most SPEED_ATOM_SCENE_MAX_SHAPES */
+    const uint32_t* bones;
+    const float* weights;
+    /* What a weight of 1 adds to the vertices: 9 floats (position, normal, tangent) per vertex, for each shape in turn. */
+    const float* shapes;
+} SpeedAtomSceneSurface;
+
+#define SPEED_ATOM_SCENE_MAX_BONES 65534u
+#define SPEED_ATOM_SCENE_MAX_SHAPES 1024u
+
+/* The pose of a skeleton and the weights of the blend shapes. Each matrix holds the rows of a 3x4 matrix that moves the vertices of the mesh in its rest pose
+ * to their place in the mesh of the instance. */
+typedef struct SpeedAtomScenePose {
+    uint32_t struct_size;
+    uint32_t bone_count;   /* at most SPEED_ATOM_SCENE_MAX_BONES; 0 = no skeleton, only blend shapes */
+    const float* matrices; /* 12 floats per bone */
+    float bounds_min[3];   /* of the posed mesh, in the space of the mesh */
+    float bounds_max[3];
+    uint32_t shape_count; /* the shape_count of the mesh */
+    const float* shape_weights;
+} SpeedAtomScenePose;
+
+#define SPEED_ATOM_INSTANCE_NO_SHADOW 0x1u   /* drawn, but casts no shadows */
+#define SPEED_ATOM_INSTANCE_SHADOW_ONLY 0x2u /* not drawn, but casts shadows */
+
+/* transform holds the rows of a 3x4 local-to-world matrix. Mirroring is supported, shear is dropped.
+ * materials has one id per surface of the mesh (missing or 0 = default material). */
+typedef struct SpeedAtomSceneInstance {
+    uint32_t struct_size;
+    uint32_t material_count;
+    uint64_t mesh;
+    const uint64_t* materials;
+    float transform[12];
+    float lod_bias;    /* multiplies the errors of the lods; above 0. Larger keeps more detail */
+    uint32_t layers;   /* lit by the lights that have one of these bits too */
+    const SpeedAtomScenePose* pose; /* NULL = no skeleton or blend shapes. Ignored for copies and rigid meshes */
+    uint32_t flags;    /* SPEED_ATOM_INSTANCE_* */
+    uint32_t reserved; /* 0 */
+} SpeedAtomSceneInstance;
+
+#define SPEED_ATOM_SCENE_MAX_COPIES 1048576u
+
+/* Many copies of one mesh that are handled as one instance. Each copy is placed by object.transform * its own transform,
+ * which has the same layout. A copy without volume or with a transform that is not finite is not drawn. */
+typedef struct SpeedAtomSceneCopies {
+    uint32_t struct_size;
+    uint32_t count;           /* 0..SPEED_ATOM_SCENE_MAX_COPIES */
+    const float* transforms;
+    uint32_t stride;          /* floats from one transform to the next; at least 12 */
+    uint32_t reserved;        /* 0 */
+    SpeedAtomSceneInstance object;
+} SpeedAtomSceneCopies;
+
+enum SpeedAtomLightType {
+    SPEED_ATOM_LIGHT_DIRECTIONAL = 0,
+    SPEED_ATOM_LIGHT_POINT = 1,
+    SPEED_ATOM_LIGHT_SPOT = 2,
+    SPEED_ATOM_LIGHT_AREA = 3 /* a rectangle that shines to one side. Casts no shadows */
+};
+
+#define SPEED_ATOM_LIGHT_SHADOW 0x1u
+#define SPEED_ATOM_LIGHT_BLEND_CASCADES 0x2u /* directional: smooth steps between the parts of the shadow */
+
+typedef struct SpeedAtomSceneLight {
+    uint32_t struct_size;
+    uint32_t type;  /* SpeedAtomLightType; an existing light can change type */
+    uint32_t flags;
+    uint32_t layers;    /* shines on the instances that have one of these bits too */
+    float intensity[3]; /* lux for directional lights, nits for area lights, candela for the others */
+    float position[3];
+    float direction[3]; /* the direction in which the light travels */
+    float up[3];        /* area; at a right angle to direction */
+    float size[2];      /* metres; area: width and height, the latter along up */
+    float range;        /* metres; all but directional */
+    float radius;       /* metres; size of the light source */
+    float cone_inner;   /* radians from the axis; spot */
+    float cone_outer;
+    float shadow_distance; /* metres; directional */
+    uint32_t cascade_count; /* 1..4; directional: the parts of the shadow, each with its own shadow map */
+    float cascade_ends[4];  /* metres from the camera, rising */
+    float angular_diameter; /* degrees; directional */
+    float shadow_bias;        /* scale of the default biases; directional. 1 = default */
+    float shadow_normal_bias;
+} SpeedAtomSceneLight;
+
+enum SpeedAtomSkySource {
+    SPEED_ATOM_SKY_COLOR = 0, /* plain colours */
+    SPEED_ATOM_SKY_IMAGES = 1 /* the images of speed_atom_scene_sky_create, which the host has written */
+};
+
+typedef struct SpeedAtomSceneEnvironment {
+    uint32_t struct_size;
+    uint32_t background_source; /* SpeedAtomSkySource */
+    uint32_t light_source;      /* SpeedAtomSkySource; for both ambient light and reflections */
+    float background[3];        /* colours; only used with SPEED_ATOM_SKY_COLOR */
+    float ambient[3];
+    float reflection[3];
+} SpeedAtomSceneEnvironment;
+
+enum SpeedAtomTonemapper {
+    /* The curves of Godot, with the parameters that Godot calculates for them. */
+    SPEED_ATOM_TONEMAP_LINEAR = 0,
+    SPEED_ATOM_TONEMAP_REINHARD = 1,
+    SPEED_ATOM_TONEMAP_FILMIC = 2,
+    SPEED_ATOM_TONEMAP_ACES = 3,
+    SPEED_ATOM_TONEMAP_AGX = 4,
+    /* Atom's own ACES. Has no adjustments, color correction or dithering. */
+    SPEED_ATOM_TONEMAP_ATOM_ACES = 5
+};
+
+#define SPEED_ATOM_POST_ADJUSTMENTS 0x1u /* use brightness, contrast, saturation and color_correction */
+#define SPEED_ATOM_POST_CORRECTION_CURVES 0x2u /* color_correction has a height of 1 and maps every channel on its own */
+#define SPEED_ATOM_POST_DITHER 0x4u /* against banding */
+
+#define SPEED_ATOM_POST_GLOW 0x8u
+#define SPEED_ATOM_POST_AUTO_EXPOSURE 0x10u
+#define SPEED_ATOM_POST_DEPTH_OF_FIELD 0x20u
+
+enum SpeedAtomAmbientOcclusion {
+    SPEED_ATOM_AO_OFF = 0,
+    SPEED_ATOM_AO_DEFAULT = 1, /* Atom's SSAO with its own settings */
+    SPEED_ATOM_AO_CUSTOM = 2   /* Atom's GTAO with ao_radius, ao_strength and ao_power */
+};
+
+enum SpeedAtomGlowBlendMode {
+    SPEED_ATOM_GLOW_ADD = 0,
+    SPEED_ATOM_GLOW_SCREEN = 1,
+    SPEED_ATOM_GLOW_SOFTLIGHT = 2,
+    SPEED_ATOM_GLOW_REPLACE = 3,
+    SPEED_ATOM_GLOW_MIX = 4
+};
+
+enum SpeedAtomFogMode {
+    SPEED_ATOM_FOG_OFF = 0,
+    SPEED_ATOM_FOG_EXPONENTIAL = 1, /* everywhere, with fog_density per metre */
+    SPEED_ATOM_FOG_DEPTH = 2        /* from fog_begin to fog_end; fog_density is the highest amount */
+};
+
+#define SPEED_ATOM_GLOW_LEVELS 7u
+
+typedef struct SpeedAtomScenePostEffects {
+    uint32_t struct_size;
+    uint32_t flags;      /* SPEED_ATOM_POST_* */
+    uint32_t tonemapper; /* SpeedAtomTonemapper */
+    float exposure;      /* the scene is multiplied with this; not negative */
+    float curve[4];      /* parameters of the curve */
+    float brightness;
+    float contrast;
+    float saturation;
+    uint32_t ambient_occlusion; /* SpeedAtomAmbientOcclusion */
+    uint64_t color_correction;  /* a 3D texture for sRGB encoded colors, not in an SRGB format; 0 = none */
+    float ao_radius;            /* metres; above 0 */
+    float ao_strength;          /* 0..1 */
+    float ao_power;
+    /* Auto exposure: the average luminance, kept between min and max (above 0), is shown with the brightness target. */
+    float auto_exposure_min;
+    float auto_exposure_max;
+    float auto_exposure_target;
+    float auto_exposure_speed;  /* per second */
+    /* Glow. Brightness is meant after exposure. */
+    uint32_t glow_blend_mode;   /* SpeedAtomGlowBlendMode */
+    float glow_levels[SPEED_ATOM_GLOW_LEVELS]; /* strength of each blur; every next one is twice as wide */
+    float glow_intensity;       /* for GLOW_MIX also the part of the image that is replaced */
+    float glow_threshold;       /* pixels start to glow here */
+    float glow_threshold_range; /* and glow completely this much higher */
+    float glow_minimum;         /* the part of darker pixels that glows */
+    float glow_luminance_cap;
+    float glow_white;           /* the brightness that the tonemapper makes white; at least 1 */
+    uint32_t fog_mode;          /* SpeedAtomFogMode */
+    float fog_color[3];
+    float fog_density;
+    float fog_begin;            /* metres; below fog_end */
+    float fog_end;
+    float fog_curve;
+    float fog_height;           /* metres; fog_height_density adds fog below this height, or above it when negative */
+    float fog_height_density;
+    float fog_sun_scatter;
+    float fog_aerial_perspective; /* 0..1; the part of the fog color that comes from the reflections */
+    float fog_background;       /* 0..1; the amount of fog on the background. 0 when the sky images contain it */
+    /*
+     * Depth of field: blurs what is nearer than dof_near_begin, completely at dof_near_end, and what is farther than
+     * dof_far_begin, completely at dof_far_end. An end on the other side of its begin blurs like a lens. Metres.
+     */
+    float dof_near_begin;       /* negative for no near blur */
+    float dof_near_end;
+    float dof_far_begin;        /* very high for no far blur */
+    float dof_far_end;
+    float dof_radius;           /* of the complete blur, in pixels */
+    uint32_t reserved;          /* 0 */
+} SpeedAtomScenePostEffects;
+
+/* Atom samples reflections with this mip for the highest roughness, 1.0; lower ones scale linearly. */
+#define SPEED_ATOM_SKY_ROUGHEST_MIP 5u
+
+/*
+ * Cubemaps that the host writes on the GPU: D3D12 textures with 6 layers, R16G16B16A16_FLOAT. The background has
+ * linear sRGB primaries; the images for light have those of ACEScg.
+ * Texels are for the usual D3D cubemap direction (x, y, z), which is (-x, y, z) in the host's world.
+ */
+typedef struct SpeedAtomSceneSkyImages {
+    uint32_t struct_size;
+    /* Set by the host: width of a cubemap face, 32..4096. */
+    uint32_t background_size;
+    uint32_t specular_size;
+    uint32_t diffuse_size;
+    /* Set by the library, which keeps ownership of these NT handles; they are valid until the next sky_create. */
+    uint64_t background_handle; /* radiance; one mip */
+    uint64_t specular_handle;   /* radiance filtered by roughness; SPEED_ATOM_SKY_ROUGHEST_MIP + 1 mips */
+    uint64_t diffuse_handle;    /* cosine weighted average radiance around the direction; one mip */
+} SpeedAtomSceneSkyImages;
+
+enum SpeedAtomProbeAmbient {
+    SPEED_ATOM_PROBE_AMBIENT_NONE = 0,   /* does not change the ambient light */
+    SPEED_ATOM_PROBE_AMBIENT_IMAGE = 1,  /* the roughest mip of the image */
+    SPEED_ATOM_PROBE_AMBIENT_COLOR = 2
+};
+
+/*
+ * Replaces reflections and ambient light inside a box. A smaller probe is drawn over a larger one. Everything is in world
+ * space, also the directions of the image.
+ */
+typedef struct SpeedAtomSceneReflectionProbe {
+    uint32_t struct_size;
+    uint32_t box_projection;    /* 1: the image shows the sides of the box instead of things that are far away */
+    float position[3];          /* center of the box */
+    float axes[9];              /* the X, Y and Z axis of the box; orthonormal and right handed */
+    float size[3];              /* along these axes, > 0 */
+    float capture_position[3];  /* where the image was captured */
+    float blend_distance;       /* the probe fades out over this distance to the sides */
+    float intensity;            /* below 1 the light without this probe stays visible */
+    float exposure;             /* multiplies the image, > 0 */
+    uint32_t ambient_mode;      /* SpeedAtomProbeAmbient */
+    float ambient[3];
+    uint32_t reserved;          /* 0 */
+} SpeedAtomSceneReflectionProbe;
+
+SPEED_ATOM_PROBE_API uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(void);
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(
+    void* instance, uint64_t id, const SpeedAtomSceneTexture* texture);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id);
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(
+    void* instance, uint64_t id, const SpeedAtomSceneMaterial* material);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_remove(void* instance, uint64_t id);
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_mesh_set(
+    void* instance, uint64_t id, const SpeedAtomSceneSurface* surfaces, uint32_t surface_count);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_mesh_remove(void* instance, uint64_t id);
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set(
+    void* instance, uint64_t id, const SpeedAtomSceneInstance* object);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_transform(
+    void* instance, uint64_t id, const float transform[12]);
+/* Changes the pose of an instance that was set with a pose of as many bones and shapes. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_pose(
+    void* instance, uint64_t id, const SpeedAtomScenePose* pose);
+/* Sets all copies; only those that differ from the last call cost time. The id must not be used by a single instance.
+ * instance_set_visible and instance_remove work on it too. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_copies(
+    void* instance, uint64_t id, const SpeedAtomSceneCopies* copies);
+/* A hidden instance is not drawn by any view and casts no shadows. New instances are visible. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_visible(
+    void* instance, uint64_t id, uint32_t visible);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_remove(void* instance, uint64_t id);
+
+/* How large the error of a lod may be on screen, as a part of the viewport width: 1 / width allows one pixel.
+ * 0 always draws the full mesh. Applies to the camera of the following frames of every viewport. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_set_lod_threshold(void* instance, float threshold);
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_set(
+    void* instance, uint64_t id, const SpeedAtomSceneLight* light);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_remove(void* instance, uint64_t id);
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_set(
+    void* instance, const SpeedAtomSceneEnvironment* environment);
+/* Applies to all viewports. Until the first call Atom's ACES is used with an exposure of 1. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post_effects_set(
+    void* instance, const SpeedAtomScenePostEffects* effects);
+/* Replaces the images. An environment that uses the previous ones keeps them until it is set again. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_sky_create(
+    void* instance, SpeedAtomSceneSkyImages* images);
+
+/* Creates or replaces the image of a probe for light, like specular_handle of SpeedAtomSceneSkyImages. The handle is valid until the
+ * probe is removed or gets another image. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_reflection_probe_create_image(
+    void* instance, uint64_t id, uint32_t size, uint64_t* handle);
+/* Needs an image that the host has written. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_reflection_probe_set(
+    void* instance, uint64_t id, const SpeedAtomSceneReflectionProbe* probe);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_reflection_probe_remove(void* instance, uint64_t id);
+
+/* The D3D12 fence that the host signals after writing images of the sky or of probes. The library keeps ownership. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_image_fence(void* instance, uint64_t* handle);
+/* The GPU does not start the following frames before the fence reaches this value. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_images_written(void* instance, uint64_t fence_value);
+
+/* Describes the last failed speed_atom_scene_* call. Never NULL; valid until the next call. */
+SPEED_ATOM_PROBE_API const char* SPEED_ATOM_PROBE_CALL speed_atom_scene_last_error(void);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* SPEED_ATOM_SCENE_H */

@@ -559,6 +559,8 @@ void RendererSceneCull::scenario_add_viewport_visibility_mask(RID p_scenario, RI
 /* INSTANCING API */
 
 void RendererSceneCull::_instance_queue_update(Instance *p_instance, bool p_update_aabb, bool p_update_dependencies) const {
+	scene_render->instance_changed(p_instance->self);
+
 	if (p_update_aabb) {
 		p_instance->update_aabb = true;
 	}
@@ -614,6 +616,8 @@ void RendererSceneCull::_instance_update_mesh_instance(Instance *p_instance) con
 void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
+
+	scene_render->instance_changed(p_instance);
 
 	Scenario *scenario = instance->scenario;
 
@@ -858,6 +862,8 @@ void RendererSceneCull::instance_set_scenario(RID p_instance, RID p_scenario) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
 
+	scene_render->instance_changed(p_instance);
+
 	if (instance->scenario) {
 		instance->scenario->instances.remove(&instance->scenario_item);
 
@@ -969,6 +975,7 @@ void RendererSceneCull::instance_set_layer_mask(RID p_instance, uint32_t p_mask)
 	}
 
 	instance->layer_mask = p_mask;
+	scene_render->instance_changed(p_instance);
 	if (instance->scenario && instance->array_index >= 0) {
 		instance->scenario->instance_data[instance->array_index].layer_mask = p_mask;
 	}
@@ -1084,6 +1091,7 @@ void RendererSceneCull::instance_set_visible(RID p_instance, bool p_visible) {
 	}
 
 	instance->visible = p_visible;
+	scene_render->instance_changed(p_instance);
 
 	if (p_visible) {
 		if (instance->scenario != nullptr) {
@@ -1354,6 +1362,7 @@ void RendererSceneCull::instance_geometry_set_cast_shadows_setting(RID p_instanc
 	ERR_FAIL_NULL(instance);
 
 	instance->cast_shadows = p_shadow_casting_setting;
+	scene_render->instance_changed(p_instance);
 
 	if (instance->scenario && instance->array_index >= 0) {
 		InstanceData &idata = instance->scenario->instance_data[instance->array_index];
@@ -1418,6 +1427,7 @@ void RendererSceneCull::instance_geometry_set_visibility_range(RID p_instance, f
 	instance->visibility_range_begin_margin = p_min_margin;
 	instance->visibility_range_end_margin = p_max_margin;
 	instance->visibility_range_fade_mode = p_fade_mode;
+	scene_render->instance_changed(p_instance);
 
 	_update_instance_visibility_dependencies(instance);
 
@@ -1434,6 +1444,8 @@ void RendererSceneCull::instance_geometry_set_visibility_range(RID p_instance, f
 void RendererSceneCull::instance_set_visibility_parent(RID p_instance, RID p_parent_instance) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
+
+	scene_render->instance_changed(p_instance);
 
 	Instance *old_parent = instance->visibility_parent;
 	if (old_parent) {
@@ -1587,6 +1599,7 @@ void RendererSceneCull::instance_geometry_set_lod_bias(RID p_instance, float p_l
 	ERR_FAIL_NULL(instance);
 
 	instance->lod_bias = p_lod_bias;
+	scene_render->instance_changed(p_instance);
 
 	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
@@ -2907,6 +2920,50 @@ bool RendererSceneCull::_visibility_parent_check(const CullData &p_cull_data, co
 	return ((parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE) || (parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
 }
 
+bool RendererSceneCull::is_hidden_by_visibility_range(const Instance *p_instance, const Vector3 &p_camera_pos) {
+	if (!p_instance->scenario || p_instance->array_index == -1) {
+		return false;
+	}
+	Scenario *scenario = p_instance->scenario;
+	const InstanceData &idata = scenario->instance_data[p_instance->array_index];
+
+	// The same decision as VIS_CHECK in _scene_cull().
+	const uint32_t flags = idata.flags & (InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK | InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
+	if (flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN || flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE) {
+		return true;
+	}
+	if (flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) {
+		if (idata.visibility_index != -1 && _visibility_range_check<false>(scenario->instance_visibility[idata.visibility_index], p_camera_pos, visibility_viewport_mask) != 0) {
+			return true;
+		}
+		if (idata.parent_array_index != -1) {
+			const uint32_t parent_flags = scenario->instance_data[idata.parent_array_index].flags;
+			if ((parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) != InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE && !(parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN)) {
+				return true;
+			}
+		}
+	}
+
+	// Within the margins both sides of a fade are still visible here.
+	if (idata.visibility_index != -1) {
+		const InstanceVisibilityData &vd = scenario->instance_visibility[idata.visibility_index];
+		if (vd.fade_mode != RSE::VISIBILITY_RANGE_FADE_DISABLED) {
+			const float distance = p_camera_pos.distance_to(vd.position);
+			if (distance < vd.range_begin || (vd.range_end > 0.0f && distance > vd.range_end)) {
+				return true;
+			}
+		}
+	}
+	if (idata.parent_array_index != -1) {
+		const InstanceData &parent = scenario->instance_data[idata.parent_array_index];
+		if ((parent.flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN) && parent.visibility_index != -1) {
+			const InstanceVisibilityData &vd = scenario->instance_visibility[parent.visibility_index];
+			return p_camera_pos.distance_to(vd.position) >= vd.range_begin;
+		}
+	}
+	return false;
+}
+
 void RendererSceneCull::_scene_cull_threaded(uint32_t p_thread, CullData *cull_data) {
 	uint32_t cull_total = cull_data->scenario->instance_data.size();
 	uint32_t total_threads = WorkerThreadPool::get_singleton()->get_thread_count();
@@ -3336,6 +3393,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 	render_pass++;
 
 	scene_render->set_scene_pass(render_pass);
+	scene_render->set_scenario(p_scenario);
 
 	if (p_reflection_probe.is_null()) {
 		//no rendering code here, this is only to set up what needs to be done, request regions, etc.
@@ -3352,6 +3410,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		VisibilityCullData visibility_cull_data;
 		visibility_cull_data.scenario = scenario;
 		visibility_cull_data.viewport_mask = scenario->viewport_visibility_masks[p_viewport];
+		visibility_viewport_mask = visibility_cull_data.viewport_mask;
 		visibility_cull_data.camera_position = camera_position;
 
 		for (int i = scenario->instance_visibility.get_bin_count() - 1; i > 0; i--) { // We skip bin 0
@@ -3489,7 +3548,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		print_line("time taken: " + rtos(time_avg / time_count));
 #endif
 
-		if (scene_cull_result.mesh_instances.size()) {
+		if (scene_cull_result.mesh_instances.size() && !scene_render->poses_meshes(p_render_buffers, p_camera_data, p_reflection_probe)) {
 			for (uint64_t i = 0; i < scene_cull_result.mesh_instances.size(); i++) {
 				RSG::mesh_storage->mesh_instance_check_for_update(scene_cull_result.mesh_instances[i]);
 			}

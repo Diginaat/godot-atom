@@ -40,11 +40,14 @@
 #include "servers/rendering/storage/material_storage.h"
 #include "servers/rendering/storage/utilities.h"
 
+class AtomScene;
 struct Projection;
 
 namespace RendererRD {
 
 class MaterialStorage : public RendererMaterialStorage {
+	friend class ::AtomScene; // Translates materials for the Atom renderer.
+
 public:
 	enum ShaderType {
 		SHADER_TYPE_2D,
@@ -297,6 +300,7 @@ private:
 		uint32_t shader_id = 0;
 		bool uniform_dirty = false;
 		bool texture_dirty = false;
+		uint64_t change_version = 1; // Increases whenever a parameter or the shader changes.
 		HashMap<StringName, Variant> params;
 		int32_t priority = 0;
 		RID next_pass;

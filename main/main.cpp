@@ -79,6 +79,7 @@
 #include "servers/register_server_types.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
@@ -2493,6 +2494,10 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	renderer_hints = "forward_plus";
 #endif // FORWARD_RD_ENABLED
 
+#if defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
+	renderer_hints += ",atom";
+#endif
+
 #ifdef MOBILE_RD_ENABLED
 	if (!renderer_hints.is_empty()) {
 		renderer_hints += ",";
@@ -2521,6 +2526,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 	if (!rendering_method.is_empty()) {
 		if (rendering_method != "forward_plus" &&
+				rendering_method != "atom" &&
 				rendering_method != "mobile" &&
 				rendering_method != "gl_compatibility" &&
 				rendering_method != "dummy") {
@@ -2621,6 +2627,12 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 #endif // RD_ENABLED
 
+#if defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
+		if (rendering_method == "atom") {
+			available_drivers.push_back("d3d12");
+		}
+#endif
+
 #ifdef GLES3_ENABLED
 		if (rendering_method == "gl_compatibility") {
 			available_drivers.push_back("opengl3");
@@ -2659,6 +2671,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	default_renderer = renderer_hints.get_slicec(',', 0);
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method", PROPERTY_HINT_ENUM, renderer_hints), default_renderer);
 	GLOBAL_DEF_RST_BASIC("rendering/renderer/rendering_method.mobile", default_renderer_mobile);
+#if defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
+	AtomBridge::register_project_settings();
+#endif
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method.web", PROPERTY_HINT_ENUM, "gl_compatibility"), "gl_compatibility"); // This is a bit of a hack until we have WebGPU support.
 
 	// Default to ProjectSettings default if nothing set on the command line.
@@ -2670,6 +2685,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	if (rendering_driver.is_empty()) {
 		if (rendering_method == "dummy") {
 			rendering_driver = "dummy";
+		} else if (rendering_method == "atom") {
+			rendering_driver = "d3d12"; // Atom shares its frames with Godot through D3D12.
 		} else if (rendering_method == "gl_compatibility") {
 			rendering_driver = GLOBAL_GET("rendering/gl_compatibility/driver");
 			rendering_driver_source = OS::RenderingSource::RENDERING_SOURCE_PROJECT_SETTING;

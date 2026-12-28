@@ -315,9 +315,7 @@ private:
 
 		TextureInfo *main_texture = nullptr;
 
-#ifdef DEBUG_ENABLED
 		bool created_from_extension = false;
-#endif
 	};
 
 	HashMap<DXGI_FORMAT, uint32_t> format_sample_counts_mask_cache;

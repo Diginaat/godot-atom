@@ -1138,6 +1138,10 @@ public:
 
 	void _visibility_cull_threaded(uint32_t p_thread, VisibilityCullData *cull_data);
 	void _visibility_cull(const VisibilityCullData &cull_data, uint64_t p_from, uint64_t p_to);
+	uint64_t visibility_viewport_mask = 0; // Of the viewport that is being rendered.
+	// For renderers that cull by themselves. Only valid while a scene is being rendered. Nothing fades: where Godot would
+	// blend two objects, this switches halfway.
+	bool is_hidden_by_visibility_range(const Instance *p_instance, const Vector3 &p_camera_pos);
 	template <bool p_fade_check>
 	_FORCE_INLINE_ int _visibility_range_check(InstanceVisibilityData &r_vis_data, const Vector3 &p_camera_pos, uint64_t p_viewport_mask);
 

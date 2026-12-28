@@ -1,0 +1,202 @@
+/**************************************************************************/
+/*  atom_scene.h                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
+#include "servers/rendering/renderer_rd/atom/atom_sky.h"
+#include "servers/rendering/renderer_scene_cull.h"
+
+class AtomProbes;
+struct AtomSceneApi;
+struct SpeedAtomSceneInstance;
+
+// The settings of an Environment and its viewport for the finished image.
+struct AtomPostEffects {
+	bool atom_aces = false; // Atom's own tonemapper instead of the one below, without the adjustments.
+	RSE::EnvironmentToneMapper tone_mapper = RSE::ENV_TONE_MAPPER_LINEAR;
+	float curve[4] = {}; // Its parameters.
+	float exposure = 1.0;
+	bool adjustments = false;
+	float brightness = 1.0;
+	float contrast = 1.0;
+	float saturation = 1.0;
+	RID color_correction; // Null without adjustments.
+	bool color_correction_1d = false;
+	bool debanding = false;
+
+	bool auto_exposure = false;
+	float auto_exposure_min = 0.0; // Luminance.
+	float auto_exposure_max = 0.0;
+	float auto_exposure_scale = 0.0;
+	float auto_exposure_speed = 0.0;
+
+	bool dof = false;
+	float dof_near_begin = -1.0; // Nothing is nearer than this.
+	float dof_near_end = -1.0;
+	float dof_far_begin = 1e30; // Nothing is farther than this.
+	float dof_far_end = 1e30;
+	float dof_amount = 0.0;
+
+	bool default_ssao = true; // Atom's own, when the environment has none.
+	bool ssao = false;
+	float ssao_radius = 0.0;
+	float ssao_intensity = 0.0;
+	float ssao_power = 0.0;
+
+	bool glow = false;
+	RSE::EnvironmentGlowBlendMode glow_blend_mode = RSE::ENV_GLOW_BLEND_MODE_ADDITIVE;
+	Vector<float> glow_levels;
+	float glow_strength = 1.0;
+	float glow_intensity = 0.0; // The mix for that blend mode.
+	float glow_bloom = 0.0;
+	float glow_hdr_threshold = 1.0;
+	float glow_hdr_scale = 2.0;
+	float glow_luminance_cap = 12.0;
+	float white = 1.0;
+
+	bool fog = false;
+	bool fog_by_depth = false;
+	Color fog_color; // Linear, with energy.
+	float fog_density = 0.0;
+	float fog_begin = 0.0;
+	float fog_end = 0.0;
+	float fog_curve = 1.0;
+	float fog_height = 0.0;
+	float fog_height_density = 0.0;
+	float fog_sun_scatter = 0.0;
+	float fog_aerial_perspective = 0.0;
+	float fog_background = 0.0; // Zero with a sky, which Godot draws with fog.
+};
+
+// Mirrors one Godot scenario into Atom's scene: meshes, materials, textures, lights and the environment.
+// Only what changed is sent. Everything here must be called on the rendering thread.
+class AtomScene {
+	enum TextureUse {
+		TEXTURE_COLOR, // sRGB
+		TEXTURE_NORMAL,
+		TEXTURE_CHANNEL_R, // One channel as a grayscale map, multiplied with a constant.
+		TEXTURE_CHANNEL_G,
+		TEXTURE_CHANNEL_B,
+		TEXTURE_CHANNEL_A,
+		TEXTURE_CHANNEL_GRAY,
+	};
+
+	struct TextureKey {
+		RID texture;
+		uint32_t use = TEXTURE_COLOR;
+		uint32_t scale = 255; // Channel maps: the constant, 255 = 1.0.
+
+		uint32_t hash() const {
+			uint32_t h = hash_murmur3_one_64(texture.get_id());
+			h = hash_murmur3_one_32(use, h);
+			return hash_fmix32(hash_murmur3_one_32(scale, h));
+		}
+		bool operator==(const TextureKey &p_other) const {
+			return texture == p_other.texture && use == p_other.use && scale == p_other.scale;
+		}
+	};
+
+	struct MeshEntry {
+		DependencyTracker tracker;
+		bool dirty = true;
+		LocalVector<int> surfaces; // Godot's index of every surface that was sent.
+	};
+
+	struct MaterialEntry {
+		uint64_t version = 0;
+		LocalVector<TextureKey> textures;
+	};
+
+	struct InstanceEntry {
+		RID multimesh; // Null for a single mesh.
+		RID mesh;
+		LocalVector<RID> materials;
+		float lod_bias = 1.0;
+		uint32_t bone_count = 0; // 0 = no skeleton.
+		uint32_t shape_count = 0;
+		uint32_t layers = 0;
+		uint32_t flags = 0;
+	};
+
+	Ref<AtomBridge> bridge;
+	AtomSceneApi *api = nullptr;
+	bool sync_lighting = true;
+	AtomProbes *probes = nullptr; // Null without sync_lighting.
+
+	RID scenario;
+	HashSet<RID> changed_instances;
+	HashMap<RID, InstanceEntry> instances;
+	HashMap<RID, uint64_t> multimesh_instances; // The version of the multimesh that was sent last.
+	HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
+	HashMap<RID, MeshEntry *> meshes;
+	HashMap<RID, MaterialEntry> materials;
+	HashMap<TextureKey, uint64_t> textures; // 0 = could not be converted.
+	HashMap<RID, Vector<uint8_t>> lights; // The description that was sent last.
+	Vector<uint8_t> environment;
+	Vector<uint8_t> post_effects;
+	RID color_correction;
+	uint64_t color_correction_id = 0; // 0 = none, or it could not be converted.
+	uint64_t next_texture_id = 1;
+	bool has_unused = false;
+	uint64_t last_cleanup_frame = 0;
+
+	static void _mesh_changed(Dependency::DependencyChangedNotification p_notification, DependencyTracker *p_tracker);
+	static void _mesh_deleted(const RID &p_rid, DependencyTracker *p_tracker);
+
+	bool _check(int32_t p_status, const char *p_what) const;
+	bool _update_mesh(RID p_mesh);
+	void _update_material(RID p_material);
+	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
+	void _update_instance(RID p_instance);
+	bool _send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object);
+	void _remove_instance(RID p_instance);
+	void _update_visibility_ranges(const Vector3 &p_camera_position);
+	void _update_light(RID p_light_instance, const Vector3 &p_camera_position, float p_exposure);
+	void _update_environment(const AtomEnvironment &p_environment, const AtomSky *p_sky);
+	void _update_color_correction(RID p_texture, bool p_1d);
+	void _remove_unused();
+	void _clear();
+
+public:
+	// Returns null after printing the reason when the library has no matching scene interface.
+	static AtomScene *create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighting);
+
+	void instance_changed(RID p_instance);
+	bool mirrors(RID p_scenario) const { return scenario == p_scenario; }
+
+	// Brings Atom up to date with the scenario. Returns false for any scenario but the mirrored one.
+	bool sync(RID p_scenario, const Vector3 &p_camera_position, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame);
+
+	// Call after sync.
+	void set_post_effects(const AtomPostEffects &p_effects);
+
+	~AtomScene();
+};

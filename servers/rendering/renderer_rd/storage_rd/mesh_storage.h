@@ -247,6 +247,8 @@ private:
 		uint32_t custom_data_offset_cache = 0;
 
 		Vector<float> data_cache; //used if individual setting is used
+		Vector<float> cpu_buffer; // The last buffer that was set, see keep_multimesh_buffers. Unused with a data_cache.
+		uint64_t change_version = 0; // Increases with every change of the instances or the mesh.
 		bool *data_cache_dirty_regions = nullptr;
 		uint32_t data_cache_dirty_region_count = 0;
 		bool *previous_data_cache_dirty_regions = nullptr;
@@ -652,6 +654,12 @@ public:
 	virtual void mesh_instance_free(RID p_rid) override;
 	virtual void mesh_instance_set_skeleton(RID p_mesh_instance, RID p_skeleton) override;
 	virtual void mesh_instance_set_blend_shape_weight(RID p_mesh_instance, int p_shape, float p_weight) override;
+	// Valid until the mesh instance changes.
+	Span<float> mesh_instance_get_blend_shape_weights(RID p_mesh_instance) const {
+		const MeshInstance *mi = mesh_instance_owner.get_or_null(p_mesh_instance);
+		ERR_FAIL_NULL_V(mi, Span<float>());
+		return mi->blend_weights.span();
+	}
 	virtual void mesh_instance_check_for_update(RID p_mesh_instance) override;
 	virtual void mesh_instance_set_canvas_item_transform(RID p_mesh_instance, const Transform2D &p_transform) override;
 	virtual void update_mesh_instances() override;
@@ -659,6 +667,12 @@ public:
 	/* MULTIMESH API */
 
 	bool owns_multimesh(RID p_rid) { return multimesh_owner.owns(p_rid); }
+
+	// For renderers that need the instances on the CPU. Without it, buffers that were set at once are only on the GPU.
+	bool keep_multimesh_buffers = false;
+	uint64_t multimesh_get_change_version(RID p_multimesh) const;
+	// The instances, `r_stride` floats apart. Null if none were set yet. Valid until the next change.
+	const float *multimesh_get_cpu_data(RID p_multimesh, uint32_t &r_stride) const;
 
 	virtual RID _multimesh_allocate() override;
 	virtual void _multimesh_initialize(RID p_multimesh) override;
@@ -788,6 +802,8 @@ public:
 	virtual void skeleton_allocate_data(RID p_skeleton, int p_bones, bool p_2d_skeleton = false) override;
 	virtual void skeleton_set_base_transform_2d(RID p_skeleton, const Transform2D &p_base_transform) override;
 	virtual int skeleton_get_bone_count(RID p_skeleton) const override;
+	// The rows of a 3x4 matrix per bone. Null for 2D skeletons and without bones. Valid until the skeleton changes.
+	const float *skeleton_get_cpu_data(RID p_skeleton) const;
 	virtual void skeleton_bone_set_transform(RID p_skeleton, int p_bone, const Transform3D &p_transform) override;
 	virtual Transform3D skeleton_bone_get_transform(RID p_skeleton, int p_bone) const override;
 	virtual void skeleton_bone_set_transform_2d(RID p_skeleton, int p_bone, const Transform2D &p_transform) override;

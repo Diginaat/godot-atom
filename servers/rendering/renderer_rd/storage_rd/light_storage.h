@@ -296,6 +296,7 @@ private:
 		bool dirty = true;
 		bool rendering = false;
 		int processing_layer = 1;
+		uint64_t version = 0; // Increased when a new reflection is complete.
 
 		uint64_t last_pass = 0;
 		uint32_t cull_mask = 0;
@@ -946,6 +947,16 @@ public:
 	virtual void reflection_probe_release_atlas_index(RID p_instance) override;
 	virtual bool reflection_probe_instance_needs_redraw(RID p_instance) override;
 	virtual bool reflection_probe_instance_has_reflection(RID p_instance) override;
+	// The reflection with this version is in layer r_index of the atlas. Returns 0 when there is none.
+	uint64_t reflection_probe_instance_get_version(RID p_instance, RID &r_atlas, int &r_index) const {
+		const ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+		if (!rpi || rpi->atlas_index < 0 || !reflection_atlas_owner.owns(rpi->atlas)) {
+			return 0;
+		}
+		r_atlas = rpi->atlas;
+		r_index = rpi->atlas_index;
+		return rpi->version;
+	}
 	virtual bool reflection_probe_instance_begin_render(RID p_instance, RID p_reflection_atlas) override;
 	virtual bool reflection_probe_instance_end_render(RID p_instance, RID p_reflection_atlas) override;
 	virtual Ref<RenderSceneBuffers> reflection_probe_atlas_get_render_buffers(RID p_reflection_atlas) override;

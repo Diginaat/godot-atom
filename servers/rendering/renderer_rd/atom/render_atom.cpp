@@ -1,0 +1,297 @@
+/**************************************************************************/
+/*  render_atom.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "render_atom.h"
+
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "servers/rendering/renderer_compositor.h"
+#include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
+#include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
+#include "servers/rendering/rendering_server_default.h"
+#include "servers/rendering/rendering_server_globals.h"
+
+using namespace RendererSceneRenderImplementation;
+
+#define RB_SCOPE_ATOM SNAME("atom")
+
+bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal) const {
+	if (bridge_failed || p_reflection_probe.is_valid() || p_render_buffers.is_null()) {
+		return false;
+	}
+	if (Engine::get_singleton()->is_editor_hint() && !render_in_editor) {
+		return false;
+	}
+	if (get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_DISABLED || p_render_buffers->get_view_count() != 1) {
+		return false;
+	}
+	// Atom's camera is a centered perspective projection.
+	return !p_orthogonal && Math::is_zero_approx(p_projection.columns[2][0]) && Math::is_zero_approx(p_projection.columns[2][1]);
+}
+
+bool RenderAtom::poses_meshes(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const {
+	// Atom starts with the first view that it can render. If that fails, the poses are only one frame late.
+	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->main_projection, p_camera_data->is_orthogonal);
+}
+
+AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_clear_color, float p_exposure) const {
+	AtomEnvironment result;
+	const Color clear_color = p_clear_color.srgb_to_linear();
+	if (!is_environment(p_environment)) {
+		result.background = result.ambient = result.reflection = clear_color;
+		return result;
+	}
+	const RSE::EnvironmentBG mode = environment_get_background(p_environment);
+	const RSE::EnvironmentAmbientSource ambient_source = environment_get_ambient_source(p_environment);
+	const RSE::EnvironmentReflectionSource reflection_source = environment_get_reflection_source(p_environment);
+	const RID sky_rid = environment_get_sky(p_environment);
+	const Color black(0, 0, 0);
+
+	result.sky_energy = environment_get_bg_energy_multiplier(p_environment) * environment_get_bg_intensity(p_environment) * p_exposure;
+	result.sky_orientation = environment_get_sky_orientation(p_environment);
+	result.sky_background = mode == RSE::ENV_BG_SKY && sky_rid.is_valid();
+	if (mode == RSE::ENV_BG_SKY) {
+		result.background = black;
+	} else {
+		result.background = (mode == RSE::ENV_BG_COLOR ? environment_get_bg_color(p_environment).srgb_to_linear() : clear_color) * result.sky_energy;
+	}
+
+	result.ambient = black;
+	if (ambient_source == RSE::ENV_AMBIENT_SOURCE_BG && mode != RSE::ENV_BG_SKY) {
+		result.ambient = result.background;
+	} else if (ambient_source != RSE::ENV_AMBIENT_SOURCE_DISABLED) {
+		result.ambient = environment_get_ambient_light(p_environment).srgb_to_linear() * (environment_get_ambient_light_energy(p_environment) * p_exposure);
+		if (ambient_source != RSE::ENV_AMBIENT_SOURCE_COLOR) {
+			const float sky_mix = environment_get_ambient_sky_contribution(p_environment);
+			if (sky_rid.is_valid()) {
+				result.ambient_sky_mix = sky_mix;
+			} else {
+				result.ambient = result.ambient * (1.0f - sky_mix);
+			}
+		}
+	}
+
+	const bool reflects_sky = reflection_source == RSE::ENV_REFLECTION_SOURCE_SKY || (reflection_source == RSE::ENV_REFLECTION_SOURCE_BG && mode == RSE::ENV_BG_SKY);
+	result.reflection = reflection_source == RSE::ENV_REFLECTION_SOURCE_BG ? result.background : black;
+	result.reflection_sky_mix = reflects_sky && sky_rid.is_valid() ? 1.0 : 0.0;
+	if (result.sky_background || result.has_sky_light()) {
+		result.sky = sky_rid;
+	}
+	return result;
+}
+
+AtomPostEffects RenderAtom::_get_post_effects(RID p_environment, RID p_camera_attributes, bool p_debanding, float p_z_far) const {
+	AtomPostEffects result;
+	result.atom_aces = use_atom_aces;
+	result.debanding = p_debanding;
+	result.default_ssao = default_ssao;
+	if (p_camera_attributes.is_valid() && RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_camera_attributes)) {
+		result.auto_exposure = true;
+		result.auto_exposure_min = RSG::camera_attributes->camera_attributes_get_auto_exposure_min_sensitivity(p_camera_attributes);
+		result.auto_exposure_max = RSG::camera_attributes->camera_attributes_get_auto_exposure_max_sensitivity(p_camera_attributes);
+		result.auto_exposure_scale = RSG::camera_attributes->camera_attributes_get_auto_exposure_scale(p_camera_attributes);
+		result.auto_exposure_speed = RSG::camera_attributes->camera_attributes_get_auto_exposure_adjust_speed(p_camera_attributes);
+		RenderingServerDefault::redraw_request(); // The exposure keeps moving when nothing else changes.
+	}
+	if (p_camera_attributes.is_valid() && RSG::camera_attributes->camera_attributes_uses_dof(p_camera_attributes)) {
+		result.dof = true;
+		result.dof_amount = RSG::camera_attributes->camera_attributes_get_dof_blur_amount(p_camera_attributes);
+		// A negative transition means a physical camera. Zero would divide by zero.
+		if (RSG::camera_attributes->camera_attributes_get_dof_near_enabled(p_camera_attributes)) {
+			const float transition = RSG::camera_attributes->camera_attributes_get_dof_near_transition(p_camera_attributes);
+			result.dof_near_begin = RSG::camera_attributes->camera_attributes_get_dof_near_distance(p_camera_attributes);
+			result.dof_near_end = result.dof_near_begin - (transition < 0.0f ? transition : MAX(transition, 0.001f));
+		}
+		if (RSG::camera_attributes->camera_attributes_get_dof_far_enabled(p_camera_attributes)) {
+			const float transition = RSG::camera_attributes->camera_attributes_get_dof_far_transition(p_camera_attributes);
+			result.dof_far_begin = RSG::camera_attributes->camera_attributes_get_dof_far_distance(p_camera_attributes);
+			result.dof_far_end = result.dof_far_begin + (transition < 0.0f ? transition : MAX(transition, 0.001f));
+		}
+	}
+	if (!is_environment(p_environment)) {
+		return result;
+	}
+	result.tone_mapper = environment_get_tone_mapper(p_environment);
+	// Atom's image has 8 bits per channel, so its brightest value is 1.
+	const RendererEnvironmentStorage::TonemapParameters parameters = environment_get_tonemap_parameters(p_environment, false, 1.0);
+	memcpy(result.curve, parameters.tonemapper_params, sizeof(result.curve));
+	result.exposure = environment_get_exposure(p_environment);
+	result.ssao = environment_get_ssao_enabled(p_environment);
+	if (result.ssao) {
+		result.ssao_radius = environment_get_ssao_radius(p_environment);
+		result.ssao_intensity = environment_get_ssao_intensity(p_environment);
+		result.ssao_power = environment_get_ssao_power(p_environment);
+	}
+	result.glow = environment_get_glow_enabled(p_environment);
+	if (result.glow) {
+		if (environment_get_glow_map(p_environment).is_valid() && environment_get_glow_map_strength(p_environment) > 0.0f) {
+			WARN_PRINT_ONCE("Atom does not support glow maps.");
+		}
+		result.glow_blend_mode = environment_get_glow_blend_mode(p_environment);
+		result.glow_levels = environment_get_glow_levels(p_environment);
+		result.glow_strength = environment_get_glow_strength(p_environment);
+		result.glow_intensity = result.glow_blend_mode == RSE::ENV_GLOW_BLEND_MODE_MIX ? environment_get_glow_mix(p_environment) : environment_get_glow_intensity(p_environment);
+		result.glow_bloom = environment_get_glow_bloom(p_environment);
+		result.glow_hdr_threshold = environment_get_glow_hdr_bleed_threshold(p_environment);
+		result.glow_hdr_scale = environment_get_glow_hdr_bleed_scale(p_environment);
+		result.glow_luminance_cap = environment_get_glow_hdr_luminance_cap(p_environment);
+		result.white = environment_get_white(p_environment, false, 1.0);
+	}
+	result.fog = environment_get_fog_enabled(p_environment);
+	if (result.fog) {
+		result.fog_by_depth = environment_get_fog_mode(p_environment) == RSE::ENV_FOG_MODE_DEPTH;
+		result.fog_color = environment_get_fog_light_color(p_environment).srgb_to_linear() * environment_get_fog_light_energy(p_environment);
+		result.fog_density = environment_get_fog_density(p_environment);
+		// The same limits as RenderSceneDataRD.
+		result.fog_end = environment_get_fog_depth_end(p_environment);
+		if (result.fog_end <= 0.0f) {
+			result.fog_end = p_z_far;
+		}
+		result.fog_begin = MIN(environment_get_fog_depth_begin(p_environment), result.fog_end - 0.001f);
+		result.fog_curve = environment_get_fog_depth_curve(p_environment);
+		result.fog_height = environment_get_fog_height(p_environment);
+		result.fog_height_density = environment_get_fog_height_density(p_environment);
+		result.fog_sun_scatter = environment_get_fog_sun_scatter(p_environment);
+		result.fog_aerial_perspective = environment_get_fog_aerial_perspective(p_environment);
+		if (environment_get_background(p_environment) != RSE::ENV_BG_SKY) {
+			result.fog_background = environment_get_fog_sky_affect(p_environment);
+		}
+	}
+	if (environment_get_volumetric_fog_enabled(p_environment)) {
+		WARN_PRINT_ONCE("Atom does not support volumetric fog yet.");
+	}
+	result.adjustments = environment_get_adjustments_enabled(p_environment);
+	if (result.adjustments) {
+		result.brightness = environment_get_adjustments_brightness(p_environment);
+		result.contrast = environment_get_adjustments_contrast(p_environment);
+		result.saturation = environment_get_adjustments_saturation(p_environment);
+		result.color_correction = environment_get_color_correction(p_environment);
+		result.color_correction_1d = result.color_correction.is_valid() && environment_get_use_1d_color_correction(p_environment);
+	}
+	return result;
+}
+
+bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
+	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
+	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
+	const RID render_target = rb->get_render_target();
+	const Size2i size = texture_storage->render_target_get_size(render_target);
+
+	AtomCamera camera;
+	camera.transform = p_render_data->scene_data->cam_transform;
+	camera.fov_y_degrees = Math::rad_to_deg(2.0 * Math::atan(1.0 / Math::abs(p_render_data->scene_data->cam_projection.columns[1][1])));
+	camera.z_near = p_render_data->scene_data->z_near;
+	camera.z_far = p_render_data->scene_data->z_far;
+
+	if (bridge.is_null()) {
+		bridge = AtomBridge::create(size, camera);
+		if (bridge.is_valid()) {
+			// A fixed model comes with its own lights and sky.
+			const bool mirror_lighting = String(GLOBAL_GET("rendering/atom/model")).is_empty();
+			atom_scene = AtomScene::create(bridge, mirror_lighting);
+			if (atom_scene && mirror_lighting) {
+				atom_sky = memnew(AtomSky(bridge, is_using_radiance_octmap_array()));
+			}
+		}
+		if (!atom_scene) {
+			bridge.unref();
+			bridge_failed = true;
+			WARN_PRINT("Atom is not available. Rendering with Forward+ instead.");
+			return false;
+		}
+	}
+
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+	const float exposure = p_render_data->camera_attributes.is_valid() ? RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes) : 1.0f;
+	const AtomEnvironment environment = _get_environment(p_render_data->environment, p_default_bg_color, exposure);
+	if (bridge->publish_textures(frame) && atom_sky) {
+		atom_sky->begin_frame(frame);
+	}
+	if (!atom_scene->sync(scenario, p_render_data->scene_data->cam_transform.origin, environment, atom_sky, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
+		WARN_PRINT_ONCE("Atom draws one 3D world at a time. Viewports with another world are rendered with Forward+.");
+		return false;
+	}
+	atom_scene->set_post_effects(_get_post_effects(p_render_data->environment, p_render_data->camera_attributes, rb->get_use_debanding(), camera.z_far));
+	if (atom_sky && environment.sky.is_valid()) {
+		atom_sky->draw(sky, p_render_data, environment, time, frame);
+	}
+
+	Ref<AtomViewport> viewport;
+	if (rb->has_custom_data(RB_SCOPE_ATOM)) {
+		viewport = rb->get_custom_data(RB_SCOPE_ATOM);
+	} else {
+		viewport.instantiate();
+		viewport->set_bridge(bridge);
+		rb->set_custom_data(RB_SCOPE_ATOM, viewport);
+	}
+
+	RENDER_TIMESTAMP("Atom");
+	const RID texture = viewport->render(size, camera, frame);
+	if (texture.is_null()) {
+		return false;
+	}
+
+	// Atom's image is already tonemapped and sRGB encoded, like a regular render target. HDR 2D targets are linear.
+	const bool to_linear = texture_storage->render_target_is_using_hdr(render_target);
+	copy_effects->copy_to_fb_rect(texture, texture_storage->render_target_get_rd_framebuffer(render_target), Rect2i(Point2i(), size),
+			false, false, false, false, RID(), false, true, to_linear);
+	_disable_clear_request(p_render_data);
+	return true;
+}
+
+void RenderAtom::_render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
+	const RenderSceneDataRD *scene_data = p_render_data->scene_data;
+	if (_can_render(p_render_data->render_buffers, p_render_data->reflection_probe, scene_data->cam_projection, scene_data->cam_orthogonal) && _render_with_atom(p_render_data, p_default_bg_color)) {
+		return;
+	}
+	RenderForwardClustered::_render_scene(p_render_data, p_default_bg_color);
+}
+
+void RenderAtom::instance_changed(RID p_instance) {
+	if (atom_scene) {
+		atom_scene->instance_changed(p_instance);
+	}
+}
+
+RenderAtom::RenderAtom() {
+	render_in_editor = GLOBAL_GET("rendering/atom/render_in_editor");
+	use_atom_aces = int(GLOBAL_GET("rendering/atom/tonemapper")) == 1;
+	default_ssao = GLOBAL_GET("rendering/atom/default_ambient_occlusion");
+	RendererRD::MeshStorage::get_singleton()->keep_multimesh_buffers = true;
+}
+
+RenderAtom::~RenderAtom() {
+	if (atom_sky) {
+		memdelete(atom_sky);
+	}
+	if (atom_scene) {
+		memdelete(atom_scene);
+	}
+}

@@ -1746,9 +1746,7 @@ RDD::TextureID RenderingDeviceDriverD3D12::texture_create_from_extension(uint64_
 	tex_info->mipmaps = resource_desc.MipLevels;
 	tex_info->view_descs.srv = srv_desc;
 	tex_info->view_descs.uav = uav_desc;
-#ifdef DEBUG_ENABLED
 	tex_info->created_from_extension = true;
-#endif
 	return TextureID(tex_info);
 }
 
@@ -1763,7 +1761,7 @@ RDD::TextureID RenderingDeviceDriverD3D12::texture_create_shared_from_slice(Text
 RDD::TextureID RenderingDeviceDriverD3D12::_texture_create_shared_from_slice(TextureID p_original_texture, const TextureView &p_view, TextureSliceType p_slice_type, uint32_t p_layer, uint32_t p_layers, uint32_t p_mipmap, uint32_t p_mipmaps) {
 	TextureInfo *owner_tex_info = (TextureInfo *)p_original_texture.id;
 #ifdef DEBUG_ENABLED
-	ERR_FAIL_COND_V(!owner_tex_info->owner_info.allocation, TextureID());
+	ERR_FAIL_COND_V(!owner_tex_info->owner_info.allocation && !owner_tex_info->created_from_extension, TextureID());
 #endif
 
 	ComPtr<ID3D12Resource> new_texture;
@@ -2384,6 +2382,19 @@ static void _rd_stages_and_access_to_d3d12(BitField<RDD::PipelineStageBits> p_st
 	}
 }
 
+// Barriers without a layout must use the common access on both sides or on neither.
+template <typename T>
+static void _match_common_access(T &r_barrier) {
+	const bool common_before = r_barrier.AccessBefore == D3D12_BARRIER_ACCESS_COMMON;
+	const bool common_after = r_barrier.AccessAfter == D3D12_BARRIER_ACCESS_COMMON;
+	if (common_before != common_after) {
+		r_barrier.SyncBefore = D3D12_BARRIER_SYNC_ALL;
+		r_barrier.SyncAfter = D3D12_BARRIER_SYNC_ALL;
+		r_barrier.AccessBefore = D3D12_BARRIER_ACCESS_COMMON;
+		r_barrier.AccessAfter = D3D12_BARRIER_ACCESS_COMMON;
+	}
+}
+
 static D3D12_BARRIER_LAYOUT _rd_texture_layout_to_d3d12_barrier_layout(RDD::TextureLayout p_texture_layout, D3D12_COMMAND_LIST_TYPE p_list_type) {
 	// Copy queues can only use COMMON or UNDEFINED layouts - they don't support COPY_SOURCE/COPY_DEST with enhanced barriers.
 	if (p_list_type == D3D12_COMMAND_LIST_TYPE_COPY) {
@@ -2462,6 +2473,7 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 		const MemoryAccessBarrier &memory_barrier = p_memory_barriers[i];
 		_rd_stages_and_access_to_d3d12(p_src_stages, RDD::TEXTURE_LAYOUT_MAX, memory_barrier.src_access, global_barrier.SyncBefore, global_barrier.AccessBefore);
 		_rd_stages_and_access_to_d3d12(p_dst_stages, RDD::TEXTURE_LAYOUT_MAX, memory_barrier.dst_access, global_barrier.SyncAfter, global_barrier.AccessAfter);
+		_match_common_access(global_barrier);
 		global_barriers.push_back(global_barrier);
 	}
 
@@ -2473,6 +2485,7 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 		const BufferInfo *buffer_info = (const BufferInfo *)(buffer_barrier_rd.buffer.id);
 		_rd_stages_and_access_to_d3d12(p_src_stages, RDD::TEXTURE_LAYOUT_MAX, buffer_barrier_rd.src_access, buffer_barrier_d3d12.SyncBefore, buffer_barrier_d3d12.AccessBefore);
 		_rd_stages_and_access_to_d3d12(p_dst_stages, RDD::TEXTURE_LAYOUT_MAX, buffer_barrier_rd.dst_access, buffer_barrier_d3d12.SyncAfter, buffer_barrier_d3d12.AccessAfter);
+		_match_common_access(buffer_barrier_d3d12);
 		buffer_barrier_d3d12.pResource = buffer_info->resource;
 		buffer_barriers.push_back(buffer_barrier_d3d12);
 	}

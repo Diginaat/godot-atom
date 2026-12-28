@@ -34,6 +34,7 @@
 #include "core/os/os.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/environment.h"
+#include "servers/rendering/rendering_method_utils.h"
 #include "servers/rendering/rendering_server.h"
 
 ///////////////////////////
@@ -124,7 +125,7 @@ PackedStringArray FogVolume::get_configuration_warnings() const {
 
 	Ref<Environment> environment = get_viewport()->find_world_3d()->get_environment();
 
-	if (OS::get_singleton()->get_current_rendering_method() != "forward_plus") {
+	if (!current_rendering_method_has_forward_plus_features()) {
 		warnings.push_back(RTR("Fog Volumes are only visible when using the Forward+ renderer."));
 		return warnings;
 	}

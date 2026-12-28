@@ -1886,6 +1886,7 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 		// Using real time reflections, all roughness is done in one step
 		atlas->reflections.write[rpi->atlas_index].data.create_reflection_fast_filter(false);
 		rpi->rendering = false;
+		rpi->version++;
 		rpi->processing_layer = 1;
 		return true;
 	}
@@ -1895,6 +1896,7 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 	rpi->processing_layer++;
 	if (rpi->processing_layer == (int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size()) {
 		rpi->rendering = false;
+		rpi->version++;
 		rpi->processing_layer = 1;
 		return true;
 	}

@@ -1,0 +1,1185 @@
+/**************************************************************************/
+/*  atom_scene.cpp                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "atom_scene.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/image.h"
+#include "core/io/marshalls.h"
+#include "servers/rendering/renderer_rd/atom/atom_probes.h"
+#include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
+#include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
+#include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
+#include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
+#include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
+#include "servers/rendering/rendering_server.h"
+#include "servers/rendering/rendering_server_globals.h"
+
+#include "speed_atom_scene.h"
+
+using RendererRD::LightStorage;
+using RendererRD::MaterialStorage;
+using RendererRD::MeshStorage;
+using RendererRD::TextureStorage;
+using SpatialShaderData = RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData;
+
+static constexpr uint64_t CLEANUP_INTERVAL_FRAMES = 120;
+
+struct AtomSceneApi {
+	void *instance = nullptr;
+	decltype(&speed_atom_scene_version) version = nullptr;
+	decltype(&speed_atom_scene_last_error) last_error = nullptr;
+	decltype(&speed_atom_scene_texture_set) texture_set = nullptr;
+	decltype(&speed_atom_scene_texture_remove) texture_remove = nullptr;
+	decltype(&speed_atom_scene_material_set) material_set = nullptr;
+	decltype(&speed_atom_scene_material_remove) material_remove = nullptr;
+	decltype(&speed_atom_scene_mesh_set) mesh_set = nullptr;
+	decltype(&speed_atom_scene_mesh_remove) mesh_remove = nullptr;
+	decltype(&speed_atom_scene_instance_set) instance_set = nullptr;
+	decltype(&speed_atom_scene_instance_set_transform) instance_set_transform = nullptr;
+	decltype(&speed_atom_scene_instance_set_pose) instance_set_pose = nullptr;
+	decltype(&speed_atom_scene_instance_set_copies) instance_set_copies = nullptr;
+	decltype(&speed_atom_scene_instance_set_visible) instance_set_visible = nullptr;
+	decltype(&speed_atom_scene_instance_remove) instance_remove = nullptr;
+	decltype(&speed_atom_scene_set_lod_threshold) set_lod_threshold = nullptr;
+	decltype(&speed_atom_scene_light_set) light_set = nullptr;
+	decltype(&speed_atom_scene_light_remove) light_remove = nullptr;
+	decltype(&speed_atom_scene_environment_set) environment_set = nullptr;
+	decltype(&speed_atom_scene_post_effects_set) post_effects_set = nullptr;
+};
+
+static void _store_color(const Color &p_color, float p_scale, float *r_to) {
+	r_to[0] = p_color.r * p_scale;
+	r_to[1] = p_color.g * p_scale;
+	r_to[2] = p_color.b * p_scale;
+}
+
+static void _store_vector(const Vector3 &p_vector, float *r_to) {
+	r_to[0] = p_vector.x;
+	r_to[1] = p_vector.y;
+	r_to[2] = p_vector.z;
+}
+
+template <typename T>
+static bool _replace_if_changed(Vector<uint8_t> &r_last, const T &p_value) {
+	if (r_last.size() == sizeof(T) && memcmp(r_last.ptr(), &p_value, sizeof(T)) == 0) {
+		return false;
+	}
+	r_last.resize(sizeof(T));
+	memcpy(r_last.ptrw(), &p_value, sizeof(T));
+	return true;
+}
+
+template <typename T>
+static bool _load(const Ref<AtomBridge> &p_bridge, T &r_function, const char *p_name) {
+	r_function = reinterpret_cast<T>(p_bridge->get_symbol(p_name));
+	return r_function != nullptr;
+}
+
+AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighting) {
+	AtomSceneApi *api = memnew(AtomSceneApi);
+	api->instance = p_bridge->get_instance();
+	if (!_load(p_bridge, api->version, "speed_atom_scene_version") || api->version() != SPEED_ATOM_SCENE_VERSION ||
+			!_load(p_bridge, api->last_error, "speed_atom_scene_last_error") ||
+			!_load(p_bridge, api->texture_set, "speed_atom_scene_texture_set") ||
+			!_load(p_bridge, api->texture_remove, "speed_atom_scene_texture_remove") ||
+			!_load(p_bridge, api->material_set, "speed_atom_scene_material_set") ||
+			!_load(p_bridge, api->material_remove, "speed_atom_scene_material_remove") ||
+			!_load(p_bridge, api->mesh_set, "speed_atom_scene_mesh_set") ||
+			!_load(p_bridge, api->mesh_remove, "speed_atom_scene_mesh_remove") ||
+			!_load(p_bridge, api->instance_set, "speed_atom_scene_instance_set") ||
+			!_load(p_bridge, api->instance_set_transform, "speed_atom_scene_instance_set_transform") ||
+			!_load(p_bridge, api->instance_set_pose, "speed_atom_scene_instance_set_pose") ||
+			!_load(p_bridge, api->instance_set_copies, "speed_atom_scene_instance_set_copies") ||
+			!_load(p_bridge, api->instance_set_visible, "speed_atom_scene_instance_set_visible") ||
+			!_load(p_bridge, api->instance_remove, "speed_atom_scene_instance_remove") ||
+			!_load(p_bridge, api->set_lod_threshold, "speed_atom_scene_set_lod_threshold") ||
+			!_load(p_bridge, api->light_set, "speed_atom_scene_light_set") ||
+			!_load(p_bridge, api->light_remove, "speed_atom_scene_light_remove") ||
+			!_load(p_bridge, api->environment_set, "speed_atom_scene_environment_set") ||
+			!_load(p_bridge, api->post_effects_set, "speed_atom_scene_post_effects_set")) {
+		memdelete(api);
+		ERR_FAIL_V_MSG(nullptr, vformat("The Atom library has no scene interface of version %d.", SPEED_ATOM_SCENE_VERSION));
+	}
+	AtomScene *scene = memnew(AtomScene);
+	scene->bridge = p_bridge;
+	scene->api = api;
+	scene->sync_lighting = p_sync_lighting;
+	if (p_sync_lighting) {
+		scene->probes = memnew(AtomProbes(p_bridge));
+	}
+	return scene;
+}
+
+bool AtomScene::_check(int32_t p_status, const char *p_what) const {
+	ERR_FAIL_COND_V_MSG(p_status != SPEED_ATOM_OK, false, vformat("Atom rejected a %s (status %d): %s", p_what, p_status, String::utf8(api->last_error())));
+	return true;
+}
+
+/* MESHES */
+
+void AtomScene::_mesh_changed(Dependency::DependencyChangedNotification p_notification, DependencyTracker *p_tracker) {
+	if (p_notification == Dependency::DEPENDENCY_CHANGED_MESH) {
+		static_cast<MeshEntry *>(p_tracker->userdata)->dirty = true;
+	}
+}
+
+void AtomScene::_mesh_deleted(const RID &p_rid, DependencyTracker *p_tracker) {
+	// Instances of a deleted mesh lose their base, which removes them.
+	static_cast<MeshEntry *>(p_tracker->userdata)->dirty = true;
+}
+
+struct SurfaceStreams {
+	LocalVector<uint32_t> indices;
+	LocalVector<float> positions;
+	LocalVector<float> normals;
+	LocalVector<float> tangents;
+	LocalVector<float> uvs;
+	LocalVector<float> uvs2;
+	LocalVector<float> colors;
+	LocalVector<uint32_t> bones;
+	LocalVector<float> weights;
+	LocalVector<float> shapes;
+	LocalVector<LocalVector<uint32_t>> lod_indices;
+	LocalVector<SpeedAtomSceneLod> lods;
+};
+
+// Godot's LODs are other index lists for the same vertices.
+static void _read_lods(const RenderingServerTypes::SurfaceData &p_data, SurfaceStreams &r_streams) {
+	const uint32_t index_size = p_data.vertex_count <= 65536 ? 2 : 4; // Same rule as MeshStorage.
+	const uint32_t count = MIN(uint32_t(p_data.lods.size()), SPEED_ATOM_SCENE_MAX_LODS);
+	r_streams.lod_indices.resize(count);
+	float previous_error = 0.0;
+	for (uint32_t i = 0; i < count; i++) {
+		// With more LODs than Atom supports, skip some in between and keep the simplest one.
+		const uint32_t source_index = count == uint32_t(p_data.lods.size()) || count < 2 ? i : i * (p_data.lods.size() - 1) / (count - 1);
+		const RenderingServerTypes::SurfaceData::LOD &source = p_data.lods[source_index];
+		const uint32_t index_count = source.index_data.size() / index_size / 3 * 3;
+		if (index_count == 0) {
+			break;
+		}
+		LocalVector<uint32_t> &indices = r_streams.lod_indices[i];
+		indices.resize(index_count);
+		const uint8_t *bytes = source.index_data.ptr();
+		for (uint32_t j = 0; j < index_count; j++) {
+			indices[j] = index_size == 2 ? decode_uint16(bytes + j * 2) : decode_uint32(bytes + j * 4);
+		}
+		SpeedAtomSceneLod lod = {};
+		lod.struct_size = sizeof(lod);
+		lod.index_count = index_count;
+		lod.indices = indices.ptr();
+		lod.error = MAX(source.edge_length, previous_error);
+		previous_error = lod.error;
+		r_streams.lods.push_back(lod);
+	}
+}
+
+static void _copy_vectors(const PackedVector3Array &p_from, LocalVector<float> &r_to) {
+	r_to.resize(p_from.size() * 3);
+	for (int64_t i = 0; i < p_from.size(); i++) {
+		_store_vector(p_from[i], &r_to[i * 3]);
+	}
+}
+
+static void _copy_uvs(const PackedVector2Array &p_from, LocalVector<float> &r_to) {
+	r_to.resize(p_from.size() * 2);
+	for (int64_t i = 0; i < p_from.size(); i++) {
+		r_to[i * 2] = p_from[i].x;
+		r_to[i * 2 + 1] = p_from[i].y;
+	}
+}
+
+static const float *_pointer_or_null(const LocalVector<float> &p_data) {
+	return p_data.is_empty() ? nullptr : p_data.ptr();
+}
+
+// Reads one surface back from the GPU. Returns false when it is not a list of 3D triangles.
+static bool _read_surface(RID p_mesh, int p_surface, SurfaceStreams &r_streams, SpeedAtomSceneSurface &r_description) {
+	const RenderingServerTypes::SurfaceData data = RSG::mesh_storage->mesh_get_surface(p_mesh, p_surface);
+	if (data.primitive != RSE::PRIMITIVE_TRIANGLES || (data.format & RSE::ARRAY_FLAG_USE_2D_VERTICES) || data.vertex_count == 0) {
+		return false;
+	}
+	const Array arrays = RenderingServer::get_singleton()->mesh_create_arrays_from_surface_data(data);
+	if (arrays.size() != RSE::ARRAY_MAX) {
+		return false;
+	}
+	const PackedVector3Array vertices = arrays[RSE::ARRAY_VERTEX];
+	const PackedFloat32Array tangents = arrays[RSE::ARRAY_TANGENT];
+	const PackedColorArray colors = arrays[RSE::ARRAY_COLOR];
+	const PackedInt32Array indices = arrays[RSE::ARRAY_INDEX];
+	const int64_t index_count = (indices.is_empty() ? vertices.size() : indices.size()) / 3 * 3;
+	if (index_count == 0) {
+		return false;
+	}
+
+	_copy_vectors(vertices, r_streams.positions);
+	_copy_vectors(arrays[RSE::ARRAY_NORMAL], r_streams.normals);
+	_copy_uvs(arrays[RSE::ARRAY_TEX_UV], r_streams.uvs);
+	_copy_uvs(arrays[RSE::ARRAY_TEX_UV2], r_streams.uvs2);
+	r_streams.tangents.resize(tangents.size());
+	for (int64_t i = 0; i < tangents.size(); i++) {
+		r_streams.tangents[i] = tangents[i];
+	}
+	r_streams.colors.resize(colors.size() * 4);
+	for (int64_t i = 0; i < colors.size(); i++) {
+		_store_color(colors[i], 1.0, &r_streams.colors[i * 4]);
+		r_streams.colors[i * 4 + 3] = colors[i].a;
+	}
+	r_streams.indices.resize(index_count);
+	for (int64_t i = 0; i < index_count; i++) {
+		r_streams.indices[i] = indices.is_empty() ? i : indices[i];
+	}
+
+	const PackedInt32Array bones = arrays[RSE::ARRAY_BONES];
+	const PackedFloat32Array weights = arrays[RSE::ARRAY_WEIGHTS];
+	const bool has_bones = !bones.is_empty() && bones.size() == weights.size() && bones.size() % vertices.size() == 0;
+	if (has_bones) {
+		r_streams.bones.resize(bones.size());
+		r_streams.weights.resize(weights.size());
+		for (int64_t i = 0; i < bones.size(); i++) {
+			r_streams.bones[i] = bones[i];
+			r_streams.weights[i] = weights[i];
+		}
+	}
+
+	const int shape_count = RSG::mesh_storage->mesh_get_blend_shape_count(p_mesh);
+	if (shape_count > 0) {
+		const bool relative = RSG::mesh_storage->mesh_get_blend_shape_mode(p_mesh) == RSE::BLEND_SHAPE_MODE_RELATIVE;
+		const Array shape_arrays = RenderingServer::get_singleton()->mesh_surface_get_blend_shape_arrays(p_mesh, p_surface);
+		ERR_FAIL_COND_V(shape_arrays.size() != shape_count, false);
+		r_streams.shapes.resize(vertices.size() * shape_count * 9);
+		memset(r_streams.shapes.ptr(), 0, r_streams.shapes.size() * sizeof(float));
+		for (int shape = 0; shape < shape_count; shape++) {
+			const Array shape_streams = shape_arrays[shape];
+			const PackedVector3Array shape_vertices = shape_streams[RSE::ARRAY_VERTEX];
+			const PackedVector3Array shape_normals = shape_streams[RSE::ARRAY_NORMAL];
+			const PackedFloat32Array shape_tangents = shape_streams[RSE::ARRAY_TANGENT];
+			float *shape_data = &r_streams.shapes[vertices.size() * shape * 9];
+			// Godot stores the shape itself, Atom the difference with the mesh.
+			const auto add = [&](const float *p_shape, int p_components, const float *p_base, int p_offset) {
+				for (int64_t i = 0; i < vertices.size(); i++) {
+					for (int axis = 0; axis < 3; axis++) {
+						shape_data[i * 9 + p_offset + axis] = p_shape[i * p_components + axis] - (relative ? 0.0f : p_base[i * p_components + axis]);
+					}
+				}
+			};
+			LocalVector<float> values;
+			if (shape_vertices.size() == vertices.size()) {
+				_copy_vectors(shape_vertices, values);
+				add(values.ptr(), 3, r_streams.positions.ptr(), 0);
+			}
+			if (shape_normals.size() == vertices.size() && !r_streams.normals.is_empty()) {
+				_copy_vectors(shape_normals, values);
+				add(values.ptr(), 3, r_streams.normals.ptr(), 3);
+			}
+			if (shape_tangents.size() == vertices.size() * 4 && !r_streams.tangents.is_empty()) {
+				add(shape_tangents.ptr(), 4, r_streams.tangents.ptr(), 6);
+			}
+		}
+	}
+
+	r_description = {};
+	r_description.struct_size = sizeof(r_description);
+	r_description.vertex_count = vertices.size();
+	r_description.shape_count = shape_count;
+	r_description.shapes = _pointer_or_null(r_streams.shapes);
+	if (has_bones) {
+		r_description.bones_per_vertex = bones.size() / vertices.size();
+		r_description.bones = r_streams.bones.ptr();
+		r_description.weights = r_streams.weights.ptr();
+	}
+	r_description.index_count = index_count;
+	r_description.indices = r_streams.indices.ptr();
+	r_description.positions = r_streams.positions.ptr();
+	r_description.normals = _pointer_or_null(r_streams.normals);
+	r_description.tangents = _pointer_or_null(r_streams.tangents);
+	r_description.uvs = _pointer_or_null(r_streams.uvs);
+	r_description.uvs2 = _pointer_or_null(r_streams.uvs2);
+	r_description.colors = _pointer_or_null(r_streams.colors);
+	if (!indices.is_empty()) {
+		_read_lods(data, r_streams);
+		r_description.lod_count = r_streams.lods.size();
+		r_description.lods = r_streams.lods.ptr();
+	}
+	return true;
+}
+
+// Sends the mesh if needed. Returns false when it has nothing Atom can draw.
+bool AtomScene::_update_mesh(RID p_mesh) {
+	MeshEntry **found = meshes.getptr(p_mesh);
+	MeshEntry *entry = found ? *found : nullptr;
+	if (!entry) {
+		entry = memnew(MeshEntry);
+		entry->tracker.userdata = entry;
+		entry->tracker.changed_callback = _mesh_changed;
+		entry->tracker.deleted_callback = _mesh_deleted;
+		meshes[p_mesh] = entry;
+	}
+	if (!entry->dirty) {
+		return !entry->surfaces.is_empty();
+	}
+	entry->dirty = false;
+	entry->surfaces.clear();
+	entry->tracker.update_begin();
+	RSG::utilities->base_update_dependency(p_mesh, &entry->tracker);
+	entry->tracker.update_end();
+
+	const int surface_count = MeshStorage::get_singleton()->mesh_get_surface_count(p_mesh);
+	LocalVector<SurfaceStreams> streams; // The descriptions point into these.
+	streams.resize(surface_count);
+	LocalVector<SpeedAtomSceneSurface> descriptions;
+	for (int i = 0; i < surface_count; i++) {
+		SpeedAtomSceneSurface description;
+		if (_read_surface(p_mesh, i, streams[i], description)) {
+			descriptions.push_back(description);
+			entry->surfaces.push_back(i);
+		}
+	}
+	if (descriptions.is_empty() || !_check(api->mesh_set(api->instance, p_mesh.get_id(), descriptions.ptr(), descriptions.size()), "mesh")) {
+		entry->surfaces.clear();
+		api->mesh_remove(api->instance, p_mesh.get_id());
+		return false;
+	}
+	return true;
+}
+
+/* MATERIALS */
+
+static uint8_t _to_signed(uint8_t p_value) {
+	return uint8_t(int8_t(CLAMP(int(p_value) - 128, -127, 127)));
+}
+
+// Fills the description and data with a color texture. Block compressed data is passed on unchanged.
+static bool _convert_color(const Ref<Image> &p_image, Vector<uint8_t> &r_data, SpeedAtomSceneTexture &r_description) {
+	const bool whole_blocks = p_image->get_width() % 4 == 0 && p_image->get_height() % 4 == 0;
+	const Image::Format format = p_image->get_format();
+	if (whole_blocks && (format == Image::FORMAT_DXT1 || format == Image::FORMAT_DXT5 || format == Image::FORMAT_BPTC_RGBA)) {
+		r_data = p_image->get_data();
+		r_description.format = format == Image::FORMAT_DXT1 ? SPEED_ATOM_TEXTURE_BC1_SRGB : (format == Image::FORMAT_DXT5 ? SPEED_ATOM_TEXTURE_BC3_SRGB : SPEED_ATOM_TEXTURE_BC7_SRGB);
+		return true;
+	}
+	Ref<Image> image = p_image->duplicate();
+	if (image->is_compressed() && image->decompress() != OK) {
+		return false;
+	}
+	image->convert(Image::FORMAT_RGBA8);
+	r_data = image->get_data();
+	r_description.format = SPEED_ATOM_TEXTURE_RGBA8_SRGB;
+	return true;
+}
+
+// Fills the description and data with a normal map, or with one channel (4 = average) multiplied by p_scale / 255.
+static bool _convert_data(const Ref<Image> &p_image, bool p_normal, uint32_t p_channel, uint32_t p_scale, Vector<uint8_t> &r_data, SpeedAtomSceneTexture &r_description) {
+	Ref<Image> image = p_image->duplicate();
+	if (image->is_compressed() && image->decompress() != OK) {
+		return false;
+	}
+	image->convert(Image::FORMAT_RGBA8);
+	const Vector<uint8_t> pixels = image->get_data();
+	const int64_t count = pixels.size() / 4;
+	const uint8_t *from = pixels.ptr();
+	r_data.resize(p_normal ? count * 2 : count);
+	uint8_t *to = r_data.ptrw();
+	if (p_normal) {
+		r_description.format = SPEED_ATOM_TEXTURE_NORMAL_GR8_SNORM;
+		for (int64_t i = 0; i < count; i++) {
+			to[i * 2] = _to_signed(from[i * 4 + 1]);
+			to[i * 2 + 1] = _to_signed(from[i * 4]);
+		}
+	} else {
+		r_description.format = SPEED_ATOM_TEXTURE_R8;
+		for (int64_t i = 0; i < count; i++) {
+			const uint8_t *pixel = &from[i * 4];
+			const uint32_t value = p_channel < 4 ? pixel[p_channel] : (pixel[0] + pixel[1] + pixel[2]) / 3;
+			to[i] = value * p_scale / 255;
+		}
+	}
+	return true;
+}
+
+uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material) {
+	const RID texture = p_texture;
+	if (!TextureStorage::get_singleton()->owns_texture(texture)) {
+		return 0;
+	}
+	TextureKey key;
+	key.texture = texture;
+	key.use = p_use;
+	key.scale = CLAMP(int(Math::round(p_scale * 255.0f)), 0, 255);
+	r_material.textures.push_back(key);
+	if (const uint64_t *found = textures.getptr(key)) {
+		return *found;
+	}
+
+	uint64_t id = 0;
+	const Ref<Image> image = TextureStorage::get_singleton()->texture_2d_get(texture);
+	if (image.is_valid() && !image->is_empty()) {
+		Vector<uint8_t> data;
+		SpeedAtomSceneTexture description = {};
+		description.struct_size = sizeof(description);
+		description.width = image->get_width();
+		description.height = image->get_height();
+		description.mip_count = image->get_mipmap_count() + 1;
+		const bool converted = p_use == TEXTURE_COLOR ? _convert_color(image, data, description) : _convert_data(image, p_use == TEXTURE_NORMAL, p_use - TEXTURE_CHANNEL_R, key.scale, data, description);
+		if (converted) {
+			description.data = data.ptr();
+			description.data_size = data.size();
+			if (_check(api->texture_set(api->instance, next_texture_id, &description), "texture")) {
+				id = next_texture_id++;
+			}
+		}
+	}
+	textures[key] = id;
+	return id;
+}
+
+static Vector4 _to_vector4(const Variant &p_value) {
+	if (p_value.get_type() == Variant::PLANE) {
+		const Plane plane = p_value;
+		return Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.d);
+	}
+	return p_value;
+}
+
+// Converts Godot's StandardMaterial3D and ORMMaterial3D, which exist here only as a generated shader and its
+// parameters, to Atom's StandardPBR. Other shaders are shown as plain gray.
+void AtomScene::_update_material(RID p_material) {
+	const MaterialStorage::Material *material = MaterialStorage::get_singleton()->get_material(p_material);
+	ERR_FAIL_NULL(material);
+	MaterialEntry &entry = materials[p_material];
+	entry.version = material->change_version;
+	entry.textures.clear();
+
+	SpeedAtomSceneMaterial description = {};
+	description.struct_size = sizeof(description);
+	description.base_color[0] = description.base_color[1] = description.base_color[2] = 0.5;
+	description.base_color[3] = 1.0;
+	description.roughness = 0.8;
+	description.specular = 0.5;
+	description.normal_strength = 1.0;
+	description.occlusion_strength = 1.0;
+	description.uv_scale[0] = description.uv_scale[1] = 1.0;
+
+	if (material->shader && material->shader->data && material->shader_type == MaterialStorage::SHADER_TYPE_3D) {
+		const SpatialShaderData *shader = static_cast<const SpatialShaderData *>(material->shader->data);
+		const String &code = material->shader->code;
+		const auto has = [&](const char *p_name) { return shader->uniforms.has(p_name); };
+		const auto get = [&](const char *p_name) -> Variant {
+			if (!shader->uniforms.has(p_name)) {
+				return Variant(); // Possibly left over from a feature that is switched off.
+			}
+			const Variant *value = material->params.getptr(p_name);
+			return value ? *value : shader->get_default_parameter(p_name);
+		};
+		const auto channel_of = [&](const char *p_name) -> uint32_t {
+			const Vector4 mask = _to_vector4(get(p_name));
+			for (int i = 0; i < 4; i++) {
+				if (mask[i] > 0.9) {
+					return TEXTURE_CHANNEL_R + i;
+				}
+			}
+			return TEXTURE_CHANNEL_GRAY;
+		};
+
+		if (shader->cull_mode == RSE::CULL_MODE_DISABLED) {
+			description.flags |= SPEED_ATOM_MATERIAL_DOUBLE_SIDED;
+		}
+		if (shader->unshaded) {
+			description.flags |= SPEED_ATOM_MATERIAL_UNSHADED;
+		}
+
+		const bool orm = has("texture_orm");
+		if (has("albedo") && has("texture_albedo") && has("uv1_scale") && (orm || has("texture_metallic"))) {
+			const Color albedo = Color(get("albedo")).srgb_to_linear();
+			_store_color(albedo, 1.0, description.base_color);
+			description.base_color[3] = albedo.a;
+			description.base_color_texture = _get_texture(get("texture_albedo"), TEXTURE_COLOR, 1.0, entry);
+			if (code.contains("albedo_tex *= COLOR;")) {
+				description.flags |= SPEED_ATOM_MATERIAL_VERTEX_COLOR;
+			}
+
+			if (orm) {
+				const Variant texture = get("texture_orm");
+				description.roughness = 1.0;
+				description.roughness_texture = _get_texture(texture, TEXTURE_CHANNEL_G, 1.0, entry);
+				description.metallic_texture = _get_texture(texture, TEXTURE_CHANNEL_B, 1.0, entry);
+				if (code.contains("AO = orm_tex.r")) {
+					description.occlusion_texture = _get_texture(texture, TEXTURE_CHANNEL_R, 1.0, entry);
+				}
+			} else {
+				description.metallic = get("metallic");
+				description.roughness = get("roughness");
+				description.specular = get("specular");
+				description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry);
+				uint32_t roughness_channel = TEXTURE_CHANNEL_GRAY;
+				static const char *hints[] = { "hint_roughness_r,", "hint_roughness_g,", "hint_roughness_b,", "hint_roughness_a," };
+				for (int i = 0; i < 4; i++) {
+					if (code.contains(String("texture_roughness : ") + hints[i])) {
+						roughness_channel = TEXTURE_CHANNEL_R + i;
+					}
+				}
+				description.roughness_texture = _get_texture(get("texture_roughness"), roughness_channel, 1.0, entry);
+				if (has("texture_ambient_occlusion")) {
+					description.occlusion_texture = _get_texture(get("texture_ambient_occlusion"), channel_of("ao_texture_channel"), 1.0, entry);
+				}
+			}
+			if (has("texture_normal")) {
+				description.normal_texture = _get_texture(get("texture_normal"), TEXTURE_NORMAL, 1.0, entry);
+				description.normal_strength = get("normal_scale");
+			}
+			if (has("emission")) {
+				Color emission = Color(get("emission")).srgb_to_linear();
+				description.emission_texture = _get_texture(get("texture_emission"), TEXTURE_COLOR, 1.0, entry);
+				// Atom multiplies the color with the texture. Godot can also add them; with a black color that
+				// leaves the texture alone.
+				if (description.emission_texture != 0 && code.contains("emission.rgb + emission_tex") && emission.r + emission.g + emission.b < 0.0001f) {
+					emission = Color(1, 1, 1);
+				}
+				_store_color(emission, float(get("emission_energy")), description.emission);
+			}
+			const Vector3 uv_scale = get("uv1_scale");
+			const Vector3 uv_offset = get("uv1_offset");
+			description.uv_scale[0] = uv_scale.x;
+			description.uv_scale[1] = uv_scale.y;
+			description.uv_offset[0] = uv_offset.x;
+			description.uv_offset[1] = uv_offset.y;
+
+			if (has("alpha_scissor_threshold")) {
+				description.opacity_mode = SPEED_ATOM_OPACITY_CUTOUT;
+				description.alpha_threshold = float(get("alpha_scissor_threshold")) / MAX(albedo.a, 0.001f);
+			} else if (shader->uses_alpha_pass()) {
+				description.opacity_mode = SPEED_ATOM_OPACITY_BLENDED;
+			}
+		} else {
+			WARN_PRINT(vformat("Atom cannot translate this shader yet, so its material is shown in gray: %s",
+					material->shader->path_hint.is_empty() ? String("(built-in shader)") : material->shader->path_hint));
+		}
+	}
+	_check(api->material_set(api->instance, p_material.get_id(), &description), "material");
+}
+
+/* INSTANCES */
+
+void AtomScene::_remove_instance(RID p_instance) {
+	ranged_instances.erase(p_instance);
+	multimesh_instances.erase(p_instance);
+	if (instances.erase(p_instance)) {
+		api->instance_remove(api->instance, p_instance.get_id());
+		has_unused = true;
+	}
+	if (lights.erase(p_instance)) {
+		api->light_remove(api->instance, p_instance.get_id());
+	}
+	if (probes) {
+		probes->remove(p_instance);
+	}
+}
+
+bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object) {
+	const MeshStorage *storage = MeshStorage::get_singleton();
+	if (storage->multimesh_uses_indirect(p_multimesh)) {
+		WARN_PRINT_ONCE("Atom cannot draw a MultiMesh that uses indirect rendering: its instances are only known to the GPU.");
+	}
+	if (storage->multimesh_uses_colors(p_multimesh)) {
+		WARN_PRINT_ONCE("Atom does not show the colors of single MultiMesh instances yet.");
+	}
+	SpeedAtomSceneCopies copies = {};
+	copies.struct_size = sizeof(copies);
+	copies.object = p_object;
+	copies.transforms = storage->multimesh_get_cpu_data(p_multimesh, copies.stride);
+	copies.count = copies.transforms ? storage->multimesh_get_instances_to_draw(p_multimesh) : 0;
+
+	LocalVector<float> transforms;
+	if (copies.count > 0 && storage->multimesh_get_transform_format(p_multimesh) == RSE::MULTIMESH_TRANSFORM_2D) {
+		// Only the first two rows are stored. The third one is that of an identity matrix.
+		transforms.resize(copies.count * 12);
+		for (uint32_t i = 0; i < copies.count; i++) {
+			float *to = &transforms[i * 12];
+			memcpy(to, copies.transforms + i * copies.stride, 8 * sizeof(float));
+			to[8] = to[9] = to[11] = 0.0f;
+			to[10] = 1.0f;
+		}
+		copies.transforms = transforms.ptr();
+		copies.stride = 12;
+	}
+	return _check(api->instance_set_copies(api->instance, p_instance.get_id(), &copies), "multimesh");
+}
+
+void AtomScene::_update_instance(RID p_instance) {
+	const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(p_instance);
+	const bool shown = instance && instance->visible && instance->scenario && instance->scenario->self == scenario;
+	if (shown && instance->base_type == RSE::INSTANCE_LIGHT) {
+		if (sync_lighting && !lights.has(p_instance)) {
+			lights[p_instance] = Vector<uint8_t>(); // Sent by the light update of this frame.
+		}
+		return;
+	}
+	if (shown && instance->base_type == RSE::INSTANCE_REFLECTION_PROBE) {
+		if (probes) {
+			probes->add(p_instance);
+		}
+		return;
+	}
+	const RID multimesh = shown && instance->base_type == RSE::INSTANCE_MULTIMESH ? instance->base : RID();
+	RID mesh_rid;
+	if (multimesh.is_valid()) {
+		mesh_rid = MeshStorage::get_singleton()->multimesh_get_mesh(multimesh);
+	} else if (shown && instance->base_type == RSE::INSTANCE_MESH) {
+		mesh_rid = instance->base;
+	}
+	if (const InstanceEntry *previous = instances.getptr(p_instance); previous && previous->multimesh.is_valid() != multimesh.is_valid()) {
+		_remove_instance(p_instance);
+	}
+	const bool drawable = mesh_rid.is_valid() && _update_mesh(mesh_rid);
+	if (!drawable) {
+		_remove_instance(p_instance);
+	}
+	if (multimesh.is_valid()) {
+		// Also when it cannot be shown yet: it may get a mesh later.
+		multimesh_instances[p_instance] = MeshStorage::get_singleton()->multimesh_get_change_version(multimesh);
+	}
+	if (!drawable) {
+		return;
+	}
+
+	LocalVector<RID> used_materials;
+	const MeshEntry *mesh = meshes[mesh_rid];
+	for (const int surface : mesh->surfaces) {
+		RID material = instance->material_override;
+		if (material.is_null() && surface < instance->materials.size()) {
+			material = instance->materials[surface];
+		}
+		if (material.is_null()) {
+			material = MeshStorage::get_singleton()->mesh_surface_get_material(mesh_rid, surface);
+		}
+		if (!MaterialStorage::get_singleton()->owns_material(material)) {
+			material = RID();
+		} else if (!materials.has(material)) {
+			_update_material(material);
+		}
+		used_materials.push_back(material);
+	}
+
+	SpeedAtomSceneInstance description = {};
+	description.struct_size = sizeof(description);
+	for (int row = 0; row < 3; row++) {
+		_store_vector(instance->transform.basis.rows[row], &description.transform[row * 4]);
+		description.transform[row * 4 + 3] = instance->transform.origin[row];
+	}
+
+	description.layers = instance->layer_mask;
+	if (instance->cast_shadows == RSE::SHADOW_CASTING_SETTING_OFF) {
+		description.flags = SPEED_ATOM_INSTANCE_NO_SHADOW;
+	} else if (instance->cast_shadows == RSE::SHADOW_CASTING_SETTING_SHADOWS_ONLY) {
+		description.flags = SPEED_ATOM_INSTANCE_SHADOW_ONLY;
+	}
+
+	SpeedAtomScenePose pose = {};
+	pose.struct_size = sizeof(pose);
+	if (multimesh.is_null() && instance->skeleton.is_valid()) {
+		pose.matrices = MeshStorage::get_singleton()->skeleton_get_cpu_data(instance->skeleton);
+		pose.bone_count = pose.matrices ? MeshStorage::get_singleton()->skeleton_get_bone_count(instance->skeleton) : 0;
+	}
+	if (multimesh.is_null() && instance->mesh_instance.is_valid()) {
+		const Span<float> shape_weights = MeshStorage::get_singleton()->mesh_instance_get_blend_shape_weights(instance->mesh_instance);
+		pose.shape_count = shape_weights.size();
+		pose.shape_weights = shape_weights.ptr();
+	}
+	_store_vector(instance->aabb.position, pose.bounds_min);
+	_store_vector(instance->aabb.get_end(), pose.bounds_max);
+	const bool posed = pose.bone_count > 0 || pose.shape_count > 0;
+
+	const bool ranged = instance->visibility_range_begin > 0.0f || instance->visibility_range_end > 0.0f || instance->visibility_parent;
+	if (ranged && !ranged_instances.has(p_instance)) {
+		ranged_instances[p_instance] = true;
+	} else if (!ranged) {
+		const bool *was_visible = ranged_instances.getptr(p_instance);
+		if (was_visible && !*was_visible) {
+			_check(api->instance_set_visible(api->instance, p_instance.get_id(), true), "visibility");
+		}
+		ranged_instances.erase(p_instance);
+	}
+
+	const InstanceEntry *entry = instances.getptr(p_instance);
+	bool only_moved = entry && multimesh.is_null() && entry->mesh == mesh_rid && entry->lod_bias == instance->lod_bias && entry->bone_count == pose.bone_count && entry->shape_count == pose.shape_count && entry->layers == description.layers && entry->flags == description.flags && entry->materials.size() == used_materials.size();
+	for (uint32_t i = 0; only_moved && i < used_materials.size(); i++) {
+		only_moved = entry->materials[i] == used_materials[i];
+	}
+	if (only_moved) {
+		_check(api->instance_set_transform(api->instance, p_instance.get_id(), description.transform), "transform");
+		if (posed) {
+			_check(api->instance_set_pose(api->instance, p_instance.get_id(), &pose), "pose");
+		}
+		return;
+	}
+
+	LocalVector<uint64_t> material_ids;
+	for (const RID &material : used_materials) {
+		material_ids.push_back(material.get_id());
+	}
+	description.mesh = mesh_rid.get_id();
+	description.material_count = material_ids.size();
+	description.materials = material_ids.ptr();
+	description.lod_bias = MAX(instance->lod_bias, 0.001f);
+	description.pose = posed ? &pose : nullptr;
+	const bool sent = multimesh.is_valid() ? _send_copies(p_instance, multimesh, description) : _check(api->instance_set(api->instance, p_instance.get_id(), &description), "mesh instance");
+	if (!sent) {
+		_remove_instance(p_instance);
+		return;
+	}
+	has_unused = has_unused || entry != nullptr;
+	InstanceEntry &stored = instances[p_instance];
+	stored.multimesh = multimesh;
+	stored.mesh = mesh_rid;
+	stored.materials = used_materials;
+	stored.lod_bias = instance->lod_bias;
+	stored.bone_count = pose.bone_count;
+	stored.shape_count = pose.shape_count;
+	stored.layers = description.layers;
+	stored.flags = description.flags;
+}
+
+void AtomScene::_update_visibility_ranges(const Vector3 &p_camera_position) {
+	RendererSceneCull *cull = RendererSceneCull::singleton;
+	for (KeyValue<RID, bool> &E : ranged_instances) {
+		const RendererSceneCull::Instance *instance = cull->instance_owner.get_or_null(E.key);
+		const bool visible = instance && !cull->is_hidden_by_visibility_range(instance, p_camera_position);
+		if (visible != E.value && _check(api->instance_set_visible(api->instance, E.key.get_id(), visible), "visibility")) {
+			E.value = visible;
+		}
+	}
+}
+
+/* LIGHTING */
+
+void AtomScene::_update_light(RID p_light_instance, const Vector3 &p_camera_position, float p_exposure) {
+	const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(p_light_instance);
+	ERR_FAIL_NULL(instance);
+	LightStorage *storage = LightStorage::get_singleton();
+	const RID light = instance->base;
+	const RSE::LightType type = storage->light_get_type(light);
+	const auto param = [&](RSE::LightParam p_param) { return storage->light_get_param(light, p_param); };
+
+	SpeedAtomSceneLight description = {};
+	description.struct_size = sizeof(description);
+	description.flags = storage->light_has_shadow(light) ? SPEED_ATOM_LIGHT_SHADOW : 0;
+	_store_vector(instance->transform.origin, description.position);
+	_store_vector(-instance->transform.basis.get_column(Vector3::AXIS_Z).normalized(), description.direction);
+	description.range = param(RSE::LIGHT_PARAM_RANGE);
+	description.radius = param(RSE::LIGHT_PARAM_SIZE);
+	description.shadow_distance = param(RSE::LIGHT_PARAM_SHADOW_MAX_DISTANCE);
+	description.cone_outer = Math::deg_to_rad(CLAMP(param(RSE::LIGHT_PARAM_SPOT_ANGLE), 0.1f, 89.0f));
+	// Atom's light fades smoothly from the inner to the outer cone. Match the angle at which Godot's has half its strength.
+	const float cos_outer = Math::cos(description.cone_outer);
+	const float cos_half = 1.0f - Math::pow(0.5f, MAX(param(RSE::LIGHT_PARAM_SPOT_ATTENUATION), 0.001f)) * (1.0f - cos_outer);
+	description.cone_inner = Math::acos(CLAMP(2.0f * cos_half - cos_outer, cos_outer, 1.0f));
+	description.layers = storage->light_get_cull_mask(light);
+
+	// Godot's plain energy is the light reflected by a white surface, so a light of energy 1 is pi lux.
+	const bool physical = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units");
+	float energy = param(RSE::LIGHT_PARAM_ENERGY) * p_exposure * (physical ? param(RSE::LIGHT_PARAM_INTENSITY) : float(Math::PI));
+	if (type != RSE::LIGHT_DIRECTIONAL && storage->light_is_distance_fade_enabled(light)) {
+		// The same fades as in LightStorage::update_light_buffers.
+		const float distance = p_camera_position.distance_to(instance->transform.origin);
+		const float length = MAX(storage->light_get_distance_fade_length(light), 0.0001f);
+		energy *= Math::smoothstep(0.0f, 1.0f, 1.0f - (distance - storage->light_get_distance_fade_begin(light)) / length);
+		if (distance > storage->light_get_distance_fade_shadow(light) + length) {
+			description.flags &= ~SPEED_ATOM_LIGHT_SHADOW;
+		}
+	}
+	switch (type) {
+		case RSE::LIGHT_DIRECTIONAL: {
+			description.type = SPEED_ATOM_LIGHT_DIRECTIONAL;
+			// Atom also uses the size for the highlights of the sun, which would disappear without one.
+			description.angular_diameter = param(RSE::LIGHT_PARAM_SIZE) > 0.0f ? param(RSE::LIGHT_PARAM_SIZE) : 0.5f;
+			description.shadow_bias = param(RSE::LIGHT_PARAM_SHADOW_BIAS) / 0.1f; // Relative to the defaults of DirectionalLight3D.
+			description.shadow_normal_bias = param(RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS) / 2.0f;
+			const RSE::LightDirectionalShadowMode mode = storage->light_directional_get_shadow_mode(light);
+			description.cascade_count = mode == RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL ? 1 : (mode == RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS ? 2 : 4);
+			description.shadow_distance = MAX(description.shadow_distance, 1.0f);
+			float end = 0.0;
+			for (uint32_t i = 0; i < description.cascade_count; i++) {
+				const float part = i + 1 == description.cascade_count ? 1.0f : param(RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i));
+				end = MAX(end + 0.001f, part * description.shadow_distance);
+				description.cascade_ends[i] = end;
+			}
+			if (storage->light_directional_get_blend_splits(light)) {
+				description.flags |= SPEED_ATOM_LIGHT_BLEND_CASCADES;
+			}
+			if (storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
+				energy = 0.0;
+			}
+		} break;
+		case RSE::LIGHT_AREA: {
+			description.type = SPEED_ATOM_LIGHT_AREA;
+			const Vector2 size = storage->light_area_get_size(light);
+			description.size[0] = size.x;
+			description.size[1] = size.y;
+			_store_vector(instance->transform.basis.get_column(Vector3::AXIS_Y).normalized(), description.up);
+			if (physical) {
+				energy /= float(Math::PI * 2.0); // Same as LightStorage.
+			}
+			if (storage->light_area_get_normalize_energy(light)) {
+				energy /= MAX(size.x * size.y, 0.0001f);
+			}
+			energy *= MIN(Math::pow(MAX(description.range * 0.5f, 1.0f), 2.0f - param(RSE::LIGHT_PARAM_ATTENUATION)), 1.0f);
+			if (size.x <= 0.0f || size.y <= 0.0f) {
+				energy = 0.0;
+			}
+			if (storage->light_has_shadow(light)) {
+				WARN_PRINT_ONCE("Atom's area lights cast no shadows.");
+			}
+			if (storage->light_area_get_texture(light).is_valid()) {
+				WARN_PRINT_ONCE("Atom's area lights show no texture.");
+			}
+		} break;
+		case RSE::LIGHT_OMNI:
+		case RSE::LIGHT_SPOT: {
+			description.type = type == RSE::LIGHT_OMNI ? SPEED_ATOM_LIGHT_POINT : SPEED_ATOM_LIGHT_SPOT;
+			if (physical) {
+				energy /= float(type == RSE::LIGHT_OMNI ? Math::PI * 4.0 : Math::PI); // Lumen to candela.
+			} else {
+				// Atom's lights fade with the square of the distance. Match Godot's falloff halfway the range.
+				const float reference = MAX(description.range * 0.5f, 1.0f);
+				energy *= Math::pow(reference, 2.0f - param(RSE::LIGHT_PARAM_ATTENUATION));
+			}
+		} break;
+		default:
+			return;
+	}
+	Vector<uint8_t> &sent = lights[p_light_instance];
+	if (energy <= 0.0f || storage->light_is_negative(light)) {
+		if (!sent.is_empty()) {
+			api->light_remove(api->instance, p_light_instance.get_id());
+			sent.clear();
+		}
+		return;
+	}
+	_store_color(storage->light_get_color(light).srgb_to_linear(), energy, description.intensity);
+
+	if (_replace_if_changed(sent, description)) {
+		_check(api->light_set(api->instance, p_light_instance.get_id(), &description), "light");
+	}
+}
+
+void AtomScene::_update_environment(const AtomEnvironment &p_environment, const AtomSky *p_sky) {
+	SpeedAtomSceneEnvironment description = {};
+	description.struct_size = sizeof(description);
+	description.background_source = p_environment.sky_background && p_sky->is_background_ready() ? SPEED_ATOM_SKY_IMAGES : SPEED_ATOM_SKY_COLOR;
+	description.light_source = p_environment.has_sky_light() && p_sky->is_light_ready() ? SPEED_ATOM_SKY_IMAGES : SPEED_ATOM_SKY_COLOR;
+	// Colors that the images replace stay zero, so that changing them does not count as a change.
+	if (description.background_source == SPEED_ATOM_SKY_COLOR) {
+		_store_color(p_environment.background, 1.0, description.background);
+	}
+	if (description.light_source == SPEED_ATOM_SKY_COLOR) {
+		_store_color(p_environment.ambient, 1.0, description.ambient);
+		_store_color(p_environment.reflection, 1.0, description.reflection);
+	}
+	if (_replace_if_changed(environment, description)) {
+		_check(api->environment_set(api->instance, &description), "environment");
+	}
+}
+
+// Sends the lookup table for sRGB encoded colors: a cube, or a row with a curve for every channel.
+void AtomScene::_update_color_correction(RID p_texture, bool p_1d) {
+	if (color_correction == p_texture) {
+		return;
+	}
+	color_correction = p_texture;
+	if (color_correction_id != 0) {
+		api->texture_remove(api->instance, color_correction_id);
+		color_correction_id = 0;
+	}
+	if (!TextureStorage::get_singleton()->owns_texture(p_texture)) {
+		return;
+	}
+
+	Vector<Ref<Image>> slices;
+	if (p_1d) {
+		slices.push_back(TextureStorage::get_singleton()->texture_2d_get(p_texture));
+	} else {
+		slices = TextureStorage::get_singleton()->texture_3d_get(p_texture);
+	}
+	ERR_FAIL_COND(slices.is_empty() || slices[0].is_null() || slices[0]->is_empty());
+	const Size2i size = slices[0]->get_size();
+	Vector<uint8_t> data;
+	uint32_t depth = 0;
+	for (const Ref<Image> &slice : slices) {
+		if (slice.is_null() || slice->get_size() != size) {
+			break; // The smaller mipmaps follow.
+		}
+		Ref<Image> image = slice->duplicate();
+		ERR_FAIL_COND(image->is_compressed() && image->decompress() != OK);
+		image->clear_mipmaps();
+		image->convert(Image::FORMAT_RGBA8);
+		data.append_array(image->get_data());
+		depth++;
+	}
+
+	SpeedAtomSceneTexture description = {};
+	description.struct_size = sizeof(description);
+	description.format = SPEED_ATOM_TEXTURE_RGBA8;
+	description.width = size.x;
+	description.height = p_1d ? 1 : size.y; // Godot reads the first row only.
+	description.depth = depth;
+	description.mip_count = 1;
+	description.data = data.ptr();
+	description.data_size = uint64_t(description.width) * description.height * depth * 4;
+	if (_check(api->texture_set(api->instance, next_texture_id, &description), "color correction")) {
+		color_correction_id = next_texture_id++;
+	}
+}
+
+void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
+	if (!sync_lighting) {
+		return;
+	}
+	_update_color_correction(p_effects.color_correction, p_effects.color_correction_1d);
+
+	static_assert(int(SPEED_ATOM_TONEMAP_LINEAR) == RSE::ENV_TONE_MAPPER_LINEAR && int(SPEED_ATOM_TONEMAP_AGX) == RSE::ENV_TONE_MAPPER_AGX);
+	SpeedAtomScenePostEffects description = {};
+	description.struct_size = sizeof(description);
+	description.flags = (p_effects.adjustments ? SPEED_ATOM_POST_ADJUSTMENTS : 0) | (p_effects.debanding ? SPEED_ATOM_POST_DITHER : 0) |
+			(p_effects.color_correction_1d ? SPEED_ATOM_POST_CORRECTION_CURVES : 0);
+	description.tonemapper = p_effects.atom_aces ? uint32_t(SPEED_ATOM_TONEMAP_ATOM_ACES) : uint32_t(p_effects.tone_mapper);
+	description.exposure = MAX(p_effects.exposure, 0.0f);
+	memcpy(description.curve, p_effects.curve, sizeof(description.curve));
+	description.brightness = p_effects.brightness;
+	description.contrast = p_effects.contrast;
+	description.saturation = p_effects.saturation;
+	description.color_correction = color_correction_id;
+
+	description.ambient_occlusion = p_effects.default_ssao ? SPEED_ATOM_AO_DEFAULT : SPEED_ATOM_AO_OFF;
+	if (p_effects.ssao) {
+		description.ambient_occlusion = SPEED_ATOM_AO_CUSTOM;
+		description.ao_radius = MAX(p_effects.ssao_radius, 0.01f);
+		description.ao_strength = CLAMP(p_effects.ssao_intensity * 0.5f, 0.0f, 1.0f); // Godot's default of 2 is Atom's full strength.
+		description.ao_power = p_effects.ssao_power;
+	}
+
+	if (p_effects.auto_exposure) {
+		description.flags |= SPEED_ATOM_POST_AUTO_EXPOSURE;
+		description.auto_exposure_min = MAX(p_effects.auto_exposure_min, 0.0001f); // Zero is allowed in Godot.
+		description.auto_exposure_max = MAX(p_effects.auto_exposure_max, description.auto_exposure_min);
+		description.auto_exposure_target = MAX(p_effects.auto_exposure_scale, 0.0001f);
+		description.auto_exposure_speed = MAX(p_effects.auto_exposure_speed, 0.0001f);
+	}
+
+	if (p_effects.glow) {
+		static_assert(int(SPEED_ATOM_GLOW_LEVELS) == RSE::MAX_GLOW_LEVELS && int(SPEED_ATOM_GLOW_MIX) == RSE::ENV_GLOW_BLEND_MODE_MIX);
+		description.flags |= SPEED_ATOM_POST_GLOW;
+		description.glow_blend_mode = p_effects.glow_blend_mode;
+		float strength = 1.0;
+		for (int i = 0; i < MIN(int(p_effects.glow_levels.size()), int(RSE::MAX_GLOW_LEVELS)); i++) {
+			strength *= p_effects.glow_strength; // Godot applies it again in every blur.
+			description.glow_levels[i] = p_effects.glow_levels[i] * strength;
+		}
+		description.glow_intensity = p_effects.glow_intensity;
+		description.glow_threshold = p_effects.glow_hdr_threshold;
+		description.glow_threshold_range = p_effects.glow_hdr_scale;
+		description.glow_minimum = p_effects.glow_bloom;
+		description.glow_luminance_cap = p_effects.glow_luminance_cap;
+		description.glow_white = MAX(p_effects.white, 1.0f);
+	}
+
+	if (p_effects.dof) {
+		description.flags |= SPEED_ATOM_POST_DEPTH_OF_FIELD;
+		description.dof_near_begin = p_effects.dof_near_begin;
+		description.dof_near_end = p_effects.dof_near_end;
+		description.dof_far_begin = p_effects.dof_far_begin;
+		description.dof_far_end = p_effects.dof_far_end;
+		description.dof_radius = p_effects.dof_amount * 64.0f; // Same as BokehDOF.
+	}
+
+	if (p_effects.fog) {
+		description.fog_mode = p_effects.fog_by_depth ? SPEED_ATOM_FOG_DEPTH : SPEED_ATOM_FOG_EXPONENTIAL;
+		_store_color(p_effects.fog_color, 1.0, description.fog_color);
+		description.fog_density = p_effects.fog_density;
+		description.fog_begin = p_effects.fog_begin;
+		description.fog_end = p_effects.fog_end;
+		description.fog_curve = p_effects.fog_curve;
+		description.fog_height = p_effects.fog_height;
+		description.fog_height_density = p_effects.fog_height_density;
+		description.fog_sun_scatter = p_effects.fog_sun_scatter;
+		description.fog_aerial_perspective = p_effects.fog_aerial_perspective;
+		description.fog_background = p_effects.fog_background;
+	}
+	if (_replace_if_changed(post_effects, description)) {
+		_check(api->post_effects_set(api->instance, &description), "set of post effects");
+	}
+}
+
+/* SYNCHRONIZATION */
+
+void AtomScene::instance_changed(RID p_instance) {
+	if (scenario.is_valid()) {
+		changed_instances.insert(p_instance);
+	}
+}
+
+void AtomScene::_remove_unused() {
+	HashSet<RID> used_meshes;
+	HashSet<RID> used_materials;
+	HashSet<TextureKey> used_textures;
+	for (const KeyValue<RID, InstanceEntry> &E : instances) {
+		used_meshes.insert(E.value.mesh);
+		for (const RID &material : E.value.materials) {
+			used_materials.insert(material);
+		}
+	}
+
+	LocalVector<RID> removed;
+	for (const KeyValue<RID, MeshEntry *> &E : meshes) {
+		if (!used_meshes.has(E.key)) {
+			removed.push_back(E.key);
+		}
+	}
+	for (const RID &mesh : removed) {
+		api->mesh_remove(api->instance, mesh.get_id());
+		memdelete(meshes[mesh]);
+		meshes.erase(mesh);
+	}
+
+	removed.clear();
+	for (const KeyValue<RID, MaterialEntry> &E : materials) {
+		if (!used_materials.has(E.key)) {
+			removed.push_back(E.key);
+			continue;
+		}
+		for (const TextureKey &texture : E.value.textures) {
+			used_textures.insert(texture);
+		}
+	}
+	for (const RID &material : removed) {
+		api->material_remove(api->instance, material.get_id());
+		materials.erase(material);
+	}
+
+	LocalVector<TextureKey> removed_textures;
+	for (const KeyValue<TextureKey, uint64_t> &E : textures) {
+		if (!used_textures.has(E.key)) {
+			removed_textures.push_back(E.key);
+			if (E.value != 0) {
+				api->texture_remove(api->instance, E.value);
+			}
+		}
+	}
+	for (const TextureKey &texture : removed_textures) {
+		textures.erase(texture);
+	}
+	has_unused = false;
+}
+
+void AtomScene::_clear() {
+	bridge->wait_idle();
+	for (const KeyValue<RID, InstanceEntry> &E : instances) {
+		api->instance_remove(api->instance, E.key.get_id());
+	}
+	instances.clear();
+	ranged_instances.clear();
+	multimesh_instances.clear();
+	for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
+		api->light_remove(api->instance, E.key.get_id());
+	}
+	lights.clear();
+	if (probes) {
+		probes->clear();
+	}
+	_remove_unused();
+	changed_instances.clear();
+	scenario = RID();
+}
+
+bool AtomScene::sync(RID p_scenario, const Vector3 &p_camera_position, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
+	bridge->wait_idle();
+	RendererSceneCull *cull = RendererSceneCull::singleton;
+	if (scenario.is_valid() && !cull->scenario_owner.owns(scenario)) {
+		_clear();
+	}
+	if (scenario.is_null()) {
+		const RendererSceneCull::Scenario *source = cull->scenario_owner.get_or_null(p_scenario);
+		if (!source) {
+			return false;
+		}
+		scenario = p_scenario;
+		for (const SelfList<RendererSceneCull::Instance> *E = source->instances.first(); E; E = E->next()) {
+			changed_instances.insert(E->self()->self);
+		}
+	}
+	if (p_scenario != scenario) {
+		return false;
+	}
+
+	_check(api->set_lod_threshold(api->instance, p_lod_threshold), "LOD threshold");
+	// Godot does not report every change of a multimesh, for example not with a custom AABB.
+	for (const KeyValue<RID, uint64_t> &E : multimesh_instances) {
+		const RendererSceneCull::Instance *instance = cull->instance_owner.get_or_null(E.key);
+		if (!instance || instance->base_type != RSE::INSTANCE_MULTIMESH || MeshStorage::get_singleton()->multimesh_get_change_version(instance->base) != E.value) {
+			changed_instances.insert(E.key);
+		}
+	}
+	for (const RID &instance : changed_instances) {
+		_update_instance(instance);
+	}
+	changed_instances.clear();
+	_update_visibility_ranges(p_camera_position);
+
+	for (const KeyValue<RID, MaterialEntry> &E : materials) {
+		const MaterialStorage::Material *material = MaterialStorage::get_singleton()->get_material(E.key);
+		if (material && material->change_version != E.value.version) {
+			_update_material(E.key);
+			has_unused = true; // It may have dropped a texture.
+		}
+	}
+
+	if (sync_lighting) {
+		for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
+			_update_light(E.key, p_camera_position, p_exposure);
+		}
+		_update_environment(p_environment, p_sky);
+		probes->update(p_exposure, p_frame);
+	}
+
+	if (has_unused && p_frame - last_cleanup_frame >= CLEANUP_INTERVAL_FRAMES) {
+		last_cleanup_frame = p_frame;
+		_remove_unused();
+	}
+	return true;
+}
+
+AtomScene::~AtomScene() {
+	if (api) {
+		_clear();
+		if (probes) {
+			memdelete(probes);
+		}
+		memdelete(api);
+	}
+}

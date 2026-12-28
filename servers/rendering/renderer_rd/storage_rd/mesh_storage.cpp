@@ -1623,6 +1623,8 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances, RSE
 
 	//print_line("allocate, elements: " + itos(p_instances) + " 2D: " + itos(p_transform_format == RSE::MULTIMESH_TRANSFORM_2D) + " colors " + itos(multimesh->uses_colors) + " data " + itos(multimesh->uses_custom_data) + " stride " + itos(multimesh->stride_cache) + " total size " + itos(multimesh->stride_cache * multimesh->instances));
 	multimesh->data_cache = Vector<float>();
+	multimesh->cpu_buffer = Vector<float>();
+	multimesh->change_version++;
 	multimesh->aabb = AABB();
 	multimesh->aabb_dirty = false;
 	multimesh->visible_instances = MIN(multimesh->visible_instances, multimesh->instances);
@@ -1710,6 +1712,7 @@ void MeshStorage::_multimesh_set_mesh(RID p_multimesh, RID p_mesh) {
 		return;
 	}
 	multimesh->mesh = p_mesh;
+	multimesh->change_version++;
 
 	if (multimesh->indirect) {
 		ERR_FAIL_COND(p_mesh.is_null());
@@ -1754,6 +1757,7 @@ void MeshStorage::_multimesh_make_local(MultiMesh *multimesh) const {
 		buffer_size *= 2;
 	}
 	multimesh->data_cache.resize(buffer_size);
+	multimesh->cpu_buffer = Vector<float>();
 	{
 		float *w = multimesh->data_cache.ptrw();
 
@@ -1813,6 +1817,7 @@ bool MeshStorage::_multimesh_uses_motion_vectors(MultiMesh *multimesh) {
 }
 
 void MeshStorage::_multimesh_mark_dirty(MultiMesh *multimesh, int p_index, bool p_aabb) {
+	multimesh->change_version++;
 	uint32_t region_index = p_index / MULTIMESH_DIRTY_REGION_SIZE;
 #ifdef DEBUG_ENABLED
 	uint32_t data_cache_dirty_region_count = Math::division_round_up(multimesh->instances, MULTIMESH_DIRTY_REGION_SIZE);
@@ -2182,6 +2187,10 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 		}
 		multimesh->buffer_set = true;
 	}
+	multimesh->change_version++;
+	if (keep_multimesh_buffers && multimesh->data_cache.is_empty()) {
+		multimesh->cpu_buffer = p_buffer;
+	}
 
 	if (multimesh->data_cache.size()) {
 		float *cache_data = multimesh->data_cache.ptrw();
@@ -2196,6 +2205,22 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 			multimesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 		}
 	}
+}
+
+uint64_t MeshStorage::multimesh_get_change_version(RID p_multimesh) const {
+	const MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
+	ERR_FAIL_NULL_V(multimesh, 0);
+	return multimesh->change_version;
+}
+
+const float *MeshStorage::multimesh_get_cpu_data(RID p_multimesh, uint32_t &r_stride) const {
+	const MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
+	ERR_FAIL_NULL_V(multimesh, nullptr);
+	r_stride = multimesh->stride_cache;
+	if (!multimesh->data_cache.is_empty()) {
+		return multimesh->data_cache.ptr() + multimesh->motion_vectors_current_offset * multimesh->stride_cache;
+	}
+	return multimesh->cpu_buffer.is_empty() ? nullptr : multimesh->cpu_buffer.ptr();
 }
 
 RID MeshStorage::_multimesh_get_command_buffer_rd_rid(RID p_multimesh) const {
@@ -2250,6 +2275,7 @@ void MeshStorage::_multimesh_set_visible_instances(RID p_multimesh, int p_visibl
 	}
 
 	multimesh->visible_instances = p_visible;
+	multimesh->change_version++;
 
 	if (multimesh->indirect) { //we have to update the command buffer for the instance counts, in each stride this will be the second integer.
 		Mesh *mesh = mesh_owner.get_or_null(multimesh->mesh);
@@ -2432,6 +2458,12 @@ int MeshStorage::skeleton_get_bone_count(RID p_skeleton) const {
 	ERR_FAIL_NULL_V(skeleton, 0);
 
 	return skeleton->size;
+}
+
+const float *MeshStorage::skeleton_get_cpu_data(RID p_skeleton) const {
+	const Skeleton *skeleton = skeleton_owner.get_or_null(p_skeleton);
+	ERR_FAIL_NULL_V(skeleton, nullptr);
+	return skeleton->use_2d || skeleton->size == 0 ? nullptr : skeleton->data.ptr();
 }
 
 void MeshStorage::skeleton_bone_set_transform(RID p_skeleton, int p_bone, const Transform3D &p_transform) {

@@ -328,6 +328,13 @@ public:
 	virtual void render_particle_collider_heightfield(RID p_collider, const Transform3D &p_transform, const PagedArray<RenderGeometryInstance *> &p_instances) = 0;
 
 	virtual void set_scene_pass(uint64_t p_pass) = 0;
+
+	// For renderers that keep their own copy of the scene. The scenario is the one rendered next. Instances are
+	// reported when they, their base or their materials may have changed, and when they leave a scenario.
+	virtual void set_scenario(RID p_scenario) {}
+	virtual void instance_changed(RID p_instance) {}
+	// True when this view does not need the vertices that MeshStorage computes for skeletons and blend shapes.
+	virtual bool poses_meshes(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const { return false; }
 	virtual void set_time(double p_time, double p_step) = 0;
 	virtual void set_debug_draw_mode(RSE::ViewportDebugDraw p_debug_draw) = 0;
 
