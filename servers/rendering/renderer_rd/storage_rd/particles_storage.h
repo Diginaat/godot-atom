@@ -530,6 +530,18 @@ public:
 		return particles->amount * r_trail_divisor;
 	}
 
+	// The transform, color and custom data of all particles, 20 floats each. Null when nothing has been simulated yet.
+	_FORCE_INLINE_ RID particles_get_instance_buffer(RID p_particles) const {
+		const Particles *particles = particles_owner.get_or_null(p_particles);
+		return particles && particles->mode == RSE::PARTICLES_MODE_3D && !particles->clear ? particles->particle_instance_buffer : RID();
+	}
+
+	// Whether a particle keeps its place in the instance buffer.
+	_FORCE_INLINE_ bool particles_has_stable_order(RID p_particles) const {
+		const Particles *particles = particles_owner.get_or_null(p_particles);
+		return particles && particles->draw_order == RSE::PARTICLES_DRAW_ORDER_INDEX;
+	}
+
 	_FORCE_INLINE_ bool particles_has_collision(RID p_particles) {
 		Particles *particles = particles_owner.get_or_null(p_particles);
 		ERR_FAIL_NULL_V(particles, false);

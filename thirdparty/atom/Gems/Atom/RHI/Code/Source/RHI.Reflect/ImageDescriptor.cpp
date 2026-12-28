@@ -84,9 +84,10 @@ namespace AZ::RHI
             return false;
         }
         if (descriptor.m_format != Format::R8G8B8A8_UNORM && descriptor.m_format != Format::R8G8B8A8_UNORM_SRGB &&
-            descriptor.m_format != Format::R16G16B16A16_FLOAT && descriptor.m_format != Format::R32_FLOAT)
+            descriptor.m_format != Format::R16G16B16A16_FLOAT && descriptor.m_format != Format::R32_FLOAT &&
+            descriptor.m_format != Format::R32G32B32A32_FLOAT)
         {
-            outReason = "shareable image format must be R8G8B8A8_UNORM, R8G8B8A8_UNORM_SRGB, R16G16B16A16_FLOAT or R32_FLOAT";
+            outReason = "shareable image format must be R8G8B8A8_UNORM, R8G8B8A8_UNORM_SRGB, R16G16B16A16_FLOAT, R32_FLOAT or R32G32B32A32_FLOAT";
             return false;
         }
 

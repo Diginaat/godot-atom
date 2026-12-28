@@ -43,6 +43,7 @@ namespace
 
     constexpr uint32_t kMinSkySize = 32; // leaves a texel in the roughest mip
     constexpr uint32_t kMaxSkySize = 4096;
+    constexpr uint32_t kMaxCopyImageHeight = 16384; // the limit of D3D12
 
     constexpr uint32_t kMaxTextureSize = 16384;
     constexpr uint32_t kMaxTextureSize3D = 2048;
@@ -554,6 +555,7 @@ namespace
 
 bool SceneHost::Init(RPI::Scene& scene, std::string& error)
 {
+    m_scene = &scene;
     m_meshFp = scene.GetFeatureProcessor<MeshFp>();
     m_directionalFp = scene.GetFeatureProcessor<DirectionalFp>();
     m_pointFp = scene.GetFeatureProcessor<PointFp>();
@@ -787,7 +789,9 @@ void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtom
     };
     const bool unshaded = (desc.flags & SPEED_ATOM_MATERIAL_UNSHADED) != 0;
 
-    SetProperty<Color>(material, "baseColor.color", Color(desc.base_color[0], desc.base_color[1], desc.base_color[2], 1.0f));
+    // The color of an unshaded surface is its emission, see below. Black does not reflect any light.
+    SetProperty<Color>(material, "baseColor.color",
+        unshaded ? Color(0.0f, 0.0f, 0.0f, 1.0f) : Color(desc.base_color[0], desc.base_color[1], desc.base_color[2], 1.0f));
     const bool hasBaseTexture = setTexture("baseColor.textureMap", "baseColor.useTexture", desc.base_color_texture);
     SetProperty<bool>(material, "vertexColor.enable", (desc.flags & SPEED_ATOM_MATERIAL_VERTEX_COLOR) != 0);
 
@@ -819,6 +823,12 @@ void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtom
         SetProperty<bool>(material, name, !unshaded);
     }
 
+    // Godot's alpha fades everything out. Without a source for it in the surface this is a pane of glass, which keeps its reflections.
+    const bool fades = unshaded || desc.base_color_texture != 0 || (desc.flags & SPEED_ATOM_MATERIAL_VERTEX_COLOR) != 0;
+    const bool blended = desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED;
+    SetProperty<float>(material, "opacity.alphaAffectsSpecular", blended && fades ? 1.0f : 0.0f);
+    SetProperty<float>(material, "emissive.affectedByAlpha", blended ? 1.0f : 0.0f);
+
     SetProperty<bool>(material, "general.doubleSided", (desc.flags & SPEED_ATOM_MATERIAL_DOUBLE_SIDED) != 0);
     SetEnumProperty(material, "opacity.alphaSource", hasBaseTexture ? "Packed" : "None");
     switch (desc.opacity_mode)
@@ -844,6 +854,41 @@ void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtom
     SetProperty<float>(material, "uv.offsetV", desc.uv_offset[1]);
 }
 
+// Changes how the transparent pass adds the material to the image. The colors are already multiplied with the opacity.
+static void SetBlending(RPI::Material& material, uint32_t flags)
+{
+    if ((flags & (SPEED_ATOM_MATERIAL_ADD | SPEED_ATOM_MATERIAL_SUBTRACT | SPEED_ATOM_MATERIAL_MULTIPLY | SPEED_ATOM_MATERIAL_NO_DEPTH_TEST)) == 0)
+    {
+        return;
+    }
+    const Name transparent("transparent");
+    material.ForAllShaderItemsWriteable(
+        [&](RPI::ShaderCollection::Item& item)
+        {
+            if (item.GetShaderAsset()->GetDrawListName() != transparent)
+            {
+                return true;
+            }
+            RHI::RenderStates& states = *item.GetRenderStatesOverlay();
+            RHI::TargetBlendState& blend = states.m_blendState.m_targets[0];
+            if (flags & (SPEED_ATOM_MATERIAL_ADD | SPEED_ATOM_MATERIAL_SUBTRACT))
+            {
+                blend.m_blendDest = RHI::BlendFactor::One;
+                blend.m_blendOp = (flags & SPEED_ATOM_MATERIAL_ADD) ? RHI::BlendOp::Add : RHI::BlendOp::SubtractReverse;
+            }
+            else if (flags & SPEED_ATOM_MATERIAL_MULTIPLY)
+            {
+                blend.m_blendSource = RHI::BlendFactor::ColorDest;
+                blend.m_blendDest = RHI::BlendFactor::Zero;
+            }
+            if (flags & SPEED_ATOM_MATERIAL_NO_DEPTH_TEST)
+            {
+                states.m_depthStencilState.m_depth.m_func = RHI::ComparisonFunc::Always;
+            }
+            return true;
+        });
+}
+
 SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& desc)
 {
     if (desc.opacity_mode > SPEED_ATOM_OPACITY_BLENDED || !AllFinite(&desc.alpha_threshold, 1) || !AllFinite(desc.base_color, 4) ||
@@ -864,6 +909,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
             return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
         }
         entry.material->SetPsoHandlingOverride(RPI::MaterialPropertyPsoHandling::Allowed);
+        SetBlending(*entry.material, desc.flags);
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
     }
@@ -1195,7 +1241,8 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
     const Vector3 x(entry.transform[0], entry.transform[4], entry.transform[8]);
     const Vector3 y(entry.transform[1], entry.transform[5], entry.transform[9]);
     const Vector3 z(entry.transform[2], entry.transform[6], entry.transform[10]);
-    const bool mirrored = x.Cross(y).Dot(z) < 0.0f;
+    const bool gpuCopies = (entry.flags & SPEED_ATOM_INSTANCE_GPU_COPIES) != 0;
+    const bool mirrored = !gpuCopies && x.Cross(y).Dot(z) < 0.0f;
 
     const auto mesh = m_meshes.find(entry.mesh);
     if (mesh != m_meshes.end() && (!entry.handle.IsValid() || entry.meshVersion != mesh->second.version || entry.mirrored != mirrored))
@@ -1222,7 +1269,8 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
         }
         Render::MeshHandleDescriptor descriptor(model, MakeMaterialMap(entry));
         descriptor.m_isRayTracingEnabled = false;
-        descriptor.m_isAlwaysDynamic = skinned;
+        descriptor.m_isAlwaysDynamic = skinned || gpuCopies;
+        descriptor.m_hasHostCopies = gpuCopies;
         descriptor.m_isSkinnedMesh = skinned;
         if (entry.flags & SPEED_ATOM_INSTANCE_NO_SHADOW)
         {
@@ -1238,6 +1286,7 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
         entry.meshVersion = mesh->second.version;
         entry.mirrored = mirrored;
         ApplyPose(entry);
+        ApplyGpuCopies(entry);
     }
     if (!entry.handle.IsValid())
     {
@@ -1256,6 +1305,18 @@ void SceneHost::ApplyLods(const InstanceEntry& entry, const MeshEntry& mesh)
         configuration.m_geometricErrors[level] = mesh.lodErrors[level] * entry.lodBias;
     }
     m_meshFp->SetMeshLodConfiguration(entry.handle, configuration);
+}
+
+void SceneHost::ApplyGpuCopies(InstanceEntry& entry)
+{
+    if (entry.flags & SPEED_ATOM_INSTANCE_GPU_COPIES)
+    {
+        m_meshFp->SetHostCopies(entry.handle, entry.firstCopy, entry.copyCount);
+        if (entry.copyCount > 0)
+        {
+            m_meshFp->SetLocalAabb(entry.handle, entry.copyBounds);
+        }
+    }
 }
 
 void SceneHost::ApplyTransform(InstanceEntry& entry)
@@ -1459,6 +1520,26 @@ SpeedAtomStatus SceneHost::SetCopies(uint64_t id, const SpeedAtomSceneCopies& co
             return status;
         }
     }
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::SetGpuCopies(uint64_t id, const SpeedAtomSceneGpuCopies& copies)
+{
+    const auto found = m_instances.find(id);
+    const uint64_t limit = m_copyImage.image
+        ? uint64_t(m_copyImage.image->GetDescriptor().m_size.m_height) * SPEED_ATOM_SCENE_COPY_IMAGE_WIDTH / SPEED_ATOM_SCENE_COPY_TEXELS
+        : 0;
+    if (found == m_instances.end() || !(found->second.flags & SPEED_ATOM_INSTANCE_GPU_COPIES) ||
+        uint64_t(copies.first) + copies.count > limit || !AllFinite(copies.bounds_min, 3) || !AllFinite(copies.bounds_max, 3) ||
+        copies.bounds_min[0] > copies.bounds_max[0] || copies.bounds_min[1] > copies.bounds_max[1] || copies.bounds_min[2] > copies.bounds_max[2])
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid range or bounds, or the instance cannot have copies on the GPU");
+    }
+    InstanceEntry& entry = found->second;
+    entry.firstCopy = copies.first;
+    entry.copyCount = copies.count;
+    entry.copyBounds = Aabb::CreateFromMinMax(Vector3::CreateFromFloat3(copies.bounds_min), Vector3::CreateFromFloat3(copies.bounds_max));
+    ApplyGpuCopies(entry);
     return SPEED_ATOM_OK;
 }
 
@@ -1844,16 +1925,22 @@ SceneHost::SharedHandle::~SharedHandle()
     }
 }
 
-SceneHost::SharedImage SceneHost::CreateSharedImage(const char* name, uint32_t size, uint16_t mips)
+SceneHost::SharedImage SceneHost::CreateSharedCubemap(const char* name, uint32_t size, uint16_t mips)
+{
+    RHI::ImageDescriptor descriptor = RHI::ImageDescriptor::CreateCubemap(
+        RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, size, RHI::Format::R16G16B16A16_FLOAT);
+    descriptor.m_mipLevels = mips;
+    return CreateSharedImage(name, descriptor, RHI::ImageViewDescriptor::CreateCubemap());
+}
+
+SceneHost::SharedImage SceneHost::CreateSharedImage(
+    const char* name, const RHI::ImageDescriptor& descriptor, const RHI::ImageViewDescriptor& view)
 {
     RPI::CreateAttachmentImageRequest request;
     request.m_imageName = Name(name);
     request.m_imagePool = RPI::ImageSystemInterface::Get()->GetSystemAttachmentPool().get();
-    request.m_imageDescriptor = RHI::ImageDescriptor::CreateCubemap(
-        RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, size, RHI::Format::R16G16B16A16_FLOAT);
-    request.m_imageDescriptor.m_mipLevels = mips;
+    request.m_imageDescriptor = descriptor;
     request.m_imageDescriptor.m_isShareable = true;
-    const RHI::ImageViewDescriptor view = RHI::ImageViewDescriptor::CreateCubemap();
     request.m_imageViewDescriptor = &view;
     const Data::Instance<RPI::AttachmentImage> image = RPI::AttachmentImage::Create(request);
     SharedImage result;
@@ -1881,9 +1968,9 @@ SpeedAtomStatus SceneHost::CreateSky(SpeedAtomSceneSkyImages& images)
         }
     }
     auto sky = AZStd::make_unique<Sky>();
-    sky->background = CreateSharedImage("SpeedSkyBackground", images.background_size, 1);
-    sky->specular = CreateSharedImage("SpeedSkySpecular", images.specular_size, SPEED_ATOM_SKY_ROUGHEST_MIP + 1);
-    sky->diffuse = CreateSharedImage("SpeedSkyDiffuse", images.diffuse_size, 1);
+    sky->background = CreateSharedCubemap("SpeedSkyBackground", images.background_size, 1);
+    sky->specular = CreateSharedCubemap("SpeedSkySpecular", images.specular_size, SPEED_ATOM_SKY_ROUGHEST_MIP + 1);
+    sky->diffuse = CreateSharedCubemap("SpeedSkyDiffuse", images.diffuse_size, 1);
     if (!sky->background.image || !sky->specular.image || !sky->diffuse.image)
     {
         return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create shared sky images");
@@ -1901,7 +1988,7 @@ SpeedAtomStatus SceneHost::CreateProbeImage(uint64_t id, uint32_t size, uint64_t
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid size of a reflection probe image");
     }
-    SharedImage image = CreateSharedImage("SpeedReflectionProbe", size, SPEED_ATOM_SKY_ROUGHEST_MIP + 1);
+    SharedImage image = CreateSharedCubemap("SpeedReflectionProbe", size, SPEED_ATOM_SKY_ROUGHEST_MIP + 1);
     if (!image.image)
     {
         return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create a shared reflection probe image");
@@ -1975,6 +2062,40 @@ void SceneHost::RemoveProbe(uint64_t id)
         }
         m_probes.erase(found);
     }
+}
+
+SpeedAtomStatus SceneHost::CreateCopyImage(uint32_t height, uint64_t& handle)
+{
+    if (height == 0 || height > kMaxCopyImageHeight)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid height of the image for copies");
+    }
+    const RHI::Format format = RHI::Format::R32G32B32A32_FLOAT;
+    SharedImage image = CreateSharedImage("SpeedHostCopies",
+        RHI::ImageDescriptor::Create2D(
+            RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, SPEED_ATOM_SCENE_COPY_IMAGE_WIDTH, height, format),
+        RHI::ImageViewDescriptor::Create(format, 0, 0));
+    if (!image.image)
+    {
+        return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create a shared image for copies");
+    }
+    handle = image.handle.ForHost();
+    m_newCopyImage = AZStd::move(image);
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::UseCopyImage()
+{
+    static const Name name("m_hostCopies");
+    RHI::ShaderInputNameIndex index(name);
+    const Data::Instance<RPI::ShaderResourceGroup> srg = m_scene->GetShaderResourceGroup();
+    if (!m_newCopyImage.image || !srg || !srg->SetImage(index, m_newCopyImage.image))
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "there is no new image for copies, or the shaders have no place for it");
+    }
+    m_copyImage = AZStd::move(m_newCopyImage);
+    m_newCopyImage = {};
+    return SPEED_ATOM_OK;
 }
 
 SpeedAtomStatus SceneHost::GetImageFence(uint64_t& handle)
@@ -2346,6 +2467,22 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_pose(void* i
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_copies(void* instance, uint64_t id, const SpeedAtomSceneCopies* copies)
 {
     return Call(instance, id, HasSize(copies), [&](SceneHost& host) { return host.SetCopies(id, *copies); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_copy_image_create(void* instance, uint32_t height, uint64_t* handle)
+{
+    return Call(instance, 1, handle != nullptr, [&](SceneHost& host) { return host.CreateCopyImage(height, *handle); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_copy_image_use(void* instance)
+{
+    return Call(instance, 1, true, [&](SceneHost& host) { return host.UseCopyImage(); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_gpu_copies(
+    void* instance, uint64_t id, const SpeedAtomSceneGpuCopies* copies)
+{
+    return Call(instance, id, HasSize(copies), [&](SceneHost& host) { return host.SetGpuCopies(id, *copies); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_visible(void* instance, uint64_t id, uint32_t visible)

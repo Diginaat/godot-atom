@@ -38,7 +38,8 @@ are visible, except glowing meshes.
 
 ## What does not work yet
 
-- Particles are not drawn.
+- Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
+- Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
 - Custom shaders (`ShaderMaterial`) are gray.
 - SSIL. Transparent objects do not receive light from their surroundings.
 - `CompositorEffect`, volumetric fog and triplanar textures.

@@ -162,6 +162,10 @@ namespace AZ
             //! This is a thread safe function.
             void ConnectEvent(OnMaterialShaderVariantReadyEvent::Handler& handler);
 
+            //! Calls the function for all shaders until it returns false. Changes to an item, such as its render states, have to be made
+            //! before the material is used.
+            void ForAllShaderItemsWriteable(AZStd::function<bool(ShaderCollection::Item& shaderItem)> callback);
+
         private:
             Material();
 
@@ -202,10 +206,6 @@ namespace AZ
             void ProcessMaterialFunctors();
             void ProcessInternalDirectConnections();
             void ProcessInternalMaterialFunctors();
-
-            // Note we can't overload the ForAllShaderItems name, because the compiler fails to resolve the public
-            // version of the function when a private overload is present, just based on a lambda signature.
-            void ForAllShaderItemsWriteable(AZStd::function<bool(ShaderCollection::Item& shaderItem)> callback);
 
             static constexpr const char* s_debugTraceName = "Material";
 

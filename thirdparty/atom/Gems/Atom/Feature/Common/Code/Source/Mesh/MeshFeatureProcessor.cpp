@@ -755,6 +755,10 @@ namespace AZ
             uint32_t instanceGroupEndNonInclusiveIndex)
         {
             MeshInstanceGroupData& instanceGroup = *instanceGroupHandle;
+            if (instanceGroup.m_hostCopies && instanceGroup.m_hostCopies->m_count == 0)
+            {
+                return;
+            }
 
             // Each task is working on a page of instance groups, but
             // there is also one task per-view. So there may be multiple
@@ -779,15 +783,16 @@ namespace AZ
             // Now that we have a valid cloned draw packet, update it with the latest offset + count
             RHI::Ptr<RHI::DrawPacket> clonedDrawPacket = instanceGroup.m_perViewDrawPackets[viewIndex];
 
-            // Set the instance data offset
-            AZStd::span<uint8_t> data{ reinterpret_cast<uint8_t*>(&instanceGroupBeginIndex), sizeof(uint32_t) };
+            // Set the instance data offset. The highest bit tells the shaders that it is an offset in SceneSrg::m_hostCopies.
+            uint32_t rootConstant = instanceGroup.m_hostCopies ? 0x80000000u | instanceGroup.m_hostCopies->m_first : instanceGroupBeginIndex;
+            AZStd::span<uint8_t> data{ reinterpret_cast<uint8_t*>(&rootConstant), sizeof(uint32_t) };
             clonedDrawPacket->SetRootConstant(instanceGroup.m_drawRootConstantOffset, data);
 
             // instanceGroupEndNonInclusiveIndex is the first index after the current group ends.
             uint32_t instanceCount = instanceGroupEndNonInclusiveIndex - instanceGroupBeginIndex;
 
             // Set the cloned draw packet instance count
-            clonedDrawPacket->SetInstanceCount(instanceCount);
+            clonedDrawPacket->SetInstanceCount(instanceGroup.m_hostCopies ? instanceGroup.m_hostCopies->m_count : instanceCount);
 
             float averageDepth = accumulatedDepth / static_cast<float>(instanceCount);
 
@@ -1376,6 +1381,14 @@ namespace AZ
                 {
                     m_rayTracingFeatureProcessor->SetMeshTransform(modelData.m_rayTracingUuid, transform, nonUniformScale);
                 }
+            }
+        }
+
+        void MeshFeatureProcessor::SetHostCopies(const MeshHandle& meshHandle, uint32_t first, uint32_t count)
+        {
+            if (meshHandle.IsValid())
+            {
+                ToModelDataInstance(meshHandle).m_hostCopies = { first, count };
             }
         }
 
@@ -2402,7 +2415,8 @@ namespace AZ
                     instancingSupport = CanSupportInstancing(
                         material, m_flags.m_hasForwardPassIblSpecularMaterial, meshFeatureProcessor->GetTransparentDrawListTag());
 
-                    if (instancingSupport.m_canSupportInstancing && !r_meshInstancingDebugForceUniqueObjectsForProfiling)
+                    if (instancingSupport.m_canSupportInstancing && !m_descriptor.m_hasHostCopies &&
+                        !r_meshInstancingDebugForceUniqueObjectsForProfiling)
                     {
                         // If this object can be instanced, it gets a null uuid that will match other objects that can be instanced with it
                         key.m_forceInstancingOff = Uuid::CreateNull();
@@ -2508,7 +2522,7 @@ namespace AZ
                         AZ_Warning("MeshDrawPacket", false, "Failed to set o_meshUseForwardPassIBLSpecular on mesh draw packet");
                     }
 
-                    if (instancingSupport.m_canSupportInstancing)
+                    if (instancingSupport.m_canSupportInstancing || m_descriptor.m_hasHostCopies)
                     {
                         drawPacket.SetShaderOption(s_o_meshInstancingIsEnabled_Name, AZ::RPI::ShaderOptionValue{ true });
                     }
@@ -2540,6 +2554,7 @@ namespace AZ
                         MeshInstanceGroupData& instanceGroupData = meshInstanceManager[instanceGroupInsertResult.m_handle];
                         instanceGroupData.m_drawPacket = AZStd::move(drawPacket);
                         instanceGroupData.m_isDrawMotion = m_flags.m_isDrawMotion;
+                        instanceGroupData.m_hostCopies = m_descriptor.m_hasHostCopies ? &m_hostCopies : nullptr;
 
                         // We're going to need an interval for the root constant data that we update every frame for each draw item, so cache that here
                         CacheRootConstantInterval(instanceGroupData);

@@ -497,6 +497,15 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 	s->material = new_surface.material;
 
+	if (keep_surface_data) {
+		s->data = memnew(RenderingServerTypes::SurfaceData(new_surface)); // Shares its arrays.
+		kept_surfaces.add_last(&s->data_element);
+		kept_surface_bytes += _get_data_size(new_surface);
+		while (kept_surface_bytes > MAX_KEPT_SURFACE_BYTES) {
+			_drop_surface_data(kept_surfaces.first()->self());
+		}
+	}
+
 	mesh->surfaces = (Mesh::Surface **)memrealloc(mesh->surfaces, sizeof(Mesh::Surface *) * (mesh->surface_count + 1));
 	mesh->surfaces[mesh->surface_count] = s;
 	mesh->surface_count++;
@@ -516,8 +525,60 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	mesh->material_cache.clear();
 }
 
+uint64_t MeshStorage::_get_data_size(const RenderingServerTypes::SurfaceData &p_data) {
+	uint64_t size = p_data.vertex_data.size() + p_data.attribute_data.size() + p_data.skin_data.size() + p_data.index_data.size() + p_data.blend_shape_data.size();
+	for (const RenderingServerTypes::SurfaceData::LOD &lod : p_data.lods) {
+		size += lod.index_data.size();
+	}
+	return size;
+}
+
+void MeshStorage::_drop_surface_data(Mesh::Surface *p_surface) {
+	if (!p_surface->data) {
+		return;
+	}
+	if (p_surface->data_element.in_list()) {
+		kept_surface_bytes -= _get_data_size(*p_surface->data);
+		kept_surfaces.remove(&p_surface->data_element);
+	}
+	memdelete(p_surface->data);
+	p_surface->data = nullptr;
+}
+
+void MeshStorage::mesh_release_data(RID p_mesh) {
+	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
+	if (!mesh) {
+		return;
+	}
+	for (uint32_t i = 0; i < mesh->surface_count; i++) {
+		if (mesh->surfaces[i]->data_element.in_list()) {
+			_drop_surface_data(mesh->surfaces[i]);
+		}
+	}
+}
+
+// Has to be called before the buffer is changed.
+void MeshStorage::_update_surface_data(RID p_mesh, int p_surface, Vector<uint8_t> RenderingServerTypes::SurfaceData::*p_stream, int p_offset, const Vector<uint8_t> &p_data) {
+	if (!keep_surface_data) {
+		return;
+	}
+	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
+	Mesh::Surface *surface = mesh->surfaces[p_surface];
+	if (!surface->data) {
+		surface->data = memnew(RenderingServerTypes::SurfaceData(const_cast<const MeshStorage *>(this)->mesh_get_surface(p_mesh, p_surface)));
+	} else if (surface->data_element.in_list()) {
+		kept_surface_bytes -= _get_data_size(*surface->data);
+		kept_surfaces.remove(&surface->data_element);
+	}
+	Vector<uint8_t> &stream = surface->data->*p_stream;
+	ERR_FAIL_COND(p_offset < 0 || p_offset + p_data.size() > stream.size());
+	memcpy(stream.ptrw() + p_offset, p_data.ptr(), p_data.size());
+	mesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MESH);
+}
+
 void MeshStorage::_mesh_surface_clear(Mesh *p_mesh, int p_surface) {
 	Mesh::Surface &s = *p_mesh->surfaces[p_surface];
+	_drop_surface_data(&s);
 
 	if (s.vertex_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(s.vertex_buffer); // Clears arrays as dependency automatically, including all versions.
@@ -580,6 +641,7 @@ void MeshStorage::mesh_surface_update_vertex_region(RID p_mesh, int p_surface, i
 	uint64_t data_size = p_data.size();
 	const uint8_t *r = p_data.ptr();
 
+	_update_surface_data(p_mesh, p_surface, &RenderingServerTypes::SurfaceData::vertex_data, p_offset, p_data);
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->vertex_buffer, p_offset, data_size, r);
 }
 
@@ -593,6 +655,7 @@ void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface
 	uint64_t data_size = p_data.size();
 	const uint8_t *r = p_data.ptr();
 
+	_update_surface_data(p_mesh, p_surface, &RenderingServerTypes::SurfaceData::attribute_data, p_offset, p_data);
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->attribute_buffer, p_offset, data_size, r);
 }
 
@@ -606,6 +669,7 @@ void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int
 	uint64_t data_size = p_data.size();
 	const uint8_t *r = p_data.ptr();
 
+	_update_surface_data(p_mesh, p_surface, &RenderingServerTypes::SurfaceData::skin_data, p_offset, p_data);
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->skin_buffer, p_offset, data_size, r);
 }
 
@@ -619,6 +683,7 @@ void RendererRD::MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p
 	uint64_t data_size = p_data.size();
 	const uint8_t *r = p_data.ptr();
 
+	_update_surface_data(p_mesh, p_surface, &RenderingServerTypes::SurfaceData::index_data, p_offset, p_data);
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->index_buffer, p_offset, data_size, r);
 }
 
@@ -674,6 +739,9 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_surface, mesh->surface_count, RenderingServerTypes::SurfaceData());
 
 	Mesh::Surface &s = *mesh->surfaces[p_surface];
+	if (s.data) {
+		return *s.data;
+	}
 
 	RenderingServerTypes::SurfaceData sd;
 	sd.format = s.format;

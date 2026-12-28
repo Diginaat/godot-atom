@@ -31,6 +31,7 @@
 #pragma once
 
 #include "servers/rendering/renderer_rd/atom/atom_bridge.h"
+#include "servers/rendering/renderer_rd/atom/atom_copies.h"
 #include "servers/rendering/renderer_rd/atom/atom_sky.h"
 #include "servers/rendering/renderer_scene_cull.h"
 
@@ -133,12 +134,14 @@ class AtomScene {
 	struct MeshEntry {
 		DependencyTracker tracker;
 		bool dirty = true;
+		bool srgb_colors = false; // As a material asked for that uses its colors.
 		LocalVector<int> surfaces; // Godot's index of every surface that was sent.
 	};
 
 	struct MaterialEntry {
 		uint64_t version = 0;
 		LocalVector<TextureKey> textures;
+		AtomPlacement placement;
 	};
 
 	struct InstanceEntry {
@@ -152,6 +155,36 @@ class AtomScene {
 		uint32_t flags = 0;
 	};
 
+	struct MultiMeshState {
+		uint64_t version = 0; // Of what was sent last.
+		uint64_t last_change_frame = 0;
+		uint32_t changes = 0; // In a row.
+		bool moves = false;
+	};
+
+	// One mesh that is drawn as many times as there are particles or instances, all in one draw.
+	struct CopiedMesh {
+		uint64_t id = 0; // For Atom.
+		RID mesh; // Null for a draw pass that shows nothing.
+		LocalVector<RID> materials;
+		Vector<uint8_t> description; // What was sent last.
+		Vector<uint8_t> copies;
+		AtomPlacement placement;
+		AtomCopies::Group group;
+		AABB bounds; // In the space of the object.
+	};
+
+	struct CopiedInstance {
+		Transform3D node; // From the space of the copies to the world.
+		Transform3D object; // Atom's part of that, the rest is applied to the copies.
+		LocalVector<CopiedMesh> meshes; // A particle system can have more than one.
+	};
+
+	struct BillboardEntry {
+		AtomPlacement placement;
+		Transform3D sent;
+	};
+
 	Ref<AtomBridge> bridge;
 	AtomSceneApi *api = nullptr;
 	bool sync_lighting = true;
@@ -160,7 +193,15 @@ class AtomScene {
 	RID scenario;
 	HashSet<RID> changed_instances;
 	HashMap<RID, InstanceEntry> instances;
-	HashMap<RID, uint64_t> multimesh_instances; // The version of the multimesh that was sent last.
+	LocalVector<RID> read_meshes; // In this frame.
+	HashMap<RID, MultiMeshState> multimesh_instances;
+	HashMap<RID, CopiedInstance> copied_instances; // Particles and some MultiMeshes. These are not in `instances`.
+	HashMap<RID, BillboardEntry> billboards; // Single meshes that turn with the camera.
+	AtomCopies *copies = nullptr; // Null until something needs it.
+	uint64_t next_copied_id = uint64_t(1) << 63; // RIDs do not have this bit.
+	Transform3D camera;
+	uint64_t frame = 0;
+	uint64_t last_copies_frame = UINT64_MAX;
 	HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
 	HashMap<RID, MeshEntry *> meshes;
 	HashMap<RID, MaterialEntry> materials;
@@ -182,9 +223,19 @@ class AtomScene {
 	void _update_material(RID p_material);
 	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
 	void _update_instance(RID p_instance);
+	void _get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials);
+	AtomPlacement _get_placement(const LocalVector<RID> &p_materials) const;
+	void _update_copied_instance(RID p_instance);
+	void _remove_copied_mesh(CopiedMesh &r_mesh);
+	bool _get_copies(RID p_base, RSE::InstanceType p_type, AtomCopies::Source &r_source);
+	void _draw_copies();
+	void _update_billboards();
 	bool _send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object);
 	void _remove_instance(RID p_instance);
+	void _set_visible(RID p_instance, bool p_visible);
+	void _update_range_state(RID p_instance, const RendererSceneCull::Instance *p_source);
 	void _update_visibility_ranges(const Vector3 &p_camera_position);
+	void _update_users(RID p_material);
 	void _update_light(RID p_light_instance, const Vector3 &p_camera_position, float p_exposure);
 	void _update_environment(const AtomEnvironment &p_environment, const AtomSky *p_sky);
 	void _update_color_correction(RID p_texture, bool p_1d);
@@ -205,7 +256,7 @@ public:
 	bool has_scenario() const { return scenario.is_valid(); }
 
 	// Brings Atom up to date with the scenario. Returns false for any scenario but the mirrored one.
-	bool sync(RID p_scenario, const Vector3 &p_camera_position, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame);
+	bool sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame);
 
 	// Call after sync.
 	void set_post_effects(const AtomPostEffects &p_effects);

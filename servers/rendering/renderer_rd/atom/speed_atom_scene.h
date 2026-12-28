@@ -74,6 +74,11 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_DOUBLE_SIDED 0x1u
 #define SPEED_ATOM_MATERIAL_UNSHADED 0x2u
 #define SPEED_ATOM_MATERIAL_VERTEX_COLOR 0x4u
+/* For blended materials, at most one of the first three. */
+#define SPEED_ATOM_MATERIAL_ADD 0x8u
+#define SPEED_ATOM_MATERIAL_SUBTRACT 0x10u
+#define SPEED_ATOM_MATERIAL_MULTIPLY 0x20u
+#define SPEED_ATOM_MATERIAL_NO_DEPTH_TEST 0x40u /* also visible behind other objects */
 
 /* Atom StandardPBR. Texture ids are 0 when unused. A single channel texture replaces metallic and is multiplied
  * with roughness. emission is the emitted radiance in the unit of the light values below. */
@@ -152,6 +157,9 @@ typedef struct SpeedAtomScenePose {
 
 #define SPEED_ATOM_INSTANCE_NO_SHADOW 0x1u   /* drawn, but casts no shadows */
 #define SPEED_ATOM_INSTANCE_SHADOW_ONLY 0x2u /* not drawn, but casts shadows */
+/* Drawn as the copies of speed_atom_scene_instance_set_gpu_copies, so not at all until that is called. Cannot be mirrored or have a
+ * pose. */
+#define SPEED_ATOM_INSTANCE_GPU_COPIES 0x4u
 
 /* transform holds the rows of a 3x4 local-to-world matrix. Mirroring is supported, shear is dropped.
  * materials has one id per surface of the mesh (missing or 0 = default material). */
@@ -180,6 +188,18 @@ typedef struct SpeedAtomSceneCopies {
     uint32_t reserved;        /* 0 */
     SpeedAtomSceneInstance object;
 } SpeedAtomSceneCopies;
+
+#define SPEED_ATOM_SCENE_COPY_IMAGE_WIDTH 2048u
+#define SPEED_ATOM_SCENE_COPY_TEXELS 8u
+
+/* A range of the copies that the host has written on the GPU. They are culled as one and use the same lod. */
+typedef struct SpeedAtomSceneGpuCopies {
+    uint32_t struct_size;
+    uint32_t first;
+    uint32_t count;
+    float bounds_min[3]; /* of all copies, in the space of the instance */
+    float bounds_max[3];
+} SpeedAtomSceneGpuCopies;
 
 enum SpeedAtomLightType {
     SPEED_ATOM_LIGHT_DIRECTIONAL = 0,
@@ -394,6 +414,17 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_inst
  * instance_set_visible and instance_remove work on it too. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_copies(
     void* instance, uint64_t id, const SpeedAtomSceneCopies* copies);
+/* Creates the image for all copies that the host writes on the GPU, as wide as SPEED_ATOM_SCENE_COPY_IMAGE_WIDTH,
+ * R32G32B32A32_FLOAT. Copy n has SPEED_ATOM_SCENE_COPY_TEXELS texels from texel n * SPEED_ATOM_SCENE_COPY_TEXELS on, counted row by
+ * row: the rows of its 3x4 transform to the space of the instance, a color (ACEScg) for materials with VERTEX_COLOR, the rows of the
+ * transform in the previous frame, and what is added to (xy) and first multiplied with (zw) its first texture coordinates.
+ * The library keeps ownership of the NT handle, and uses the image from the call of copy_image_use on. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_copy_image_create(
+    void* instance, uint32_t height, uint64_t* handle);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_copy_image_use(void* instance);
+/* For an instance with SPEED_ATOM_INSTANCE_GPU_COPIES. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_gpu_copies(
+    void* instance, uint64_t id, const SpeedAtomSceneGpuCopies* copies);
 /* A hidden instance is not drawn by any view and casts no shadows. New instances are visible. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_visible(
     void* instance, uint64_t id, uint32_t visible);

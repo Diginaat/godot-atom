@@ -186,6 +186,7 @@ namespace AZ
             RPI::Scene* m_scene = nullptr;
             RHI::DrawItemSortKey m_sortKey = 0;
             uint32_t m_lightingChannelMask = 1;
+            HostCopies m_hostCopies; // only used with m_descriptor.m_hasHostCopies
 
             TransformServiceFeatureProcessorInterface::ObjectId m_objectId;
             AZ::Uuid m_rayTracingUuid;
@@ -274,6 +275,7 @@ namespace AZ
             RHI::DrawItemSortKey GetSortKey(const MeshHandle& meshHandle) const override;
 
             void SetLightingChannelMask(const MeshHandle& meshHandle, uint32_t lightingChannelMask) override;
+            void SetHostCopies(const MeshHandle& meshHandle, uint32_t first, uint32_t count) override;
             uint32_t GetLightingChannelMask(const MeshHandle& meshHandle) const override;
 
             void SetMeshLodConfiguration(const MeshHandle& meshHandle, const RPI::Cullable::LodConfiguration& meshLodConfig) override;

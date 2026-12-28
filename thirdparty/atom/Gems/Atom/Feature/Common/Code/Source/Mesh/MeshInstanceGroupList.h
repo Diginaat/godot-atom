@@ -20,6 +20,13 @@ namespace AZ::Render
 {
     class ModelDataInstance;
 
+    //! A range in SceneSrg::m_hostCopies.
+    struct HostCopies
+    {
+        uint32_t m_first = 0;
+        uint32_t m_count = 0;
+    };
+
     //! This struct contains all the data for a group of meshes that are capable of being rendered
     //! with a single instanced draw call
     struct MeshInstanceGroupData
@@ -52,6 +59,9 @@ namespace AZ::Render
 
         // Enable draw motion or not. Set to true if any of mesh instance use this group has the same flag set in their ModelDataInstance
         bool m_isDrawMotion = false;
+
+        // Null, or the copies with which the only object of this group is drawn. Owned by that object.
+        const HostCopies* m_hostCopies = nullptr;
 
         // If the group is transparent, sort depth in reverse
         bool m_isTransparent = false;

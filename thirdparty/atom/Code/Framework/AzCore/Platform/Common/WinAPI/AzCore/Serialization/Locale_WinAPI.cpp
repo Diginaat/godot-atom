@@ -18,6 +18,14 @@ namespace AZ::Locale
             Deactivate();
         }
 
+        // Only the format of numbers matters for serialization. Programs often set just the character type to that of the user, and
+        // changing all categories back and forth takes longer than most of what is done in between. Even asking setlocale is slow.
+        const lconv* format = localeconv();
+        if (format->decimal_point[0] == '.' && format->thousands_sep[0] == '\0')
+        {
+            return;
+        }
+
         // Save the previous "are threads allowed to have per-thread locale?" setting:
         m_previousThreadLocalSetting = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
 

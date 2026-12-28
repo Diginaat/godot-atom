@@ -189,6 +189,8 @@ namespace AZ
             bool m_supportRayIntersection = false;
             //! Views that never draw the mesh, for example UsageShadow for a mesh without a shadow.
             RPI::View::UsageFlags m_hiddenViewUsages = RPI::View::UsageNone;
+            //! The mesh is drawn as many times as SetHostCopies asks for. Needs mesh instancing.
+            bool m_hasHostCopies = false;
 
             CustomMaterialMap m_customMaterials;
 
@@ -282,6 +284,10 @@ namespace AZ
             virtual RHI::DrawItemSortKey GetSortKey(const MeshHandle& meshHandle) const = 0;
             //! Sets the lighting channel mask for a given mesh handle.
             virtual void SetLightingChannelMask(const MeshHandle& meshHandle, uint32_t lightingChannelMask) = 0;
+            //! Selects the copies in SceneSrg::m_hostCopies with which a mesh with m_hasHostCopies is drawn, relative to its transform.
+            //! They are culled as one, so the local bounding box has to contain all of them.
+            virtual void SetHostCopies(
+                [[maybe_unused]] const MeshHandle& meshHandle, [[maybe_unused]] uint32_t first, [[maybe_unused]] uint32_t count) {}
             //! Gets the lighting channel mask for a given mesh handle.
             virtual uint32_t GetLightingChannelMask(const MeshHandle& meshHandle) const = 0;
             //! Sets LOD mesh configurations to be used in the Mesh Feature Processor

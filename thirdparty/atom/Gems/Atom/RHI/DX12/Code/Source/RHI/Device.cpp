@@ -592,7 +592,9 @@ namespace AZ
                     createdDesc.Format == DXGI_FORMAT_R16G16B16A16_TYPELESS ||
                     createdDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
                     createdDesc.Format == DXGI_FORMAT_R32_TYPELESS ||
-                    createdDesc.Format == DXGI_FORMAT_R32_FLOAT;
+                    createdDesc.Format == DXGI_FORMAT_R32_FLOAT ||
+                    createdDesc.Format == DXGI_FORMAT_R32G32B32A32_TYPELESS ||
+                    createdDesc.Format == DXGI_FORMAT_R32G32B32A32_FLOAT;
                 if (!flagsValid || !formatValid)
                 {
                     AZ_Error(

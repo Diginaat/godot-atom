@@ -38,6 +38,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
+#include "servers/rendering/renderer_rd/storage_rd/particles_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_globals.h"
@@ -47,10 +48,14 @@
 using RendererRD::LightStorage;
 using RendererRD::MaterialStorage;
 using RendererRD::MeshStorage;
+using RendererRD::ParticlesStorage;
 using RendererRD::TextureStorage;
 using SpatialShaderData = RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData;
 
 static constexpr uint64_t CLEANUP_INTERVAL_FRAMES = 120;
+// A MultiMesh with this many changes, each this soon after the last one, is seen as one that moves all the time.
+static constexpr uint32_t MOVING_CHANGES = 4;
+static constexpr uint64_t MOVING_INTERVAL_FRAMES = 4;
 
 struct AtomSceneApi {
 	void *instance = nullptr;
@@ -66,6 +71,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_instance_set_transform) instance_set_transform = nullptr;
 	decltype(&speed_atom_scene_instance_set_pose) instance_set_pose = nullptr;
 	decltype(&speed_atom_scene_instance_set_copies) instance_set_copies = nullptr;
+	decltype(&speed_atom_scene_instance_set_gpu_copies) instance_set_gpu_copies = nullptr;
 	decltype(&speed_atom_scene_instance_set_visible) instance_set_visible = nullptr;
 	decltype(&speed_atom_scene_instance_remove) instance_remove = nullptr;
 	decltype(&speed_atom_scene_set_lod_threshold) set_lod_threshold = nullptr;
@@ -118,6 +124,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->instance_set_transform, "speed_atom_scene_instance_set_transform") ||
 			!_load(p_bridge, api->instance_set_pose, "speed_atom_scene_instance_set_pose") ||
 			!_load(p_bridge, api->instance_set_copies, "speed_atom_scene_instance_set_copies") ||
+			!_load(p_bridge, api->instance_set_gpu_copies, "speed_atom_scene_instance_set_gpu_copies") ||
 			!_load(p_bridge, api->instance_set_visible, "speed_atom_scene_instance_set_visible") ||
 			!_load(p_bridge, api->instance_remove, "speed_atom_scene_instance_remove") ||
 			!_load(p_bridge, api->set_lod_threshold, "speed_atom_scene_set_lod_threshold") ||
@@ -154,6 +161,14 @@ void AtomScene::_mesh_changed(Dependency::DependencyChangedNotification p_notifi
 void AtomScene::_mesh_deleted(const RID &p_rid, DependencyTracker *p_tracker) {
 	// Instances of a deleted mesh lose their base, which removes them.
 	static_cast<MeshEntry *>(p_tracker->userdata)->dirty = true;
+}
+
+// Atom calculates its light with the primaries of ACEScg. It converts all colors but those of vertices itself.
+static Color _to_acescg(const Color &p_color) {
+	return Color(
+			p_color.r * 0.6130974f + p_color.g * 0.3395231f + p_color.b * 0.0473795f,
+			p_color.r * 0.0701937f + p_color.g * 0.9163538f + p_color.b * 0.0134524f,
+			p_color.r * 0.0206156f + p_color.g * 0.1095698f + p_color.b * 0.8698147f, p_color.a);
 }
 
 struct SurfaceStreams {
@@ -221,7 +236,7 @@ static const float *_pointer_or_null(const LocalVector<float> &p_data) {
 }
 
 // Reads one surface back from the GPU. Returns false when it is not a list of 3D triangles.
-static bool _read_surface(RID p_mesh, int p_surface, SurfaceStreams &r_streams, SpeedAtomSceneSurface &r_description) {
+static bool _read_surface(RID p_mesh, int p_surface, bool p_srgb_colors, SurfaceStreams &r_streams, SpeedAtomSceneSurface &r_description) {
 	const RenderingServerTypes::SurfaceData data = RSG::mesh_storage->mesh_get_surface(p_mesh, p_surface);
 	if (data.primitive != RSE::PRIMITIVE_TRIANGLES || (data.format & RSE::ARRAY_FLAG_USE_2D_VERTICES) || data.vertex_count == 0) {
 		return false;
@@ -249,7 +264,7 @@ static bool _read_surface(RID p_mesh, int p_surface, SurfaceStreams &r_streams, 
 	}
 	r_streams.colors.resize(colors.size() * 4);
 	for (int64_t i = 0; i < colors.size(); i++) {
-		_store_color(colors[i], 1.0, &r_streams.colors[i * 4]);
+		_store_color(_to_acescg(p_srgb_colors ? colors[i].srgb_to_linear() : colors[i]), 1.0, &r_streams.colors[i * 4]);
 		r_streams.colors[i * 4 + 3] = colors[i].a;
 	}
 	r_streams.indices.resize(index_count);
@@ -346,6 +361,7 @@ bool AtomScene::_update_mesh(RID p_mesh) {
 		return !entry->surfaces.is_empty();
 	}
 	entry->dirty = false;
+	read_meshes.push_back(p_mesh);
 	entry->surfaces.clear();
 	entry->tracker.update_begin();
 	RSG::utilities->base_update_dependency(p_mesh, &entry->tracker);
@@ -357,7 +373,7 @@ bool AtomScene::_update_mesh(RID p_mesh) {
 	LocalVector<SpeedAtomSceneSurface> descriptions;
 	for (int i = 0; i < surface_count; i++) {
 		SpeedAtomSceneSurface description;
-		if (_read_surface(p_mesh, i, streams[i], description)) {
+		if (_read_surface(p_mesh, i, entry->srgb_colors, streams[i], description)) {
 			descriptions.push_back(description);
 			entry->surfaces.push_back(i);
 		}
@@ -476,6 +492,7 @@ void AtomScene::_update_material(RID p_material) {
 	MaterialEntry &entry = materials[p_material];
 	entry.version = material->change_version;
 	entry.textures.clear();
+	entry.placement = AtomPlacement();
 
 	SpeedAtomSceneMaterial description = {};
 	description.struct_size = sizeof(description);
@@ -571,11 +588,45 @@ void AtomScene::_update_material(RID p_material) {
 			description.uv_offset[0] = uv_offset.x;
 			description.uv_offset[1] = uv_offset.y;
 
+			AtomPlacement &placement = entry.placement;
+			placement.uses_color = (description.flags & SPEED_ATOM_MATERIAL_VERTEX_COLOR) != 0;
+			placement.srgb_color = placement.uses_color && code.contains("COLOR.rgb = mix(");
+			if (code.contains("// Billboard Mode: Enabled")) {
+				placement.billboard = AtomPlacement::BILLBOARD_ENABLED;
+			} else if (code.contains("// Billboard Mode: Y-Billboard")) {
+				placement.billboard = AtomPlacement::BILLBOARD_FIXED_Y;
+			} else if (code.contains("// Billboard Mode: Particles")) {
+				placement.billboard = AtomPlacement::BILLBOARD_PARTICLES;
+			}
+			placement.keep_scale = placement.billboard != AtomPlacement::BILLBOARD_DISABLED && code.contains("// Billboard Keep Scale: Enabled");
+			placement.fixed_size = code.contains("// Fixed Size: Enabled");
+			if (has("particles_anim_h_frames")) {
+				placement.frames[0] = MAX(int(get("particles_anim_h_frames")), 1);
+				placement.frames[1] = MAX(int(get("particles_anim_v_frames")), 1);
+				placement.loop_frames = get("particles_anim_loop");
+			}
+
 			if (has("alpha_scissor_threshold")) {
 				description.opacity_mode = SPEED_ATOM_OPACITY_CUTOUT;
 				description.alpha_threshold = float(get("alpha_scissor_threshold")) / MAX(albedo.a, 0.001f);
 			} else if (shader->uses_alpha_pass()) {
 				description.opacity_mode = SPEED_ATOM_OPACITY_BLENDED;
+				switch (shader->blend_mode) {
+					case MaterialStorage::ShaderData::BLEND_MODE_ADD:
+						description.flags |= SPEED_ATOM_MATERIAL_ADD;
+						break;
+					case MaterialStorage::ShaderData::BLEND_MODE_SUB:
+						description.flags |= SPEED_ATOM_MATERIAL_SUBTRACT;
+						break;
+					case MaterialStorage::ShaderData::BLEND_MODE_MUL:
+						description.flags |= SPEED_ATOM_MATERIAL_MULTIPLY;
+						break;
+					default:
+						break;
+				}
+				if (shader->depth_test == SpatialShaderData::DEPTH_TEST_DISABLED) {
+					description.flags |= SPEED_ATOM_MATERIAL_NO_DEPTH_TEST;
+				}
 			}
 		} else {
 			WARN_PRINT(vformat("Atom cannot translate this shader yet, so its material is shown in gray: %s",
@@ -590,6 +641,13 @@ void AtomScene::_update_material(RID p_material) {
 void AtomScene::_remove_instance(RID p_instance) {
 	ranged_instances.erase(p_instance);
 	multimesh_instances.erase(p_instance);
+	billboards.erase(p_instance);
+	if (CopiedInstance *copied = copied_instances.getptr(p_instance)) {
+		for (CopiedMesh &mesh : copied->meshes) {
+			_remove_copied_mesh(mesh);
+		}
+		copied_instances.erase(p_instance);
+	}
 	if (instances.erase(p_instance)) {
 		api->instance_remove(api->instance, p_instance.get_id());
 		has_unused = true;
@@ -602,34 +660,268 @@ void AtomScene::_remove_instance(RID p_instance) {
 	}
 }
 
+static void _store_transform(const Transform3D &p_transform, float *r_to) {
+	for (int row = 0; row < 3; row++) {
+		_store_vector(p_transform.basis.rows[row], &r_to[row * 4]);
+		r_to[row * 4 + 3] = p_transform.origin[row];
+	}
+}
+
+static uint32_t _get_shadow_flags(const RendererSceneCull::Instance *p_instance) {
+	switch (p_instance->cast_shadows) {
+		case RSE::SHADOW_CASTING_SETTING_OFF:
+			return SPEED_ATOM_INSTANCE_NO_SHADOW;
+		case RSE::SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			return SPEED_ATOM_INSTANCE_SHADOW_ONLY;
+		default:
+			return 0;
+	}
+}
+
 bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object) {
 	const MeshStorage *storage = MeshStorage::get_singleton();
 	if (storage->multimesh_uses_indirect(p_multimesh)) {
 		WARN_PRINT_ONCE("Atom cannot draw a MultiMesh that uses indirect rendering: its instances are only known to the GPU.");
 	}
-	if (storage->multimesh_uses_colors(p_multimesh)) {
-		WARN_PRINT_ONCE("Atom does not show the colors of single MultiMesh instances yet.");
-	}
-	SpeedAtomSceneCopies copies = {};
-	copies.struct_size = sizeof(copies);
-	copies.object = p_object;
-	copies.transforms = storage->multimesh_get_cpu_data(p_multimesh, copies.stride);
-	copies.count = copies.transforms ? storage->multimesh_get_instances_to_draw(p_multimesh) : 0;
+	SpeedAtomSceneCopies description = {};
+	description.struct_size = sizeof(description);
+	description.object = p_object;
+	description.transforms = storage->multimesh_get_cpu_data(p_multimesh, description.stride);
+	description.count = description.transforms ? storage->multimesh_get_instances_to_draw(p_multimesh) : 0;
 
 	LocalVector<float> transforms;
-	if (copies.count > 0 && storage->multimesh_get_transform_format(p_multimesh) == RSE::MULTIMESH_TRANSFORM_2D) {
+	if (description.count > 0 && storage->multimesh_get_transform_format(p_multimesh) == RSE::MULTIMESH_TRANSFORM_2D) {
 		// Only the first two rows are stored. The third one is that of an identity matrix.
-		transforms.resize(copies.count * 12);
-		for (uint32_t i = 0; i < copies.count; i++) {
+		transforms.resize(description.count * 12);
+		for (uint32_t i = 0; i < description.count; i++) {
 			float *to = &transforms[i * 12];
-			memcpy(to, copies.transforms + i * copies.stride, 8 * sizeof(float));
+			memcpy(to, description.transforms + i * description.stride, 8 * sizeof(float));
 			to[8] = to[9] = to[11] = 0.0f;
 			to[10] = 1.0f;
 		}
-		copies.transforms = transforms.ptr();
-		copies.stride = 12;
+		description.transforms = transforms.ptr();
+		description.stride = 12;
 	}
-	return _check(api->instance_set_copies(api->instance, p_instance.get_id(), &copies), "multimesh");
+	return _check(api->instance_set_copies(api->instance, p_instance.get_id(), &description), "multimesh");
+}
+
+void AtomScene::_get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials) {
+	MeshEntry *mesh = meshes[p_mesh];
+	bool srgb_colors = false;
+	for (const int surface : mesh->surfaces) {
+		RID material = p_instance->material_override;
+		if (material.is_null() && surface < p_instance->materials.size()) {
+			material = p_instance->materials[surface];
+		}
+		if (material.is_null()) {
+			material = MeshStorage::get_singleton()->mesh_surface_get_material(p_mesh, surface);
+		}
+		if (!MaterialStorage::get_singleton()->owns_material(material)) {
+			material = RID();
+		} else if (!materials.has(material)) {
+			_update_material(material);
+		}
+		if (material.is_valid()) {
+			srgb_colors = srgb_colors || materials[material].placement.srgb_color;
+		}
+		r_materials.push_back(material);
+	}
+	if (srgb_colors && !mesh->srgb_colors) {
+		mesh->srgb_colors = true;
+		mesh->dirty = true;
+		_update_mesh(p_mesh);
+	}
+}
+
+// All surfaces are placed together, so the first material that has something to say about it decides.
+AtomPlacement AtomScene::_get_placement(const LocalVector<RID> &p_materials) const {
+	for (const RID &material : p_materials) {
+		const MaterialEntry *entry = materials.getptr(material);
+		if (entry && entry->placement.needs_copies()) {
+			return entry->placement;
+		}
+	}
+	return AtomPlacement();
+}
+
+void AtomScene::_remove_copied_mesh(CopiedMesh &r_mesh) {
+	if (!r_mesh.description.is_empty()) {
+		api->instance_remove(api->instance, r_mesh.id);
+		has_unused = true;
+	}
+	copies->free_group(r_mesh.group);
+	const uint64_t id = r_mesh.id;
+	r_mesh = CopiedMesh();
+	r_mesh.id = id;
+}
+
+// Particles and MultiMeshes whose instances move or have something that Atom has no place for in single objects.
+void AtomScene::_update_copied_instance(RID p_instance) {
+	const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(p_instance);
+	if (!copies) {
+		copies = memnew(AtomCopies(bridge));
+	}
+	CopiedInstance &entry = copied_instances[p_instance];
+	const bool particles = instance->base_type == RSE::INSTANCE_PARTICLES;
+	entry.node = particles && !ParticlesStorage::get_singleton()->particles_is_using_local_coords(instance->base) ? Transform3D() : instance->transform;
+	// Atom's objects cannot be mirrored or skewed.
+	const Basis &basis = entry.node.basis;
+	entry.object = basis.is_orthogonal() && basis.determinant() > 0.0 ? entry.node : Transform3D();
+	const AABB bounds = entry.object == instance->transform ? instance->aabb : entry.object.affine_inverse().xform(instance->transform.xform(instance->aabb));
+
+	const uint32_t count = particles ? ParticlesStorage::get_singleton()->particles_get_draw_passes(instance->base) : 1;
+	for (uint32_t i = count; i < entry.meshes.size(); i++) {
+		_remove_copied_mesh(entry.meshes[i]);
+	}
+	entry.meshes.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		CopiedMesh &mesh = entry.meshes[i];
+		if (mesh.id == 0) {
+			mesh.id = i == 0 ? p_instance.get_id() : next_copied_id++;
+		}
+		const RID mesh_rid = particles ? ParticlesStorage::get_singleton()->particles_get_draw_pass_mesh(instance->base, i) : MeshStorage::get_singleton()->multimesh_get_mesh(instance->base);
+		if (mesh_rid.is_null() || !_update_mesh(mesh_rid)) {
+			_remove_copied_mesh(mesh);
+			continue;
+		}
+		LocalVector<RID> used_materials;
+		_get_materials(instance, mesh_rid, used_materials);
+		mesh.placement = _get_placement(used_materials);
+		mesh.bounds = bounds;
+		if (mesh.placement.follows_camera()) {
+			// They can turn to any side.
+			const AABB mesh_bounds = MeshStorage::get_singleton()->mesh_get_aabb(mesh_rid);
+			mesh.bounds.grow_by(MAX(mesh_bounds.position.length(), mesh_bounds.get_end().length()));
+		}
+
+		LocalVector<uint64_t> material_ids;
+		for (const RID &material : used_materials) {
+			material_ids.push_back(material.get_id());
+		}
+		SpeedAtomSceneInstance description = {};
+		description.struct_size = sizeof(description);
+		_store_transform(entry.object, description.transform);
+		description.mesh = mesh_rid.get_id();
+		description.material_count = material_ids.size();
+		description.lod_bias = MAX(instance->lod_bias, 0.001f);
+		description.layers = instance->layer_mask;
+		description.flags = SPEED_ATOM_INSTANCE_GPU_COPIES | _get_shadow_flags(instance);
+		bool same_materials = mesh.materials.size() == used_materials.size();
+		for (uint32_t j = 0; same_materials && j < used_materials.size(); j++) {
+			same_materials = mesh.materials[j] == used_materials[j];
+		}
+		if (!_replace_if_changed(mesh.description, description) && same_materials && mesh.mesh == mesh_rid) {
+			continue;
+		}
+		has_unused = has_unused || !same_materials || mesh.mesh != mesh_rid;
+		description.materials = material_ids.ptr();
+		mesh.mesh = mesh_rid;
+		mesh.materials = used_materials;
+		if (!_check(api->instance_set(api->instance, mesh.id, &description), particles ? "particle system" : "multimesh")) {
+			_remove_copied_mesh(mesh);
+		}
+	}
+}
+
+// Finds the copies on the GPU. Returns false when there is nothing to draw.
+bool AtomScene::_get_copies(RID p_base, RSE::InstanceType p_type, AtomCopies::Source &r_source) {
+	uint32_t offset = 0;
+	uint32_t previous_offset = 0;
+	if (p_type == RSE::INSTANCE_PARTICLES) {
+		ParticlesStorage *storage = ParticlesStorage::get_singleton();
+		if (storage->particles_is_inactive(p_base)) {
+			return false;
+		}
+		uint32_t trail_divisor = 1;
+		r_source.count = storage->particles_get_amount(p_base, trail_divisor);
+		if (trail_divisor > 1) {
+			WARN_PRINT_ONCE("Atom does not show the trails of particles yet, so particle systems with trails are not drawn.");
+			return false;
+		}
+		r_source.buffer = storage->particles_get_instance_buffer(p_base);
+		storage->particles_get_instance_buffer_motion_vectors_offsets(p_base, offset, previous_offset);
+		r_source.stride = 20;
+		r_source.color_offset = 12;
+		r_source.custom_offset = 16;
+		r_source.track_motion = storage->particles_has_stable_order(p_base);
+		r_source.version = frame; // They always move.
+	} else {
+		MeshStorage *storage = MeshStorage::get_singleton();
+		r_source.count = storage->multimesh_get_instances_to_draw(p_base);
+		r_source.buffer = storage->_multimesh_get_buffer_rd_rid(p_base);
+		storage->_multimesh_get_motion_vectors_offsets(p_base, offset, previous_offset);
+		r_source.transform_2d = storage->multimesh_get_transform_format(p_base) == RSE::MULTIMESH_TRANSFORM_2D;
+		r_source.stride = r_source.transform_2d ? 8 : 12;
+		if (storage->multimesh_uses_colors(p_base)) {
+			r_source.color_offset = r_source.stride;
+			r_source.stride += 4;
+		}
+		if (storage->multimesh_uses_custom_data(p_base)) {
+			r_source.custom_offset = r_source.stride;
+			r_source.stride += 4;
+		}
+		r_source.track_motion = true;
+		r_source.version = storage->multimesh_get_change_version(p_base);
+	}
+	r_source.offset = offset * r_source.stride;
+	return r_source.buffer.is_valid() && r_source.count > 0;
+}
+
+// Shows what was drawn in the last frame, and draws the copies for the next one.
+void AtomScene::_draw_copies() {
+	if (!copies || last_copies_frame == frame) {
+		return;
+	}
+	last_copies_frame = frame;
+	copies->begin_frame();
+	const RendererSceneCull *cull = RendererSceneCull::singleton;
+	const auto for_each_mesh = [&](auto &&p_function) {
+		for (KeyValue<RID, CopiedInstance> &E : copied_instances) {
+			const RendererSceneCull::Instance *instance = cull->instance_owner.get_or_null(E.key);
+			AtomCopies::Source source;
+			if (!instance || !_get_copies(instance->base, instance->base_type, source)) {
+				source = AtomCopies::Source();
+			}
+			for (CopiedMesh &mesh : E.value.meshes) {
+				if (mesh.mesh.is_valid()) {
+					p_function(E.value, mesh, source);
+				}
+			}
+		}
+	};
+	for_each_mesh([&](CopiedInstance &p_instance, CopiedMesh &p_mesh, const AtomCopies::Source &p_source) {
+		copies->begin_group(p_mesh.group);
+		SpeedAtomSceneGpuCopies description = {};
+		description.struct_size = sizeof(description);
+		description.first = p_mesh.group.shown_first;
+		description.count = p_mesh.group.shown_count;
+		_store_vector(p_mesh.bounds.position, description.bounds_min);
+		_store_vector(p_mesh.bounds.get_end(), description.bounds_max);
+		if (_replace_if_changed(p_mesh.copies, description)) {
+			_check(api->instance_set_gpu_copies(api->instance, p_mesh.id, &description), "range of copies");
+		}
+		copies->prepare(p_mesh.group, p_source.count);
+	});
+	for_each_mesh([&](CopiedInstance &p_instance, CopiedMesh &p_mesh, const AtomCopies::Source &p_source) {
+		copies->draw(p_mesh.group, p_source, p_mesh.placement, p_instance.node, p_instance.object, camera);
+	});
+	copies->end_frame(frame);
+}
+
+void AtomScene::_update_billboards() {
+	for (KeyValue<RID, BillboardEntry> &E : billboards) {
+		const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(E.key);
+		if (!instance) {
+			continue;
+		}
+		const Transform3D transform = E.value.placement.apply(instance->transform, camera);
+		if (transform != E.value.sent) {
+			E.value.sent = transform;
+			float rows[12];
+			_store_transform(transform, rows);
+			_check(api->instance_set_transform(api->instance, E.key.get_id(), rows), "transform");
+		}
+	}
 }
 
 void AtomScene::_update_instance(RID p_instance) {
@@ -651,6 +943,14 @@ void AtomScene::_update_instance(RID p_instance) {
 		_remove_instance(p_instance);
 		return;
 	}
+	if (shown && instance->base_type == RSE::INSTANCE_PARTICLES) {
+		if (instances.has(p_instance)) {
+			_remove_instance(p_instance);
+		}
+		_update_copied_instance(p_instance);
+		_update_range_state(p_instance, instance);
+		return;
+	}
 	const RID multimesh = shown && instance->base_type == RSE::INSTANCE_MULTIMESH ? instance->base : RID();
 	RID mesh_rid;
 	if (multimesh.is_valid()) {
@@ -658,52 +958,67 @@ void AtomScene::_update_instance(RID p_instance) {
 	} else if (shown && instance->base_type == RSE::INSTANCE_MESH) {
 		mesh_rid = instance->base;
 	}
+	if (multimesh.is_null() && copied_instances.has(p_instance)) {
+		_remove_instance(p_instance);
+	}
 	if (const InstanceEntry *previous = instances.getptr(p_instance); previous && previous->multimesh.is_valid() != multimesh.is_valid()) {
 		_remove_instance(p_instance);
 	}
+	const MultiMeshState *old_state = multimesh_instances.getptr(p_instance);
+	const bool known_multimesh = old_state != nullptr;
+	MultiMeshState state = old_state ? *old_state : MultiMeshState();
 	const bool drawable = mesh_rid.is_valid() && _update_mesh(mesh_rid);
 	if (!drawable) {
 		_remove_instance(p_instance);
 	}
 	if (multimesh.is_valid()) {
 		// Also when it cannot be shown yet: it may get a mesh later.
-		multimesh_instances[p_instance] = MeshStorage::get_singleton()->multimesh_get_change_version(multimesh);
+		const uint64_t version = MeshStorage::get_singleton()->multimesh_get_change_version(multimesh);
+		if (version != state.version) {
+			state.changes = known_multimesh && frame - state.last_change_frame <= MOVING_INTERVAL_FRAMES ? state.changes + 1 : 0;
+			state.moves = state.moves || state.changes >= MOVING_CHANGES;
+			state.version = version;
+			state.last_change_frame = frame;
+		}
+		multimesh_instances[p_instance] = state;
 	}
 	if (!drawable) {
 		return;
 	}
 
 	LocalVector<RID> used_materials;
-	const MeshEntry *mesh = meshes[mesh_rid];
-	for (const int surface : mesh->surfaces) {
-		RID material = instance->material_override;
-		if (material.is_null() && surface < instance->materials.size()) {
-			material = instance->materials[surface];
+	_get_materials(instance, mesh_rid, used_materials);
+	const AtomPlacement placement = _get_placement(used_materials);
+	if (multimesh.is_valid()) {
+		// Atom handles every instance as an object of its own as long as that is possible: then those out of sight are skipped, and
+		// each has its own LOD.
+		const MeshStorage *storage = MeshStorage::get_singleton();
+		const bool as_one = !storage->multimesh_uses_indirect(multimesh) &&
+				(state.moves || placement.follows_camera() || placement.frames[0] * placement.frames[1] > 1 || (placement.uses_color && storage->multimesh_uses_colors(multimesh)));
+		if (as_one != copied_instances.has(p_instance)) {
+			_remove_instance(p_instance);
+			multimesh_instances[p_instance] = state;
 		}
-		if (material.is_null()) {
-			material = MeshStorage::get_singleton()->mesh_surface_get_material(mesh_rid, surface);
+		if (as_one) {
+			_update_copied_instance(p_instance);
+			_update_range_state(p_instance, instance);
+			return;
 		}
-		if (!MaterialStorage::get_singleton()->owns_material(material)) {
-			material = RID();
-		} else if (!materials.has(material)) {
-			_update_material(material);
-		}
-		used_materials.push_back(material);
 	}
 
 	SpeedAtomSceneInstance description = {};
 	description.struct_size = sizeof(description);
-	for (int row = 0; row < 3; row++) {
-		_store_vector(instance->transform.basis.rows[row], &description.transform[row * 4]);
-		description.transform[row * 4 + 3] = instance->transform.origin[row];
+	if (multimesh.is_null() && placement.follows_camera()) {
+		BillboardEntry &billboard = billboards[p_instance];
+		billboard.placement = placement;
+		billboard.sent = placement.apply(instance->transform, camera);
+		_store_transform(billboard.sent, description.transform);
+	} else {
+		billboards.erase(p_instance);
+		_store_transform(instance->transform, description.transform);
 	}
-
 	description.layers = instance->layer_mask;
-	if (instance->cast_shadows == RSE::SHADOW_CASTING_SETTING_OFF) {
-		description.flags = SPEED_ATOM_INSTANCE_NO_SHADOW;
-	} else if (instance->cast_shadows == RSE::SHADOW_CASTING_SETTING_SHADOWS_ONLY) {
-		description.flags = SPEED_ATOM_INSTANCE_SHADOW_ONLY;
-	}
+	description.flags = _get_shadow_flags(instance);
 
 	SpeedAtomScenePose pose = {};
 	pose.struct_size = sizeof(pose);
@@ -720,16 +1035,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	_store_vector(instance->aabb.get_end(), pose.bounds_max);
 	const bool posed = pose.bone_count > 0 || pose.shape_count > 0;
 
-	const bool ranged = instance->visibility_range_begin > 0.0f || instance->visibility_range_end > 0.0f || instance->visibility_parent;
-	if (ranged && !ranged_instances.has(p_instance)) {
-		ranged_instances[p_instance] = true;
-	} else if (!ranged) {
-		const bool *was_visible = ranged_instances.getptr(p_instance);
-		if (was_visible && !*was_visible) {
-			_check(api->instance_set_visible(api->instance, p_instance.get_id(), true), "visibility");
-		}
-		ranged_instances.erase(p_instance);
-	}
+	_update_range_state(p_instance, instance);
 
 	const InstanceEntry *entry = instances.getptr(p_instance);
 	bool only_moved = entry && multimesh.is_null() && entry->mesh == mesh_rid && entry->lod_bias == instance->lod_bias && entry->bone_count == pose.bone_count && entry->shape_count == pose.shape_count && entry->layers == description.layers && entry->flags == description.flags && entry->materials.size() == used_materials.size();
@@ -770,12 +1076,38 @@ void AtomScene::_update_instance(RID p_instance) {
 	stored.flags = description.flags;
 }
 
+void AtomScene::_set_visible(RID p_instance, bool p_visible) {
+	if (const CopiedInstance *copied = copied_instances.getptr(p_instance)) {
+		for (const CopiedMesh &mesh : copied->meshes) {
+			if (!mesh.description.is_empty()) {
+				_check(api->instance_set_visible(api->instance, mesh.id, p_visible), "visibility");
+			}
+		}
+	} else if (instances.has(p_instance)) {
+		_check(api->instance_set_visible(api->instance, p_instance.get_id(), p_visible), "visibility");
+	}
+}
+
+void AtomScene::_update_range_state(RID p_instance, const RendererSceneCull::Instance *p_source) {
+	const bool ranged = p_source->visibility_range_begin > 0.0f || p_source->visibility_range_end > 0.0f || p_source->visibility_parent;
+	if (ranged && !ranged_instances.has(p_instance)) {
+		ranged_instances[p_instance] = true;
+	} else if (!ranged) {
+		const bool *was_visible = ranged_instances.getptr(p_instance);
+		if (was_visible && !*was_visible) {
+			_set_visible(p_instance, true);
+		}
+		ranged_instances.erase(p_instance);
+	}
+}
+
 void AtomScene::_update_visibility_ranges(const Vector3 &p_camera_position) {
 	RendererSceneCull *cull = RendererSceneCull::singleton;
 	for (KeyValue<RID, bool> &E : ranged_instances) {
 		const RendererSceneCull::Instance *instance = cull->instance_owner.get_or_null(E.key);
 		const bool visible = instance && !cull->is_hidden_by_visibility_range(instance, p_camera_position);
-		if (visible != E.value && _check(api->instance_set_visible(api->instance, E.key.get_id(), visible), "visibility")) {
+		if (visible != E.value) {
+			_set_visible(E.key, visible);
 			E.value = visible;
 		}
 	}
@@ -1076,6 +1408,21 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 
 /* SYNCHRONIZATION */
 
+void AtomScene::_update_users(RID p_material) {
+	for (const KeyValue<RID, InstanceEntry> &E : instances) {
+		if (E.value.materials.has(p_material)) {
+			changed_instances.insert(E.key);
+		}
+	}
+	for (const KeyValue<RID, CopiedInstance> &E : copied_instances) {
+		for (const CopiedMesh &mesh : E.value.meshes) {
+			if (mesh.materials.has(p_material)) {
+				changed_instances.insert(E.key);
+			}
+		}
+	}
+}
+
 void AtomScene::instance_changed(RID p_instance) {
 	if (scenario.is_valid()) {
 		changed_instances.insert(p_instance);
@@ -1090,6 +1437,14 @@ void AtomScene::_remove_unused() {
 		used_meshes.insert(E.value.mesh);
 		for (const RID &material : E.value.materials) {
 			used_materials.insert(material);
+		}
+	}
+	for (const KeyValue<RID, CopiedInstance> &E : copied_instances) {
+		for (const CopiedMesh &mesh : E.value.meshes) {
+			used_meshes.insert(mesh.mesh);
+			for (const RID &material : mesh.materials) {
+				used_materials.insert(material);
+			}
 		}
 	}
 
@@ -1141,6 +1496,13 @@ void AtomScene::_clear() {
 		api->instance_remove(api->instance, E.key.get_id());
 	}
 	instances.clear();
+	for (KeyValue<RID, CopiedInstance> &E : copied_instances) {
+		for (CopiedMesh &mesh : E.value.meshes) {
+			_remove_copied_mesh(mesh);
+		}
+	}
+	copied_instances.clear();
+	billboards.clear();
 	ranged_instances.clear();
 	multimesh_instances.clear();
 	for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
@@ -1155,7 +1517,7 @@ void AtomScene::_clear() {
 	scenario = RID();
 }
 
-bool AtomScene::sync(RID p_scenario, const Vector3 &p_camera_position, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
+bool AtomScene::sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
 	bridge->wait_idle();
 	RendererSceneCull *cull = RendererSceneCull::singleton;
 	if (scenario.is_valid() && !cull->scenario_owner.owns(scenario)) {
@@ -1175,11 +1537,13 @@ bool AtomScene::sync(RID p_scenario, const Vector3 &p_camera_position, const Ato
 		return false;
 	}
 
+	camera = p_camera;
+	frame = p_frame;
 	_check(api->set_lod_threshold(api->instance, p_lod_threshold), "LOD threshold");
 	// Godot does not report every change of a multimesh, for example not with a custom AABB.
-	for (const KeyValue<RID, uint64_t> &E : multimesh_instances) {
+	for (const KeyValue<RID, MultiMeshState> &E : multimesh_instances) {
 		const RendererSceneCull::Instance *instance = cull->instance_owner.get_or_null(E.key);
-		if (!instance || instance->base_type != RSE::INSTANCE_MULTIMESH || MeshStorage::get_singleton()->multimesh_get_change_version(instance->base) != E.value) {
+		if (!instance || instance->base_type != RSE::INSTANCE_MULTIMESH || MeshStorage::get_singleton()->multimesh_get_change_version(instance->base) != E.value.version) {
 			changed_instances.insert(E.key);
 		}
 	}
@@ -1187,20 +1551,30 @@ bool AtomScene::sync(RID p_scenario, const Vector3 &p_camera_position, const Ato
 		_update_instance(instance);
 	}
 	changed_instances.clear();
-	_update_visibility_ranges(p_camera_position);
+	for (const RID &mesh : read_meshes) {
+		MeshStorage::get_singleton()->mesh_release_data(mesh); // Not earlier, as a material can ask for other colors.
+	}
+	read_meshes.clear();
+	_update_visibility_ranges(p_camera.origin);
+	_update_billboards();
 	_remove_changed_textures();
 
 	for (const KeyValue<RID, MaterialEntry> &E : materials) {
 		const MaterialStorage::Material *material = MaterialStorage::get_singleton()->get_material(E.key);
 		if (material && material->change_version != E.value.version) {
+			const AtomPlacement previous = E.value.placement;
 			_update_material(E.key);
 			has_unused = true; // It may have dropped a texture.
+			if (!(E.value.placement == previous)) {
+				_update_users(E.key); // In the next frame.
+			}
 		}
 	}
+	_draw_copies();
 
 	if (sync_lighting) {
 		for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
-			_update_light(E.key, p_camera_position, p_exposure);
+			_update_light(E.key, p_camera.origin, p_exposure);
 		}
 		_update_environment(p_environment, p_sky);
 		probes->update(p_exposure, p_frame);
@@ -1218,6 +1592,9 @@ AtomScene::~AtomScene() {
 		_clear();
 		if (probes) {
 			memdelete(probes);
+		}
+		if (copies) {
+			memdelete(copies);
 		}
 		memdelete(api);
 	}

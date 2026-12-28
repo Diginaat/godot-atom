@@ -107,7 +107,7 @@ namespace AZ::RHI
 
         /// Whether this image may be placed in cross-device shareable memory and exported as an external handle.
         /// DX12 adds D3D12_HEAP_FLAG_SHARED and D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS. Requires a persistent,
-        /// non-MSAA 2D color image: single-layer and single-mip, or one cubemap (see ValidateShareableImageDescriptor).
+        /// non-MSAA 2D color image: an image or array with one mip, or one cubemap (see ValidateShareableImageDescriptor).
         /// Prototype scope: only the DX12 backend honors this flag; the Vulkan, Metal and Null backends ignore it
         /// (sharing on those backends is unsupported and remains future work).
         bool m_isShareable = false;

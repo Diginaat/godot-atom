@@ -253,7 +253,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	if (bridge->publish_textures(frame) && atom_sky) {
 		atom_sky->begin_frame(frame);
 	}
-	if (!atom_scene->sync(scenario, p_render_data->scene_data->cam_transform.origin, environment, atom_sky, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
+	if (!atom_scene->sync(scenario, p_render_data->scene_data->cam_transform, environment, atom_sky, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
 		WARN_PRINT_ONCE("Atom draws one 3D world at a time. Viewports with another world are rendered with Forward+.");
 		return false;
 	}
@@ -341,6 +341,7 @@ RenderAtom::RenderAtom() {
 	use_atom_aces = int(GLOBAL_GET("rendering/atom/tonemapper")) == 1;
 	default_ssao = GLOBAL_GET("rendering/atom/default_ambient_occlusion");
 	RendererRD::MeshStorage::get_singleton()->keep_multimesh_buffers = true;
+	RendererRD::MeshStorage::get_singleton()->keep_surface_data = true;
 	RendererRD::TextureStorage::get_singleton()->track_changed_textures = true;
 	overlay_instances.set_page_pool(&overlay_pool);
 }

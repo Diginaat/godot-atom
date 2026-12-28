@@ -151,6 +151,10 @@ private:
 			uint64_t particles_render_pass = 0;
 
 			RID uniform_set;
+
+			// What the buffers contain, see keep_surface_data.
+			RenderingServerTypes::SurfaceData *data = nullptr;
+			SelfList<Surface> data_element{ this }; // In kept_surfaces, unless the data is kept for good.
 		};
 
 		uint32_t blend_shape_count = 0;
@@ -179,6 +183,14 @@ private:
 	};
 
 	mutable RID_Owner<Mesh, true> mesh_owner;
+
+	static constexpr uint64_t MAX_KEPT_SURFACE_BYTES = 256 * 1024 * 1024;
+	SelfList<Mesh::Surface>::List kept_surfaces; // The oldest first.
+	uint64_t kept_surface_bytes = 0;
+
+	static uint64_t _get_data_size(const RenderingServerTypes::SurfaceData &p_data);
+	void _drop_surface_data(Mesh::Surface *p_surface);
+	void _update_surface_data(RID p_mesh, int p_surface, Vector<uint8_t> RenderingServerTypes::SurfaceData::*p_stream, int p_offset, const Vector<uint8_t> &p_data);
 
 	/* Mesh Instance API */
 
@@ -663,6 +675,11 @@ public:
 	virtual void mesh_instance_check_for_update(RID p_mesh_instance) override;
 	virtual void mesh_instance_set_canvas_item_transform(RID p_mesh_instance, const Transform2D &p_transform) override;
 	virtual void update_mesh_instances() override;
+
+	// For renderers that read meshes. Keeps the data of new surfaces until mesh_release_data(), as reading it from the GPU has to wait
+	// for the GPU. Also reports changes of a part of a surface as changes of the mesh, and keeps the data of such surfaces for good.
+	bool keep_surface_data = false;
+	void mesh_release_data(RID p_mesh);
 
 	/* MULTIMESH API */
 

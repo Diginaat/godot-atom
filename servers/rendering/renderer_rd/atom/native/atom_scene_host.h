@@ -66,6 +66,9 @@ public:
     SpeedAtomStatus SetInstanceTransform(uint64_t id, const float transform[12]);
     SpeedAtomStatus SetInstancePose(uint64_t id, const SpeedAtomScenePose& pose);
     SpeedAtomStatus SetCopies(uint64_t id, const SpeedAtomSceneCopies& copies);
+    SpeedAtomStatus CreateCopyImage(uint32_t height, uint64_t& handle);
+    SpeedAtomStatus UseCopyImage();
+    SpeedAtomStatus SetGpuCopies(uint64_t id, const SpeedAtomSceneGpuCopies& copies);
     SpeedAtomStatus SetInstanceVisible(uint64_t id, bool visible);
     void RemoveInstance(uint64_t id);
     void SetLodThreshold(float threshold) { m_lodThreshold = threshold; }
@@ -138,6 +141,10 @@ private:
         bool drawable = true; // false while the transform has no volume
         AZStd::vector<uint64_t> materials;
         float transform[12] = {};
+        // Only with SPEED_ATOM_INSTANCE_GPU_COPIES.
+        uint32_t firstCopy = 0;
+        uint32_t copyCount = 0;
+        AZ::Aabb copyBounds = AZ::Aabb::CreateNull();
     };
 
     struct CopiesEntry
@@ -170,7 +177,7 @@ private:
         uint64_t ForHost() const { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(value)); }
     };
 
-    // A cubemap that the host writes on the GPU.
+    // An image that the host writes on the GPU.
     struct SharedImage
     {
         AZ::Data::Instance<AZ::RPI::Image> image; // null when it could not be created
@@ -198,7 +205,8 @@ private:
         AZ::Render::ReflectionProbeHandle handle = AZ::Render::ReflectionProbeHandle::CreateNull(); // until the first set
     };
 
-    static SharedImage CreateSharedImage(const char* name, uint32_t size, uint16_t mips);
+    static SharedImage CreateSharedImage(const char* name, const AZ::RHI::ImageDescriptor& descriptor, const AZ::RHI::ImageViewDescriptor& view);
+    static SharedImage CreateSharedCubemap(const char* name, uint32_t size, uint16_t mips);
     void UpdateShadowedSun();
     void ApplyLocalLight(LightEntry& entry);
     void ReleaseLocalLight(LightEntry& entry);
@@ -221,8 +229,10 @@ private:
     void ReleaseInstanceMesh(InstanceEntry& entry);
     void ApplyLods(const InstanceEntry& entry, const MeshEntry& mesh);
     void ApplyTransform(InstanceEntry& entry);
+    void ApplyGpuCopies(InstanceEntry& entry);
     void ReleaseLight(LightEntry& entry);
 
+    AZ::RPI::Scene* m_scene = nullptr;
     MeshFp* m_meshFp = nullptr;
     SkinFp* m_skinFp = nullptr;
     bool m_hasPendingSkins = false;
@@ -240,6 +250,8 @@ private:
     uint32_t m_autoExposureJumpFrames = 0;
     AZStd::unique_ptr<Sky> m_sky; // null until the host asks for the images
     AZStd::unique_ptr<ImageFence> m_imageFence; // the same
+    SharedImage m_newCopyImage; // until the host has written it
+    SharedImage m_copyImage;
 
     AZ::Data::Asset<AZ::RPI::MaterialAsset> m_baseMaterial;
     AZ::Data::Instance<AZ::RPI::Material> m_defaultMaterial;
