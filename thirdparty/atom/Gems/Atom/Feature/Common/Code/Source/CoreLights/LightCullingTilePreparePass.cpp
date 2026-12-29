@@ -155,12 +155,18 @@ namespace AZ
                 AZStd::array<float, 2> m_unprojectZ;
                 uint32_t depthBufferWidth;
                 uint32_t depthBufferHeight;
+                AZStd::array<float, 4> m_orthographic = {};
             } constantData;
 
             const RHI::Size resolution = GetDepthBufferDimensions();
             constantData.m_unprojectZ = ComputeUnprojectConstants();
             constantData.depthBufferWidth = resolution.m_width;
             constantData.depthBufferHeight = resolution.m_height;
+            const Matrix4x4& viewToClip = m_pipeline->GetFirstView(GetPipelineViewTag())->GetViewToClipMatrix();
+            if (viewToClip.GetElement(3, 3) == 1.0f)
+            {
+                constantData.m_orthographic = { viewToClip.GetElement(2, 2), viewToClip.GetElement(2, 3), 1.0f, 0.0f };
+            }
 
             [[maybe_unused]] bool setOk = m_shaderResourceGroup->SetConstant(m_constantDataIndex, constantData);
             AZ_Assert(setOk, "LightCullingTilePreparePass::SetConstantData() - could not set constant data");

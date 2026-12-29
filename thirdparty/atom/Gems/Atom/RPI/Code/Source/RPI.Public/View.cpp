@@ -276,8 +276,22 @@ namespace AZ
             //m_linearizeDepthConstants.SetZ(float((B * B) / (A * (A + 1.0)))); //<----nf
             //m_linearizeDepthConstants.SetW(float(-B / (A * (A + 1.0)))); //<-----n-f
 
+            if (m_viewToClipMatrix.GetElement(3, 3) == 1.0f && A != 0.0)
+            {
+                // Orthographic, with a reversed depth: A = 1 / (f - n), B = f / (f - n). The same order as below.
+                const double farDistance = B / A;
+                const double nearDistance = (B - 1.0) / A;
+                m_linearizeDepthConstants.SetX(float(farDistance));
+                m_linearizeDepthConstants.SetY(float(nearDistance));
+                m_linearizeDepthConstants.SetZ(float(farDistance * nearDistance));
+                m_linearizeDepthConstants.SetW(float(nearDistance - farDistance));
+            }
+
             double tanHalfFovX = m_clipToViewMatrix.GetElement(0, 0);
             double tanHalfFovY = m_clipToViewMatrix.GetElement(1, 1);
+            // Not zero when the view direction does not go through the center of the image.
+            const double offsetX = m_clipToViewMatrix.GetElement(0, 3);
+            const double offsetY = m_clipToViewMatrix.GetElement(1, 3);
 
             // The constants below try to remapping 0---1 to -1---+1 and multiplying with inverse of projection.
             // Assuming that inverse of projection matrix only has value in the first column for first row
@@ -286,8 +300,8 @@ namespace AZ
             // y = (1-2v)*ProjInves[1][1]
             m_unprojectionConstants.SetX(float(2.0 * tanHalfFovX));
             m_unprojectionConstants.SetY(float(-2.0 * tanHalfFovY));
-            m_unprojectionConstants.SetZ(float(-tanHalfFovX));
-            m_unprojectionConstants.SetW(float(tanHalfFovY));
+            m_unprojectionConstants.SetZ(float(offsetX - tanHalfFovX));
+            m_unprojectionConstants.SetW(float(offsetY + tanHalfFovY));
 
             m_onWorldToClipMatrixChange.Signal(m_worldToClipMatrix);
         }
@@ -671,13 +685,19 @@ namespace AZ
             else
             {
                 // Offset the current and previous frame clip matrices
-                Matrix4x4 offsetViewToClipMatrix = m_viewToClipMatrix;
-                offsetViewToClipMatrix.SetElement(0, 2, m_clipSpaceOffset.GetX());
-                offsetViewToClipMatrix.SetElement(1, 2, m_clipSpaceOffset.GetY());
-
-                Matrix4x4 offsetViewToClipPrevMatrix = m_viewToClipPrevMatrix;
-                offsetViewToClipPrevMatrix.SetElement(0, 2, m_clipSpaceOffset.GetX());
-                offsetViewToClipPrevMatrix.SetElement(1, 2, m_clipSpaceOffset.GetY());
+                const auto addOffset = [this](const Matrix4x4& viewToClip)
+                {
+                    // In a perspective view the offset is divided by w, which is the negative depth.
+                    const bool isOrthographic = viewToClip.GetElement(3, 3) == 1.0f;
+                    const int column = isOrthographic ? 3 : 2;
+                    const Vector2 offset = isOrthographic ? -m_clipSpaceOffset : m_clipSpaceOffset;
+                    Matrix4x4 result = viewToClip;
+                    result.SetElement(0, column, viewToClip.GetElement(0, column) + offset.GetX());
+                    result.SetElement(1, column, viewToClip.GetElement(1, column) + offset.GetY());
+                    return result;
+                };
+                const Matrix4x4 offsetViewToClipMatrix = addOffset(m_viewToClipMatrix);
+                const Matrix4x4 offsetViewToClipPrevMatrix = addOffset(m_viewToClipPrevMatrix);
 
                 // Build other matrices dependent on the view to clip matrices
                 Matrix4x4 offsetWorldToClipMatrix = offsetViewToClipMatrix * m_worldToViewMatrix;

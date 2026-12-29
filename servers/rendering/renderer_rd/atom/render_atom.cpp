@@ -44,7 +44,7 @@ using namespace RendererSceneRenderImplementation;
 
 #define RB_SCOPE_ATOM SNAME("atom")
 
-bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal, uint32_t p_visible_layers) const {
+bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, uint32_t p_visible_layers) const {
 	if (bridge_failed || p_reflection_probe.is_valid() || p_render_buffers.is_null()) {
 		return false;
 	}
@@ -59,16 +59,12 @@ bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, 
 			return false;
 		}
 	}
-	if (get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_DISABLED || p_render_buffers->get_view_count() != 1) {
-		return false;
-	}
-	// Atom's camera is a centered perspective projection.
-	return !p_orthogonal && Math::is_zero_approx(p_projection.columns[2][0]) && Math::is_zero_approx(p_projection.columns[2][1]);
+	return get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED && p_render_buffers->get_view_count() == 1;
 }
 
 bool RenderAtom::draws_meshes_itself(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const {
 	// Atom starts with the first view that it can render. If that fails, the meshes are only one frame late.
-	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->visible_layers);
+	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->visible_layers);
 }
 
 AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_clear_color, float p_exposure, bool p_transparent) const {
@@ -369,7 +365,12 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	AtomCamera camera;
 	camera.transform = p_render_data->scene_data->cam_transform;
 	camera.projection = p_render_data->scene_data->cam_projection;
-	camera.fov_y_degrees = Math::rad_to_deg(2.0 * Math::atan(1.0 / Math::abs(p_render_data->scene_data->cam_projection.columns[1][1])));
+	camera.orthogonal = p_render_data->scene_data->cam_orthogonal;
+	camera.visible_layers = p_render_data->scene_data->camera_visible_layers;
+	const float half_height = 1.0 / Math::abs(camera.projection.columns[1][1]);
+	if (!camera.orthogonal) {
+		camera.fov_y_degrees = Math::rad_to_deg(2.0 * Math::atan(half_height));
+	}
 	camera.z_near = p_render_data->scene_data->z_near;
 	camera.z_far = p_render_data->scene_data->z_far;
 
@@ -392,7 +393,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	const float exposure = p_render_data->camera_attributes.is_valid() ? RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes) : 1.0f;
 	const AtomEnvironment environment = _get_environment(p_render_data->environment, p_default_bg_color, exposure, transparent);
 	atom_scene->set_viewport_size(rb->get_internal_size());
-	if (!atom_scene->sync(scenario, rb->get_instance_id(), p_render_data->scene_data->cam_transform, p_render_data->environment, environment, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
+	if (!atom_scene->sync(scenario, rb->get_instance_id(), p_render_data->scene_data->cam_transform, camera.orthogonal ? half_height : 0.0f, p_render_data->environment, environment, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
 		WARN_PRINT_ONCE(vformat("Atom draws at most %d 3D worlds at a time. Viewports with another world are rendered with Forward+.", SPEED_ATOM_SCENE_MAX_WORLDS));
 		return false;
 	}
@@ -404,6 +405,15 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		post_effects.dof = false;
 		post_effects.ssr = false;
 		volumetric_fog.sky_affect = 0.0f;
+	}
+	if (camera.orthogonal) {
+		// These calculate with the angle between pixels.
+		post_effects.ssao = false;
+		post_effects.default_ssao = false;
+		post_effects.ssr = false;
+	} else if (volumetric_fog.enabled && (!Math::is_zero_approx(camera.projection.columns[2][0]) || !Math::is_zero_approx(camera.projection.columns[2][1]))) {
+		WARN_PRINT_ONCE("Atom has no volumetric fog for cameras with a frustum offset.");
+		volumetric_fog.enabled = false;
 	}
 	atom_scene->set_post_effects(post_effects);
 	atom_scene->set_volumetric_fog(volumetric_fog);
@@ -444,7 +454,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		const bool has_sdfgi = env.is_valid() && environment_get_sdfgi_enabled(env);
 		light.use_for_sdfgi(scenario, has_sdfgi, has_sdfgi ? environment_get_sdfgi_energy(env) : 0.0f);
 	}
-	const bool has_light = light.render && light.is_active(scenario);
+	const bool has_light = light.render && light.is_active(scenario) && !camera.orthogonal; // PXTGI needs a perspective.
 	const uint32_t effects = _get_effect_moments(p_render_data);
 	const bool effects_need_normals = effects != 0 && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_ROUGHNESS);
 	if (!viewport->render(size, camera, antialiasing, transparent, has_overlay || has_light || effects != 0, has_light, effects_need_normals, effects, frame)) {
@@ -494,7 +504,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 
 void RenderAtom::_render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
 	const RenderSceneDataRD *scene_data = p_render_data->scene_data;
-	if (_can_render(p_render_data->render_buffers, p_render_data->reflection_probe, scene_data->cam_projection, scene_data->cam_orthogonal, scene_data->camera_visible_layers) && _render_with_atom(p_render_data, p_default_bg_color)) {
+	if (_can_render(p_render_data->render_buffers, p_render_data->reflection_probe, scene_data->camera_visible_layers) && _render_with_atom(p_render_data, p_default_bg_color)) {
 		return;
 	}
 	RenderForwardClustered::_render_scene(p_render_data, p_default_bg_color);

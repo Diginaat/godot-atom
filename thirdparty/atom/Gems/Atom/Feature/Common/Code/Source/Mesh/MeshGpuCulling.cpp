@@ -161,6 +161,7 @@ namespace AZ::Render
             data.m_flags = static_cast<uint32_t>(cullable.m_cullData.m_hideFlags) | (cullable.m_isHidden ? HiddenFlag : 0);
             data.m_lodRadius = cullable.m_lodData.m_lodSelectionRadius;
             data.m_errorScale = cullable.m_lodData.m_geometricErrorScale;
+            data.m_layers = cullable.m_cullData.m_layers;
         }
         m_changedBlocks[index / ObjectsPerBlock] = 1;
     }
@@ -413,6 +414,7 @@ namespace AZ::Render
 
         RPI::CullingScene& cullingScene = *scene.GetCullingScene();
         ApplyChanges(cullingScene);
+        m_visibleLayers = cullingScene.GetVisibleLayers();
         // The objects that stay on the CPU are tested one by one, without the octree.
         const bool isWorthwhile = m_objectCount >= MinObjects && cullingScene.GetCpuCullableCount() <= m_objectCount / 4;
         // Only the pass of the pipeline that is drawn fills the buffers, so there can only be one.
@@ -498,6 +500,7 @@ namespace AZ::Render
         setConstant("m_isPerspective", viewToClip.GetElement(3, 3) == 0.0f ? 1u : 0u);
         setConstant("m_objectCount", static_cast<uint32_t>(m_objects.size()));
         setConstant("m_viewUsage", static_cast<uint32_t>(view.GetUsageFlags()));
+        setConstant("m_visibleLayers", m_visibleLayers);
         srg.Compile();
 
         RHI::DispatchDirect arguments;

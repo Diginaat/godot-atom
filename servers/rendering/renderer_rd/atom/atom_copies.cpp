@@ -58,7 +58,7 @@ struct AtomCopies::Api {
 	decltype(&speed_atom_scene_copy_image_use) use_image = nullptr;
 };
 
-Transform3D AtomPlacement::apply(const Transform3D &p_node, const Transform3D &p_camera) const {
+Transform3D AtomPlacement::apply(const Transform3D &p_node, const Transform3D &p_camera, float p_fixed_scale) const {
 	Transform3D result = p_node;
 	const Vector3 camera_x = p_camera.basis.get_column(0).normalized();
 	const Vector3 camera_z = p_camera.basis.get_column(2).normalized();
@@ -74,7 +74,7 @@ Transform3D AtomPlacement::apply(const Transform3D &p_node, const Transform3D &p
 		}
 	}
 	if (fixed_size) {
-		result.basis *= (p_camera.origin - p_node.origin).dot(camera_z);
+		result.basis *= p_fixed_scale > 0.0f ? p_fixed_scale : (p_camera.origin - p_node.origin).dot(camera_z);
 	}
 	return result;
 }
@@ -200,7 +200,7 @@ bool AtomCopies::prepare(Group &r_group, uint32_t p_count) {
 	return true;
 }
 
-void AtomCopies::draw(Group &r_group, const Source &p_source, const AtomPlacement &p_placement, const Transform3D &p_node, const Transform3D &p_object, const Transform3D &p_camera) {
+void AtomCopies::draw(Group &r_group, const Source &p_source, const AtomPlacement &p_placement, const Transform3D &p_node, const Transform3D &p_object, const Transform3D &p_camera, float p_fixed_scale) {
 	if (p_source.buffer.is_null() || p_source.count == 0 || p_source.count > r_group.capacity) {
 		r_group.written_count = 0;
 		return;
@@ -228,6 +228,7 @@ void AtomCopies::draw(Group &r_group, const Source &p_source, const AtomPlacemen
 		_store_vector(p_camera.basis.get_column(1).normalized(), params.camera_y);
 		_store_vector(p_camera.basis.get_column(2).normalized(), params.camera_z);
 		_store_vector(p_camera.origin, params.camera_position);
+		params.camera_position[3] = p_fixed_scale;
 	}
 
 	r_group.written_count = p_source.count;

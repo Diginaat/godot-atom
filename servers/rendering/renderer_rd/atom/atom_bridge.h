@@ -45,8 +45,10 @@ struct AtomViewportState;
 
 struct AtomCamera {
 	Transform3D transform; // Godot world: Y up, looking along -Z.
-	Projection projection; // Not used by Atom, only for what Godot draws over its image.
-	float fov_y_degrees = 75.0;
+	Projection projection;
+	bool orthogonal = false;
+	uint32_t visible_layers = UINT32_MAX;
+	float fov_y_degrees = 75.0; // Of a perspective projection.
 	float z_near = 0.05;
 	float z_far = 4000.0;
 };

@@ -295,6 +295,7 @@ class AtomScene {
 		HashMap<RID, BillboardEntry> billboards; // Single meshes that turn with the camera.
 		AtomCopies *copies = nullptr; // Null until something needs it.
 		Transform3D camera;
+		float fixed_scale = 0.0; // See AtomPlacement::apply.
 		uint64_t last_copies_frame = UINT64_MAX;
 		HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
 		HashMap<RID, LightEntry> lights;
@@ -381,7 +382,7 @@ public:
 	void set_viewport_size(const Size2i &p_size) { viewport_size = p_size; }
 	// Brings Atom up to date with the scenario, and selects its world. Returns false when there are too many worlds.
 	// p_viewer is the same number for every frame of one view.
-	bool sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame);
+	bool sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, float p_fixed_scale, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame);
 
 	// Call these after sync, for the same scenario.
 	uint32_t get_world_index() const { return world->index; }

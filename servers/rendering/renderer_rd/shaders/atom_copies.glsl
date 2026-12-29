@@ -45,7 +45,7 @@ layout(set = 0, binding = 3, std140) uniform Params {
 	vec4 camera_x;
 	vec4 camera_y;
 	vec4 camera_z;
-	vec4 camera_position;
+	vec4 camera_position; // w: the scale for a fixed size with an orthogonal camera, otherwise zero.
 	uint count;
 	uint first;
 	uint source_offset;
@@ -141,7 +141,7 @@ void main() {
 			world[2].xyz = z * scale.z;
 		}
 		if (bool(params.flags & FLAG_FIXED_SIZE)) {
-			float depth = dot(params.camera_position.xyz - world[3].xyz, params.camera_z.xyz);
+			float depth = params.camera_position.w > 0.0 ? params.camera_position.w : dot(params.camera_position.xyz - world[3].xyz, params.camera_z.xyz);
 			world[0].xyz *= depth;
 			world[1].xyz *= depth;
 			world[2].xyz *= depth;

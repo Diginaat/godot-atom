@@ -332,7 +332,7 @@ index 99bd0284ca..ed26723e25 100644
      return OUT;
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
-index 9df27befe3..e5fd313f8d 100644
+index 9df27befe3..6fdc54efa8 100644
 --- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
 @@ -8,6 +8,8 @@
@@ -344,6 +344,15 @@ index 9df27befe3..e5fd313f8d 100644
  struct ForwardPassOutput
  {
      [[vk::location(0), vk::index(0)]]
+@@ -31,7 +33,7 @@ VsOutput VertexShader(VsInput IN, uint instanceId : SV_InstanceID)
+ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+ {
+     float3 views[MAX_SHADING_VIEWS];
+-    views[0] = ViewSrg::m_worldPosition.xyz;    // Assume one view for forward pass for now
++    views[0] = ViewSrg::GetEyePosition();    // Assume one view for forward pass for now
+ 
+     // ------- Reconstruct the Instance-Id --------
+     VsSystemValues SV;
 @@ -97,5 +99,8 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
          OUT.m_color1.a = 0;
      }
@@ -354,9 +363,18 @@ index 9df27befe3..e5fd313f8d 100644
      return OUT;
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
-index 5e7131c9f1..da42e9f917 100644
+index 5e7131c9f1..7d754317b5 100644
 --- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
+@@ -46,7 +46,7 @@ float GetSubsurfaceScatteringFactorAndQuality(Surface surface)
+ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+ {
+     float3 views[MAX_SHADING_VIEWS];
+-    views[0] = ViewSrg::m_worldPosition.xyz;    // Assume one view for forward pass for now
++    views[0] = ViewSrg::GetEyePosition();    // Assume one view for forward pass for now
+ 
+     // ------- Reconstruct the Instance-Id --------
+     VsSystemValues SV;
 @@ -118,7 +118,13 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
      // --- Depth ---
  #if OUTPUT_DEPTH
@@ -628,6 +646,21 @@ index 0000000000..398f26ef93
 +#elif MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
 +    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_PixelGeometryData.azsli>
 +#endif
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/AoParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/AoParent.pass
+index 8c65f965e0..2a213e607a 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/AoParent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/AoParent.pass
+@@ -32,6 +32,10 @@
+                     }
+                 }
+             ],
++            // Without this, a view that starts without ambient occlusion has no diffuse light
++            "FallbackConnections": [
++                { "Input": "Modulate", "Output": "Output" }
++            ],
+             "PassRequests": [
+                 {
+                     "Name": "SsaoParent",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass
 index df652a4757..440ff7cb0d 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass
@@ -750,6 +783,21 @@ index db9d9601df..f4bfef1fb0 100644
                  {
                      "Name": "DiffuseInputOutput",
                      "SlotType": "InputOutput",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass
+index ec986788a2..467d4c8dee 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass
+@@ -32,6 +32,10 @@
+                     }
+                 }
+             ],
++            // Without this, a view that starts without ambient occlusion has no diffuse light
++            "FallbackConnections": [
++                { "Input": "Modulate", "Output": "Output" }
++            ],
+             "PassRequests": [
+                 {
+                     "Name": "DepthDownsample",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaApply.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaApply.pass
 new file mode 100644
 index 0000000000..fe83c06436
@@ -2687,6 +2735,21 @@ index 0000000000..cb7b1afab9
 +        }
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass
+index b1f63ecbb1..e6951dd9a5 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass
+@@ -32,6 +32,10 @@
+                     }
+                 }
+             ],
++            // Without this, a view that starts without ambient occlusion has no diffuse light
++            "FallbackConnections": [
++                { "Input": "Modulate", "Output": "Output" }
++            ],
+             "PassRequests": [
+                 {
+                     "Name": "DepthDownsample",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass
 index e5b921ef59..340a0176b0 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass
@@ -4049,6 +4112,52 @@ index 8cdc5bbfa2..6039058fe0 100644
  }
  
  
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrg.azsli
+index 0eb7339a18..3be9c2f307 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrg.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrg.azsli
+@@ -59,10 +59,41 @@ partial ShaderResourceGroup ViewSrg
+         return m_linearizeDepthConstants.w;
+     }
+ 
++    bool IsOrthographic()
++    {
++        return m_projectionMatrix[3][3] == 1.0;
++    }
++
++    // The point from which surfaces are seen, for the direction to the camera
++    float3 GetEyePosition()
++    {
++        if (IsOrthographic())
++        {
++            // All rays are parallel, so the eye is very far behind the camera
++            const float3 backward = float3(m_viewMatrixInverse[0][2], m_viewMatrixInverse[1][2], m_viewMatrixInverse[2][2]);
++            return m_worldPosition + backward * 100000.0;
++        }
++        return m_worldPosition;
++    }
++
++    // The distance along the view direction for a value of the depth buffer
++    float GetLinearDepth(float zDepth)
++    {
++        if (IsOrthographic())
++        {
++            return (m_projectionMatrix[2][3] - zDepth) / m_projectionMatrix[2][2];
++        }
++        return abs(((GetFarZTimesNearZ()) / (GetFarZMinusNearZ() * zDepth - GetFarZ())));
++    }
++
+     // Uses linearDepth value at screenUV to reconstruct view-space position (Z-forward & Y-up)
+     float3 GetViewSpacePosition(float2 screenUV, float linearDepth)
+     {
+         float2 screenRay = (screenUV * m_unprojectionConstants.xy + m_unprojectionConstants.zw);
++        if (IsOrthographic())
++        {
++            return float3(screenRay, linearDepth);
++        }
+         return float3(screenRay * linearDepth, linearDepth);
+     }
+ }
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli
 index 3e90e1a441..96a6c0515a 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli
@@ -4503,6 +4612,51 @@ index 0000000000..80c2883dd6
 +        }
 +    ]
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCulling.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCulling.azsl
+index 1b26213a4b..0a1b0a8e70 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCulling.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCulling.azsl
+@@ -528,7 +528,7 @@ float ViewSpaceToDepthBuffer(float depth)
+     float a = ViewSrg::m_projectionMatrix[2][3];
+     float b = ViewSrg::m_projectionMatrix[2][2];
+ 
+-    return a / depth - b;
++    return ViewSrg::IsOrthographic() ? a - b * depth : a / depth - b;
+ }
+ 
+ float3 GetViewSpacePosition(float2 tileUv, float depth)
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCullingTilePrepare.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCullingTilePrepare.azsl
+index 7186988c9a..4e2a53fe87 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCullingTilePrepare.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/LightCulling/LightCullingTilePrepare.azsl
+@@ -82,6 +82,9 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+         float2 m_unprojectZ;    
+         uint m_depthBufferWidth;
+         uint m_depthBufferHeight;
++
++        // Only for an orthographic view: scale and offset from Z to depth buffer values, and 1
++        float4 m_orthographic;
+     };    
+     Constants m_constantData;
+ }
+@@ -185,6 +188,17 @@ void WriteTileLightDataToMainMemory(uint groupIndex, uint3 groupID, float2 minma
+         data.y = (asuint(minmaxZ.y) & ~NVLC_BINS_MASK) | ulogMaxBins;
+         data.z = ComputeOpaqueAndTransparentMask(minmaxZ);
+         data.w = 0;
++
++        if (PassSrg::m_constantData.m_orthographic.z > 0.0f)
++        {
++            // The forward pass finds the bin with svPosition.w, which is always 1 here. So all lights go in the first bin.
++            const float2 depth = float2(asfloat(shared_depthNear), asfloat(shared_depthFar));
++            float2 z = (depth - PassSrg::m_constantData.m_orthographic.y) / PassSrg::m_constantData.m_orthographic.x;
++            z.y -= 0.001f * (1.0f + abs(z.y)); // never empty, also after the lowest bits are gone
++            data.x = asuint(z.x);
++            data.y = asuint(z.y) & ~NVLC_BINS_MASK;
++            data.z = 0xFFFFFFFF;
++        }
+         
+         PassSrg::m_tileLightData[groupID.xy] = data;        
+     }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_SurfaceEval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_SurfaceEval.azsli
 index b0dc86dd86..04d8f2c0f0 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_SurfaceEval.azsli
@@ -4902,10 +5056,10 @@ index d482220b53..a1af15234f 100644
      surface.diffuseAmbientOcclusion = GetOcclusionInput(GetMaterialTexture(params.m_diffuseOcclusionMap), GetMaterialTextureSampler(), uvs[params.m_diffuseOcclusionMapUvIndex], real(params.m_diffuseOcclusionFactor), o_diffuseOcclusion_useTexture, uvDxDy, customDerivatives);
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/MeshInstancing/MeshGpuCullingCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/MeshInstancing/MeshGpuCullingCS.azsl
 new file mode 100644
-index 0000000000..34a4a39e2a
+index 0000000000..060324772e
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/MeshInstancing/MeshGpuCullingCS.azsl
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,170 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -4936,7 +5090,8 @@ index 0000000000..34a4a39e2a
 +    uint m_flags; // the usages of the views that do not show this object, and HIDDEN_FLAG
 +    float m_lodRadius;
 +    float m_errorScale;
-+    uint2 m_padding;
++    uint m_layers;
++    uint m_padding;
 +};
 +
 +struct LodData
@@ -4973,13 +5128,15 @@ index 0000000000..34a4a39e2a
 +    float m_allowedError; // at a distance of 1
 +    uint m_objectCount;
 +    uint m_viewUsage;
++    uint m_visibleLayers;
 +    uint m_isPerspective;
 +    uint m_hasExcludeFrustum;
 +}
 +
 +bool IsVisible(ObjectData item)
 +{
-+    if (item.m_model == NO_MODEL || (item.m_flags & (CullingSrg::m_viewUsage | HIDDEN_FLAG)) != 0)
++    if (item.m_model == NO_MODEL || (item.m_flags & (CullingSrg::m_viewUsage | HIDDEN_FLAG)) != 0 ||
++        (item.m_layers & CullingSrg::m_visibleLayers) == 0)
 +    {
 +        return false;
 +    }
@@ -5094,6 +5251,23 @@ index 0000000000..943fcfa7eb
 +    }
 +
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/MotionVector/CameraMotionVector.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/MotionVector/CameraMotionVector.azsl
+index 0cc34034ea..d339075866 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/MotionVector/CameraMotionVector.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/MotionVector/CameraMotionVector.azsl
+@@ -42,6 +42,12 @@ PSOutput MainPS(VSOutput IN)
+     // and far are inverted, so this normally a very small value.
+     if (depth == 0.0)
+     {
++        if (ViewSrg::IsOrthographic())
++        {
++            // There is no value for infinitely far away. The background moves only when the camera turns, which is ignored here.
++            OUT.m_motion = float2(0.0, 0.0);
++            return OUT;
++        }
+         depth = -ViewSrg::GetFarZ() / ViewSrg::GetNearZ();
+     }
+ 
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.azsl
 new file mode 100644
 index 0000000000..02bb2ced37
@@ -5381,6 +5555,20 @@ index b0be3b2cf2..ffc9303320 100644
  inline float ConvertBlend(float dofFactor, float2 blendFactor)
  {
      return dofFactor * blendFactor.x + blendFactor.y;
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/DepthToLinearDepth.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/DepthToLinearDepth.azsl
+index b9076a453e..1ed45a63a0 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/DepthToLinearDepth.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/DepthToLinearDepth.azsl
+@@ -37,8 +37,7 @@ PSOutput MainPS(VSOutput IN)
+     PSOutput OUT;
+ 
+     float zDepth = PassSrg::m_depthStencil.Sample(PassSrg::PointSampler, IN.m_texCoord).r;
+-    float linearDepth = 
+-        abs(((ViewSrg::GetFarZTimesNearZ()) / (ViewSrg::GetFarZMinusNearZ() * zDepth - ViewSrg::GetFarZ()))); 
++    float linearDepth = ViewSrg::GetLinearDepth(zDepth);
+ 
+     OUT.m_linearDepth = linearDepth;
+     return OUT;
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/EyeAdaptation.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/EyeAdaptation.azsl
 index 8fd95922af..946a10c812 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/EyeAdaptation.azsl
@@ -5998,7 +6186,7 @@ index 9fcf352d8e..49577185bc 100644
  // Neighbor clamping strategy
  #define CLAMP_NEIGHBOR_MAX_LUMINANCE        0
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldComposite.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldComposite.azsl
-index f47d97cba4..518fcd24c8 100644
+index f47d97cba4..5c1fca6e60 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldComposite.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldComposite.azsl
 @@ -26,6 +26,10 @@ ShaderResourceGroup PassSrg : SRG_PerPass
@@ -6020,7 +6208,7 @@ index f47d97cba4..518fcd24c8 100644
 +{
 +    if (PassSrg::m_godotEnabled)
 +    {
-+        const float z = abs(ViewSrg::GetFarZTimesNearZ() / (ViewSrg::GetFarZMinusNearZ() * depth - ViewSrg::GetFarZ()));
++        const float z = ViewSrg::GetLinearDepth(depth);
 +        return GetGodotDofFactor(z, PassSrg::m_godotRanges);
 +    }
 +    return ConvertDofFactor(InvertDepth(depth), ViewSrg::m_dof.m_cameraParameters.x, ViewSrg::m_dof.m_cameraParameters.y,
@@ -6043,7 +6231,7 @@ index f47d97cba4..518fcd24c8 100644
      // --- Weights based on CoC similarity ---
  
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldDownsample.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldDownsample.azsl
-index b5741581f8..40b5de9290 100644
+index b5741581f8..e6b168c6bc 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldDownsample.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/NewDepthOfFieldDownsample.azsl
 @@ -26,6 +26,10 @@ ShaderResourceGroup PassSrg : SRG_PerPass
@@ -6065,7 +6253,7 @@ index b5741581f8..40b5de9290 100644
 +{
 +    if (PassSrg::m_godotEnabled)
 +    {
-+        const float z = abs(ViewSrg::GetFarZTimesNearZ() / (ViewSrg::GetFarZMinusNearZ() * depth - ViewSrg::GetFarZ()));
++        const float z = ViewSrg::GetLinearDepth(depth);
 +        return GetGodotDofFactor(z, PassSrg::m_godotRanges);
 +    }
 +    return ConvertDofFactor(InvertDepth(depth), ViewSrg::m_dof.m_cameraParameters.x, ViewSrg::m_dof.m_cameraParameters.y,
@@ -6300,7 +6488,7 @@ index fd8a63e9c9..8a504b6d67 100644
              "FrontFace" :
              {
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
-index f41d5b2ebe..736c286f33 100644
+index f41d5b2ebe..14a7d60378 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
 @@ -18,14 +18,19 @@
@@ -6359,8 +6547,12 @@ index f41d5b2ebe..736c286f33 100644
      float4 encodedNormal = PassSrg::m_normal.Load(IN.m_position.xy, sampleIndex);
      float3 normal = DecodeNormalSignedOctahedron(encodedNormal.rgb);
      bool enableIBL = DecodeUnorm2BitFlag1(encodedNormal.a);
-@@ -106,7 +122,11 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
-     float3 dirToCamera = normalize(ViewSrg::m_worldPosition.xyz - positionWS);
+@@ -103,10 +119,14 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+     float3 specularF0 = PassSrg::m_specularF0.Load(IN.m_position.xy, sampleIndex).rgb;
+     float roughness = PassSrg::m_specularF0.Load(IN.m_position.xy, sampleIndex).a;
+ 
+-    float3 dirToCamera = normalize(ViewSrg::m_worldPosition.xyz - positionWS);
++    float3 dirToCamera = normalize(ViewSrg::GetEyePosition() - positionWS);
      float3 reflectDir = reflect(-dirToCamera, normal);
      reflectDir = MultiplyVectorQuaternion(reflectDir, SceneSrg::m_iblOrientation);
 -    float3 globalSpecular = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetRoughnessMip(roughness)).rgb;
@@ -8426,6 +8618,25 @@ index 0000000000..90dcfabf2d
 +      ]
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyBox/SkyBox.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/SkyBox/SkyBox.azsl
+index 0a4a7dd063..62a51765f8 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/SkyBox/SkyBox.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyBox/SkyBox.azsl
+@@ -99,6 +99,14 @@ VSOutput MainVS(VSInput input)
+     float4 worldPosition = mul(skyboxMatrix, clipPosition);
+     OUT.m_cubemapCoord = worldPosition.xyz / worldPosition.w;
+ 
++    if (ViewSrg::IsOrthographic())
++    {
++        // All rays are parallel, which would give one color. The same as Godot: the size of the view is used as an angle.
++        const float4 direction = float4(posTex.x * ViewSrg::m_projectionMatrixInverse[0][0], posTex.y * ViewSrg::m_projectionMatrixInverse[1][1], -1.0, 1.0);
++        const float4 worldDirection = mul(viewToWorldNoTranslation, direction);
++        OUT.m_cubemapCoord = lerp(mul(SceneSrg::m_cubemapRotationMatrix, worldDirection), worldDirection, usePhysicalSky).xyz;
++    }
++
+     return OUT;
+ }
+ 
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl
 new file mode 100644
 index 0000000000..00b51c709c
@@ -9474,7 +9685,7 @@ index 5f57496e9c..08cf26c404 100644
      }
  }
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h
-index af207453a2..ee3bc95f9c 100644
+index af207453a2..f28cfdf34b 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h
 +++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h
 @@ -121,6 +121,7 @@ namespace AZ
@@ -9485,7 +9696,14 @@ index af207453a2..ee3bc95f9c 100644
              };
  
              using PostCullingInstanceDataList = AZStd::vector<PostCullingInstanceData>;
-@@ -187,6 +188,10 @@ namespace AZ
+@@ -181,12 +182,17 @@ namespace AZ
+             // If the mesh is a skinned mesh, the m_productModelAsset refers to the original, non-animated mesh asset.
+             // Otherwhise this is empty.
+             Data::Asset<RPI::ModelAsset> m_productModelAsset;
++            uint32_t m_layers = ~0u; // see RPI::CullingScene::SetVisibleLayers
+             bool m_isRayTracingEnabled = true;
+             bool m_useForwardPassIblSpecular = false;
+             bool m_isAlwaysDynamic = false;
              bool m_excludeFromReflectionCubeMaps = false;
              bool m_isSkinnedMesh = false;
              bool m_supportRayIntersection = false;
@@ -9496,7 +9714,7 @@ index af207453a2..ee3bc95f9c 100644
  
              CustomMaterialMap m_customMaterials;
  
-@@ -280,6 +285,10 @@ namespace AZ
+@@ -280,6 +286,10 @@ namespace AZ
              virtual RHI::DrawItemSortKey GetSortKey(const MeshHandle& meshHandle) const = 0;
              //! Sets the lighting channel mask for a given mesh handle.
              virtual void SetLightingChannelMask(const MeshHandle& meshHandle, uint32_t lightingChannelMask) = 0;
@@ -9898,10 +10116,48 @@ index fb06c82f5b..c431b886d4 100644
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
-index ed4f006353..beba8ddc85 100644
+index ed4f006353..7a9cfe6f79 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
-@@ -171,9 +171,19 @@ namespace AZ
+@@ -50,7 +50,7 @@ namespace AZ
+ 
+             constexpr float MinFovY = Constants::Pi / 1e4f;
+             constexpr float MaxFovY = Constants::Pi - MinFovY;
+-            if (baseConfig.m_fovRadians < MinFovY)
++            if (baseConfig.m_fovRadians < MinFovY && !IsOrthographic())
+             {
+                 AZ_Error("CameraConfiguration", false, "FoV must be positive.");
+                 m_baseConfiguration.m_fovRadians = MinFovY;
+@@ -87,7 +87,8 @@ namespace AZ
+ 
+         float CascadeShadowCameraConfiguration::GetDepthFar() const
+         {
+-            return GetMin(m_baseConfiguration.m_farClipDistance, m_shadowDepthFar);
++            // An orthographic camera is often far away from everything it shows.
++            return IsOrthographic() ? m_baseConfiguration.m_farClipDistance : GetMin(m_baseConfiguration.m_farClipDistance, m_shadowDepthFar);
+         }
+ 
+         float CascadeShadowCameraConfiguration::GetAspectRatio() const
+@@ -119,6 +120,18 @@ namespace AZ
+             return m_depthCenterRatio;
+         }
+ 
++        bool CascadeShadowCameraConfiguration::IsOrthographic() const
++        {
++            return m_baseConfiguration.m_fovRadians == 0.0f;
++        }
++
++        float CascadeShadowCameraConfiguration::GetOrthographicRadiusSquared() const
++        {
++            const float width = m_baseConfiguration.m_frustumWidth;
++            const float height = m_baseConfiguration.m_frustumHeight;
++            return IsOrthographic() ? 0.25f * (width * width + height * height) : 0.0f;
++        }
++
+         bool CascadeShadowCameraConfiguration::HasSameConfiguration(const Camera::Configuration& config) const
+         {
+             return (
+@@ -171,9 +184,19 @@ namespace AZ
              EnableSceneNotification();
          }
  
@@ -9921,7 +10177,7 @@ index ed4f006353..beba8ddc85 100644
  
              m_lightBufferHandler.Release();
              m_lightData.Clear();
-@@ -232,7 +242,9 @@ namespace AZ
+@@ -232,7 +255,9 @@ namespace AZ
  
                  const uint32_t cascadeCount = shadowData.m_cascadeCount;
  
@@ -9932,7 +10188,7 @@ index ed4f006353..beba8ddc85 100644
  
                  ShadowProperty& property = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
                  bool segmentsNeedUpdate = property.m_segments.empty();
-@@ -761,35 +773,33 @@ namespace AZ
+@@ -761,35 +786,33 @@ namespace AZ
  
          void DirectionalLightFeatureProcessor::CacheFullscreenPass()
          {
@@ -9974,7 +10230,54 @@ index ed4f006353..beba8ddc85 100644
                  });
          }
  
-@@ -1801,28 +1811,28 @@ namespace AZ
+@@ -1094,7 +1117,7 @@ namespace AZ
+                     // where dF is depthFar, fov is FoVY, ar is aspectRatio,
+                     // and depthCenterRatio is CameraConfiguration::m_depthCenterRatio.
+                     const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
+-                        depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1);
++                        depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1) + cameraConfig.GetOrthographicRadiusSquared();
+                     property.m_entireFrustumRadius = sqrtf(r2);
+                     property.m_entireFrustumCenterLocal = Vector3::CreateAxisY(depthCenter);
+                 }
+@@ -1354,6 +1377,17 @@ namespace AZ
+                         farDepth = GetMax(farDepth, property.m_defaultFarDepths[index]);
+                         segmentIt.second[index].m_borderFarDepth = farDepth;
+                     }
++                    const CascadeShadowCameraConfiguration& cameraConfig = GetCameraConfiguration(handle, segmentIt.first);
++                    if (cameraConfig.IsOrthographic() && farDepth > 0.0f)
++                    {
++                        // The same parts of the whole depth of the view
++                        const float nearDepth = cameraConfig.GetDepthNear();
++                        const float scale = (cameraConfig.GetDepthFar() - nearDepth) / farDepth;
++                        for (uint16_t index = 0; index < cascadeCount; ++index)
++                        {
++                            segmentIt.second[index].m_borderFarDepth = nearDepth + segmentIt.second[index].m_borderFarDepth * scale;
++                        }
++                    }
+                 }
+             }
+ 
+@@ -1600,7 +1634,7 @@ namespace AZ
+                 // Then the local position of the center is (0, depthCenter, 0).
+                 // The distance between the center and any vertex is the radius.
+                 const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
+-                    depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1);
++                    depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1) + cameraConfig.GetOrthographicRadiusSquared();
+                 return sqrtf(r2);
+             }
+             else
+@@ -1642,6 +1676,10 @@ namespace AZ
+             const Vector3& cameraUp = cameraTransform.GetBasis(2);
+             const Vector3 cameraToBoundaryCenter = boundaryCenter - cameraTransform.GetTranslation();
+             const float cameraDepthNear = cameraConfiguration.GetDepthNear();
++            if (cameraConfiguration.IsOrthographic())
++            {
++                return boundaryCenter;
++            }
+ 
+             // 1. Calculation of cameraDiffVecFromCamera,
+             // which is the vector on XY plane
+@@ -1801,28 +1839,28 @@ namespace AZ
          {
              ShadowProperty& shadowProperty = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
  
@@ -10014,10 +10317,28 @@ index ed4f006353..beba8ddc85 100644
                      FastDepthAwareBlurVerPass* verBlurPass = azrtti_cast<FastDepthAwareBlurVerPass*>(child_0);
                      FastDepthAwareBlurHorPass* horBlurPass = azrtti_cast<FastDepthAwareBlurHorPass*>(child_1);
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
-index b270f1192d..6ff3322f45 100644
+index b270f1192d..e7e04e5d45 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
-@@ -398,9 +398,9 @@ namespace AZ
+@@ -40,6 +40,7 @@ namespace AZ
+             CascadeShadowCameraConfiguration();
+             ~CascadeShadowCameraConfiguration() = default;
+ 
++            //! A field of view of zero means an orthographic camera, with the size of the frustum in the configuration.
+             void SetBaseConfiguration(const Camera::Configuration& config);
+             void SetShadowDepthFar(float depthFar);
+ 
+@@ -49,6 +50,9 @@ namespace AZ
+             float GetAspectRatio() const;
+             float GetDepthCenter(float depthNear, float depthFar) const;
+             float GetDepthCenterRatio() const;
++            bool IsOrthographic() const;
++            //! From the center line to an edge of an orthographic frustum, squared. Zero for a perspective one.
++            float GetOrthographicRadiusSquared() const;
+ 
+             bool HasSameConfiguration(const Camera::Configuration& config) const;
+ 
+@@ -398,9 +402,9 @@ namespace AZ
  
              RPI::AuxGeomFeatureProcessorInterface* m_auxGeomFeatureProcessor = nullptr;
              AZStd::vector<const RPI::View*> m_viewsRetainingAuxGeomDraw;
@@ -10029,7 +10350,7 @@ index b270f1192d..6ff3322f45 100644
  
              bool m_lightBufferNeedsUpdate = false;
              bool m_shadowBufferNeedsUpdate = false;
-@@ -413,6 +413,11 @@ namespace AZ
+@@ -413,6 +417,11 @@ namespace AZ
              Name m_directionalShadowFilteringSamplecountName = Name("o_directional_shadow_filtering_sample_count");
              Name m_directionalShadowReceiverPlaneBiasEnableName = Name("o_directional_shadow_receiver_plane_bias_enable");
              Name m_BlendBetweenCascadesEnableName = Name("o_blend_between_cascades_enable");
@@ -10041,6 +10362,29 @@ index b270f1192d..6ff3322f45 100644
              static constexpr const char* FeatureProcessorName = "DirectionalLightFeatureProcessor";
          };
      } // namespace Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.cpp
+index 3daac109ba..80cebf6c56 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.cpp
+@@ -155,12 +155,18 @@ namespace AZ
+                 AZStd::array<float, 2> m_unprojectZ;
+                 uint32_t depthBufferWidth;
+                 uint32_t depthBufferHeight;
++                AZStd::array<float, 4> m_orthographic = {};
+             } constantData;
+ 
+             const RHI::Size resolution = GetDepthBufferDimensions();
+             constantData.m_unprojectZ = ComputeUnprojectConstants();
+             constantData.depthBufferWidth = resolution.m_width;
+             constantData.depthBufferHeight = resolution.m_height;
++            const Matrix4x4& viewToClip = m_pipeline->GetFirstView(GetPipelineViewTag())->GetViewToClipMatrix();
++            if (viewToClip.GetElement(3, 3) == 1.0f)
++            {
++                constantData.m_orthographic = { viewToClip.GetElement(2, 2), viewToClip.GetElement(2, 3), 1.0f, 0.0f };
++            }
+ 
+             [[maybe_unused]] bool setOk = m_shaderResourceGroup->SetConstant(m_constantDataIndex, constantData);
+             AZ_Assert(setOk, "LightCullingTilePreparePass::SetConstantData() - could not set constant data");
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp
 index 76f8fa6213..56fc86276a 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp
@@ -10468,7 +10812,7 @@ index 00d45e380e..911991e7eb 100644
              RHI::ShaderInputNameIndex m_fallbackPBRMaterialIndex = "m_fallbackPBRMaterial";
              RHI::ShaderInputNameIndex m_nullCubeMapIndex = "m_nullCubeMapIndex";
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-index 287b104b37..a2e25c6e03 100644
+index 287b104b37..b8b2af2953 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 @@ -105,6 +105,11 @@ namespace AZ
@@ -11334,17 +11678,18 @@ index 287b104b37..a2e25c6e03 100644
              meshDataHandle->m_objectId = m_transformService->ReserveObjectId();
              meshDataHandle->m_rayTracingUuid = AZ::Uuid::CreateRandom();
              meshDataHandle->m_originalModelAsset = descriptor.m_modelAsset;
-@@ -990,7 +1283,9 @@ namespace AZ
+@@ -990,7 +1283,10 @@ namespace AZ
              meshDataHandle->m_meshLoader = AZStd::make_shared<ModelDataInstance::MeshLoader>(descriptor.m_modelAsset, &*meshDataHandle);
              meshDataHandle->m_flags.m_isAlwaysDynamic = descriptor.m_isAlwaysDynamic;
              meshDataHandle->m_flags.m_isDrawMotion = descriptor.m_isAlwaysDynamic;
 +            meshDataHandle->RequestUpdate();
  
 +            meshDataHandle->m_cullable.m_cullData.m_hideFlags |= descriptor.m_hiddenViewUsages;
++            meshDataHandle->m_cullable.m_cullData.m_layers = descriptor.m_layers;
              if (descriptor.m_excludeFromReflectionCubeMaps)
              {
                  meshDataHandle->m_cullable.m_cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -1008,6 +1303,15 @@ namespace AZ
+@@ -1008,6 +1304,15 @@ namespace AZ
                  converted->DeInit(this);
                  m_transformService->ReleaseObjectId(converted->m_objectId);
  
@@ -11360,7 +11705,7 @@ index 287b104b37..a2e25c6e03 100644
                  AZStd::concurrency_check_scope scopeCheck(m_meshDataChecker);
                  m_modelData.erase(converted);
  
-@@ -1127,6 +1431,7 @@ namespace AZ
+@@ -1127,6 +1432,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_objectSrgNeedsUpdate = true;
@@ -11368,7 +11713,7 @@ index 287b104b37..a2e25c6e03 100644
              }
          }
  
-@@ -1149,6 +1454,7 @@ namespace AZ
+@@ -1149,6 +1455,7 @@ namespace AZ
                  }
  
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -11376,7 +11721,7 @@ index 287b104b37..a2e25c6e03 100644
              }
          }
  
-@@ -1258,8 +1564,18 @@ namespace AZ
+@@ -1258,8 +1565,18 @@ namespace AZ
              {
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
@@ -11396,7 +11741,7 @@ index 287b104b37..a2e25c6e03 100644
  
                  // Only set m_dynamic flag if the model instance is initialized.
                  if (!modelData.m_flags.m_dynamic)
-@@ -1297,6 +1613,14 @@ namespace AZ
+@@ -1297,6 +1614,14 @@ namespace AZ
              }
          }
  
@@ -11411,7 +11756,7 @@ index 287b104b37..a2e25c6e03 100644
          void MeshFeatureProcessor::SetLocalAabb(const MeshHandle& meshHandle, const AZ::Aabb& localAabb)
          {
              if (meshHandle.IsValid())
-@@ -1305,6 +1629,7 @@ namespace AZ
+@@ -1305,6 +1630,7 @@ namespace AZ
                  modelData.m_aabb = localAabb;
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -11419,7 +11764,7 @@ index 287b104b37..a2e25c6e03 100644
              }
          };
  
-@@ -1437,6 +1762,7 @@ namespace AZ
+@@ -1437,6 +1763,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_isAlwaysDynamic = isAlwaysDynamic;
@@ -11427,7 +11772,7 @@ index 287b104b37..a2e25c6e03 100644
              }
          }
  
-@@ -1486,6 +1812,7 @@ namespace AZ
+@@ -1486,6 +1813,7 @@ namespace AZ
                  {
                      // add to ray tracing
                      modelData.m_flags.m_needsSetRayTracingData = true;
@@ -11435,7 +11780,7 @@ index 287b104b37..a2e25c6e03 100644
                  }
                  else if (!enabled && modelData.m_descriptor.m_isRayTracingEnabled)
                  {
-@@ -1529,6 +1856,7 @@ namespace AZ
+@@ -1529,6 +1857,7 @@ namespace AZ
              {
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.SetVisible(visible);
@@ -11443,7 +11788,7 @@ index 287b104b37..a2e25c6e03 100644
  
                  if (m_rayTracingFeatureProcessor && modelData.m_descriptor.m_isRayTracingEnabled)
                  {
-@@ -1539,6 +1867,7 @@ namespace AZ
+@@ -1539,6 +1868,7 @@ namespace AZ
                      if (visible)
                      {
                          modelData.m_flags.m_needsSetRayTracingData = true;
@@ -11451,7 +11796,7 @@ index 287b104b37..a2e25c6e03 100644
                      }
                  }
              }
-@@ -1551,6 +1880,7 @@ namespace AZ
+@@ -1551,6 +1881,7 @@ namespace AZ
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_descriptor.m_useForwardPassIblSpecular = useForwardPassIblSpecular;
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -11459,7 +11804,7 @@ index 287b104b37..a2e25c6e03 100644
  
                  if (modelData.m_model)
                  {
-@@ -1568,6 +1898,7 @@ namespace AZ
+@@ -1568,6 +1899,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_needsSetRayTracingData = true;
@@ -11467,7 +11812,7 @@ index 287b104b37..a2e25c6e03 100644
              }
          }
  
-@@ -1599,6 +1930,12 @@ namespace AZ
+@@ -1599,6 +1931,12 @@ namespace AZ
                  if (meshInstance.m_descriptor.m_useForwardPassIblSpecular)
                  {
                      meshInstance.m_flags.m_objectSrgNeedsUpdate = true;
@@ -11480,7 +11825,7 @@ index 287b104b37..a2e25c6e03 100644
                  }
  
                  AZ::Transform transform = m_transformService->GetTransformForId(meshInstance.GetObjectId());
-@@ -1848,6 +2185,7 @@ namespace AZ
+@@ -1848,6 +2186,7 @@ namespace AZ
                  Data::Asset<RPI::ModelAsset> clonedAsset;
                  // Assume cloned models will involve some kind of geometry deformation
                  m_parent->m_flags.m_isAlwaysDynamic = true;
@@ -11488,7 +11833,7 @@ index 287b104b37..a2e25c6e03 100644
                  if (AZ::RPI::ModelAssetCreator::Clone(m_modelAsset, clonedAsset, newId))
                  {
                      model = RPI::Model::FindOrCreate(clonedAsset);
-@@ -1972,6 +2310,7 @@ namespace AZ
+@@ -1972,6 +2311,7 @@ namespace AZ
          {
              RayTracingFeatureProcessor* rayTracingFeatureProcessor = meshFeatureProcessor->GetRayTracingFeatureProcessor();
              m_scene->GetCullingScene()->UnregisterCullable(m_cullable);
@@ -11496,7 +11841,7 @@ index 287b104b37..a2e25c6e03 100644
  
              RemoveRayTracingData(rayTracingFeatureProcessor);
              RemoveDeferredMaterialData(meshFeatureProcessor);
-@@ -2025,6 +2364,7 @@ namespace AZ
+@@ -2025,6 +2365,7 @@ namespace AZ
          {
              m_model = model;
              m_flags.m_needsInit = true;
@@ -11504,7 +11849,7 @@ index 287b104b37..a2e25c6e03 100644
              m_aabb = m_model->GetModelAsset()->GetAabb();
          }
  
-@@ -2288,13 +2628,66 @@ namespace AZ
+@@ -2288,13 +2629,66 @@ namespace AZ
                      continue;
                  }
  
@@ -11572,7 +11917,7 @@ index 287b104b37..a2e25c6e03 100644
                  {
                      // See if the object SRG for this mesh is already in our list of object SRGs
                      for (auto& objectSrgIter : m_objectSrgList)
-@@ -2307,7 +2700,7 @@ namespace AZ
+@@ -2307,7 +2701,7 @@ namespace AZ
                  }
  
                  // If the object SRG for this mesh was not already in the list, create it and add it to the list
@@ -11581,7 +11926,7 @@ index 287b104b37..a2e25c6e03 100644
                  {
                      auto& shaderAsset = material->GetAsset()->GetMaterialTypeAsset()->GetShaderAssetForObjectSrg(
                          RPI::ShaderCollection::Item::DrawItemType::Raster);
-@@ -2315,6 +2708,10 @@ namespace AZ
+@@ -2315,6 +2709,10 @@ namespace AZ
                      if (!meshObjectSrg)
                      {
                          AZ_Warning("MeshFeatureProcessor", false, "Failed to create a new shader resource group, skipping.");
@@ -11592,7 +11937,7 @@ index 287b104b37..a2e25c6e03 100644
                          continue;
                      }
                      // Set the material-Id and materialInstance-Id
-@@ -2334,55 +2731,13 @@ namespace AZ
+@@ -2334,55 +2732,13 @@ namespace AZ
                      m_objectSrgList.push_back(meshObjectSrg);
                  }
  
@@ -11649,7 +11994,7 @@ index 287b104b37..a2e25c6e03 100644
                      // Mark the group as transparent so that the depth can be sorted in reverse
                      postCullingData.m_instanceGroupHandle->m_isTransparent = instancingSupport.m_isTransparent;
                      m_postCullingInstanceDataByLod[modelLodIndex].push_back(postCullingData);
-@@ -2396,7 +2751,7 @@ namespace AZ
+@@ -2396,7 +2752,7 @@ namespace AZ
  
                  // If this condition is true, we're dealing with a new, uninitialized draw packet, either because instancing is disabled
                  // or because this was the first object in the instance group. So we need to initialize it
@@ -11658,7 +12003,7 @@ index 287b104b37..a2e25c6e03 100644
                  {
                      // setup the mesh draw packet
                      RPI::MeshDrawPacket drawPacket(
-@@ -2408,7 +2763,7 @@ namespace AZ
+@@ -2408,7 +2764,7 @@ namespace AZ
                          AZ_Warning("MeshDrawPacket", false, "Failed to set o_meshUseForwardPassIBLSpecular on mesh draw packet");
                      }
  
@@ -11667,7 +12012,7 @@ index 287b104b37..a2e25c6e03 100644
                      {
                          drawPacket.SetShaderOption(s_o_meshInstancingIsEnabled_Name, AZ::RPI::ShaderOptionValue{ true });
                      }
-@@ -2427,7 +2782,7 @@ namespace AZ
+@@ -2427,7 +2783,7 @@ namespace AZ
                      stencilRef |= blockSilhouettes ? Render::StencilRefs::BlockSilhouettes : 0;
  
                      drawPacket.SetStencilRef(stencilRef);
@@ -11676,7 +12021,7 @@ index 287b104b37..a2e25c6e03 100644
                      drawPacket.SetEnableDraw(meshMotionDrawListTag, m_flags.m_isDrawMotion);
                      // Note: do not add drawPacket.Update() here. It's not needed.It may cause issue with m_shaderVariantHandler which captures 'this' pointer.
  
-@@ -2440,6 +2795,7 @@ namespace AZ
+@@ -2440,6 +2796,7 @@ namespace AZ
                          MeshInstanceGroupData& instanceGroupData = meshInstanceManager[instanceGroupInsertResult.m_handle];
                          instanceGroupData.m_drawPacket = AZStd::move(drawPacket);
                          instanceGroupData.m_isDrawMotion = m_flags.m_isDrawMotion;
@@ -11684,7 +12029,7 @@ index 287b104b37..a2e25c6e03 100644
  
                          // We're going to need an interval for the root constant data that we update every frame for each draw item, so cache that here
                          CacheRootConstantInterval(instanceGroupData);
-@@ -2575,7 +2931,7 @@ namespace AZ
+@@ -2575,7 +2932,7 @@ namespace AZ
                      {
                          for (auto& drawPacket : drawPacketList)
                          {
@@ -11693,7 +12038,7 @@ index 287b104b37..a2e25c6e03 100644
                          }
                      }
                  }
-@@ -2735,13 +3091,8 @@ namespace AZ
+@@ -2735,13 +3092,8 @@ namespace AZ
                      for (const ModelDataInstance::PostCullingInstanceData& postCullingData : postCullingInstanceDataList)
                      {
                          // If mesh instancing is enabled, get the draw packet from the MeshInstanceManager
@@ -11709,16 +12054,17 @@ index 287b104b37..a2e25c6e03 100644
  
                          // Set the user data for the cullable lod to reference the intance group handles for the lod
                          lod.m_visibleObjectUserData = static_cast<void*>(&m_postCullingInstanceDataByLod[lodIndex + m_lodBias]);
-@@ -2749,7 +3100,7 @@ namespace AZ
+@@ -2749,7 +3101,8 @@ namespace AZ
                  }
              }
  
 -            cullData.m_hideFlags = RPI::View::UsageNone;
 +            cullData.m_hideFlags = m_descriptor.m_hiddenViewUsages;
++            cullData.m_layers = m_descriptor.m_layers;
              if (m_descriptor.m_excludeFromReflectionCubeMaps)
              {
                  cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -2763,7 +3114,7 @@ namespace AZ
+@@ -2763,7 +3116,7 @@ namespace AZ
              m_flags.m_cullBoundsNeedsUpdate = true;
          }
  
@@ -11727,7 +12073,7 @@ index 287b104b37..a2e25c6e03 100644
          {
              AZ_Assert(m_flags.m_cullBoundsNeedsUpdate, "This function only needs to be called if the culling bounds need to be rebuilt");
              AZ_Assert(m_model, "The model has not finished loading yet");
-@@ -2779,6 +3130,8 @@ namespace AZ
+@@ -2779,6 +3132,8 @@ namespace AZ
              localAabb.GetTransformedAabb(localToWorld).GetAsSphere(center, radius);
  
              m_cullable.m_lodData.m_lodSelectionRadius = 0.5f*localAabb.GetExtents().GetMaxElement();
@@ -11736,7 +12082,7 @@ index 287b104b37..a2e25c6e03 100644
  
              m_cullable.m_cullData.m_boundingSphere = Sphere(center, radius);
              m_cullable.m_cullData.m_boundingObb = localAabb.GetTransformedObb(localToWorld);
-@@ -2794,6 +3147,7 @@ namespace AZ
+@@ -2794,6 +3149,7 @@ namespace AZ
                  m_cullable.m_cullData.m_visibilityEntry.m_typeFlags = AzFramework::VisibilityEntry::TYPE_RPI_VisibleObjectList;
              }
              m_scene->GetCullingScene()->RegisterOrUpdateCullable(m_cullable);
@@ -11744,7 +12090,7 @@ index 287b104b37..a2e25c6e03 100644
  
              m_flags.m_cullBoundsNeedsUpdate = false;
          }
-@@ -2872,8 +3226,8 @@ namespace AZ
+@@ -2872,8 +3228,8 @@ namespace AZ
                  objectSrg->Compile();
              }
  
@@ -11755,7 +12101,7 @@ index 287b104b37..a2e25c6e03 100644
          }
  
          bool ModelDataInstance::MaterialRequiresForwardPassIblSpecular(Data::Instance<RPI::Material> material) const
-@@ -2909,7 +3263,12 @@ namespace AZ
+@@ -2909,7 +3265,12 @@ namespace AZ
  
          void ModelDataInstance::SetVisible(bool isVisible)
          {
@@ -11768,7 +12114,7 @@ index 287b104b37..a2e25c6e03 100644
              m_cullable.m_isHidden = !isVisible;
          }
  
-@@ -2930,6 +3289,7 @@ namespace AZ
+@@ -2930,6 +3291,7 @@ namespace AZ
          {
              // When the drawpacket is updated, the cullable must be rebuilt to use the latest draw packet
              m_flags.m_cullableNeedsRebuild = true;
@@ -11776,7 +12122,7 @@ index 287b104b37..a2e25c6e03 100644
              m_meshDrawPacketUpdatedEvent.Signal(*this, lodIndex, meshIndex, meshDrawPacket);
          }
  
-@@ -2940,6 +3300,7 @@ namespace AZ
+@@ -2940,6 +3302,7 @@ namespace AZ
                  handler.Disconnect();
              }
              handler.Connect(m_meshDrawPacketUpdatedEvent);
@@ -11961,10 +12307,10 @@ index 4635310549..39cbe892c2 100644
              bool m_forceRebuildDrawPackets = false;
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshGpuCulling.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshGpuCulling.cpp
 new file mode 100644
-index 0000000000..0ee8401dcc
+index 0000000000..d07db34302
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshGpuCulling.cpp
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,702 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -12128,6 +12474,7 @@ index 0000000000..0ee8401dcc
 +            data.m_flags = static_cast<uint32_t>(cullable.m_cullData.m_hideFlags) | (cullable.m_isHidden ? HiddenFlag : 0);
 +            data.m_lodRadius = cullable.m_lodData.m_lodSelectionRadius;
 +            data.m_errorScale = cullable.m_lodData.m_geometricErrorScale;
++            data.m_layers = cullable.m_cullData.m_layers;
 +        }
 +        m_changedBlocks[index / ObjectsPerBlock] = 1;
 +    }
@@ -12380,6 +12727,7 @@ index 0000000000..0ee8401dcc
 +
 +        RPI::CullingScene& cullingScene = *scene.GetCullingScene();
 +        ApplyChanges(cullingScene);
++        m_visibleLayers = cullingScene.GetVisibleLayers();
 +        // The objects that stay on the CPU are tested one by one, without the octree.
 +        const bool isWorthwhile = m_objectCount >= MinObjects && cullingScene.GetCpuCullableCount() <= m_objectCount / 4;
 +        // Only the pass of the pipeline that is drawn fills the buffers, so there can only be one.
@@ -12465,6 +12813,7 @@ index 0000000000..0ee8401dcc
 +        setConstant("m_isPerspective", viewToClip.GetElement(3, 3) == 0.0f ? 1u : 0u);
 +        setConstant("m_objectCount", static_cast<uint32_t>(m_objects.size()));
 +        setConstant("m_viewUsage", static_cast<uint32_t>(view.GetUsageFlags()));
++        setConstant("m_visibleLayers", m_visibleLayers);
 +        srg.Compile();
 +
 +        RHI::DispatchDirect arguments;
@@ -12666,10 +13015,10 @@ index 0000000000..0ee8401dcc
 +} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshGpuCulling.h b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshGpuCulling.h
 new file mode 100644
-index 0000000000..a23d525717
+index 0000000000..361f6f6246
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshGpuCulling.h
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,214 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -12767,7 +13116,8 @@ index 0000000000..a23d525717
 +            uint32_t m_flags = 0;
 +            float m_lodRadius = 0.0f;
 +            float m_errorScale = 0.0f;
-+            uint32_t m_padding[2] = {};
++            uint32_t m_layers = 0;
++            uint32_t m_padding = 0;
 +        };
 +        struct LodData
 +        {
@@ -12854,6 +13204,7 @@ index 0000000000..a23d525717
 +        AZStd::vector<AZStd::unique_ptr<ViewData>> m_viewData;
 +        AZStd::vector<uint32_t> m_viewSlots; // of the views of this frame, None for those culled on the CPU
 +        size_t m_viewCount = 0; // that are culled on the GPU in this frame
++        uint32_t m_visibleLayers = ~0u; // in this frame
 +
 +        Data::Instance<RPI::Shader> m_shader;
 +        const RHI::PipelineState* m_pipelineState = nullptr;
@@ -15893,7 +16244,7 @@ index 9e77aacba3..a469e01893 100644
              device.GetImageAllocationInfo(request.m_descriptor, allocationInfo);
  
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Culling.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Culling.h
-index 2adc1e7078..bf4d48990a 100644
+index 2adc1e7078..268bd95a13 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Culling.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Culling.h
 @@ -13,6 +13,7 @@
@@ -15904,7 +16255,16 @@ index 2adc1e7078..bf4d48990a 100644
  #include <AzCore/std/containers/vector.h>
  #include <AzCore/std/containers/unordered_map.h>
  #include <AzCore/std/parallel/concurrency_checker.h>
-@@ -82,7 +83,12 @@ namespace AZ
+@@ -67,6 +68,8 @@ namespace AZ
+                 //! Will hide this object if any of the hideFlags match the View's usage flags. Useful to hide objects from certain Views.
+                 //! Set to all 0's if you don't want to hide the object from any Views.
+                 RPI::View::UsageFlags m_hideFlags = RPI::View::UsageNone;
++                //! The object is hidden while it has none of the bits of CullingScene::SetVisibleLayers().
++                uint32_t m_layers = ~0u;
+ 
+                 //! ID of the entity owning this cullable (optional)
+                 AZ::EntityId m_entityId{ AZ::EntityId::InvalidEntityId };
+@@ -82,7 +85,12 @@ namespace AZ
                  Default = 0,
                  ScreenCoverage,
                  SpecificLod,
@@ -15917,7 +16277,7 @@ index 2adc1e7078..bf4d48990a 100644
              using LodOverride = uint8_t;
  
              struct LodConfiguration
-@@ -93,6 +99,8 @@ namespace AZ
+@@ -93,6 +101,8 @@ namespace AZ
                  float m_minimumScreenCoverage = 1.0f / 1080.0f; // For default, mesh should cover at least a screen pixel at 1080p to be drawn;
                  // The screen area decay between 0 and 1, i.e. closer to 1 -> lose quality immediately, closer to 0 -> never lose quality 
                  float m_qualityDecayRate = 0.5f;
@@ -15926,7 +16286,7 @@ index 2adc1e7078..bf4d48990a 100644
              };
  
              struct LodData
-@@ -112,6 +120,10 @@ namespace AZ
+@@ -112,6 +122,10 @@ namespace AZ
                  float m_lodSelectionRadius = 1.0f;
  
                  LodConfiguration m_lodConfiguration;
@@ -15937,7 +16297,7 @@ index 2adc1e7078..bf4d48990a 100644
              };
              LodData m_lodData;
  
-@@ -128,6 +140,12 @@ namespace AZ
+@@ -128,6 +142,12 @@ namespace AZ
              //! something that shouldn't be rendered, regardless of its actual position relative to the camera
              bool m_isHidden = false;
  
@@ -15950,10 +16310,14 @@ index 2adc1e7078..bf4d48990a 100644
              void SetDebugName([[maybe_unused]] const AZ::Name& debugName)
              {
  #ifdef AZ_CULL_DEBUG_ENABLED
-@@ -290,6 +308,15 @@ namespace AZ
+@@ -290,6 +310,19 @@ namespace AZ
              //! Is not thread-safe, so call this from the main thread outside of Begin/EndCulling()
              void UnregisterCullable(Cullable& cullable);
  
++            //! Hides objects without any of these bits from all views of the following frames, also from those for shadows.
++            void SetVisibleLayers(uint32_t layers) { m_visibleLayers = layers; }
++            uint32_t GetVisibleLayers() const { return m_visibleLayers; }
++
 +            //! Views with View::IsCulledOnGpu() skip objects for which this is set, because something else adds those to the view.
 +            void SetCulledOnGpu(Cullable& cullable, bool isCulledOnGpu);
 +            //! The number of objects that views with View::IsCulledOnGpu() do not skip.
@@ -15966,7 +16330,7 @@ index 2adc1e7078..bf4d48990a 100644
              //! Returns the number of cullables that have been added to the CullingScene
              uint32_t GetNumCullables() const;
  
-@@ -305,12 +332,19 @@ namespace AZ
+@@ -305,12 +338,20 @@ namespace AZ
              void BeginCullingTaskGraph(const Scene& scene, AZStd::span<const ViewPtr> views);
              void BeginCullingJobs(const Scene& scene, AZStd::span<const ViewPtr> views);
              void ProcessCullablesCommon(const Scene& scene, View& view, AZ::Frustum& frustum);
@@ -15980,6 +16344,7 @@ index 2adc1e7078..bf4d48990a 100644
              AZStd::concurrency_checker m_cullDataConcurrencyCheck;
              OcclusionPlaneVector m_occlusionPlanes;
 +            BeginCullingCallback m_beginCullingCallback;
++            uint32_t m_visibleLayers = ~0u;
 +            // The registered objects that are not culled on the GPU
 +            AZStd::vector<AzFramework::VisibilityEntry*> m_cpuEntries;
 +            AZStd::mutex m_cpuEntriesMutex;
@@ -16171,7 +16536,7 @@ index b2ed564f88..0f9ffcb072 100644
  
              // Shader variants will use this draw list when they don't specify one.
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
-index 6393f30eb8..0d001a2d03 100644
+index 6393f30eb8..ee4888013f 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 @@ -14,10 +14,12 @@
@@ -16320,7 +16685,7 @@ index 6393f30eb8..0d001a2d03 100644
          struct WorklistData
          {
              CullingDebugContext* m_debugCtx = nullptr;
-@@ -210,6 +321,7 @@ namespace AZ
+@@ -210,12 +321,14 @@ namespace AZ
              AzFramework::EntityContextId m_sceneEntityContextId;
              View* m_view = nullptr;
              Frustum m_frustum;
@@ -16328,15 +16693,24 @@ index 6393f30eb8..0d001a2d03 100644
              Frustum m_cameraFrustum;
              Frustum m_excludeFrustum;
              AZ::Job* m_parentJob = nullptr;
-@@ -243,6 +355,7 @@ namespace AZ
+             AZ::TaskGraphEvent* m_taskGraphEvent = nullptr;
+             bool m_hasExcludeFrustum = false;
+             bool m_applyCameraFrustumIntersectionTest = false;
++            uint32_t m_visibleLayers = ~0u;
+ #ifdef AZ_CULL_DEBUG_ENABLED
+ 
+             AuxGeomDrawPtr GetAuxGeomPtr()
+@@ -242,7 +355,9 @@ namespace AZ
+             worklistData->m_scene = &scene;
              worklistData->m_sceneEntityContextId = GetEntityContextIdForOcclusion(&scene);
              worklistData->m_view = &view;
++            worklistData->m_visibleLayers = scene.GetCullingScene()->GetVisibleLayers();
              worklistData->m_frustum = frustum;
 +            worklistData->m_fastFrustumTest = FastFrustumTest(frustum);
              worklistData->m_parentJob = parentJob;
              worklistData->m_taskGraphEvent = taskGraphEvent;
              return worklistData;
-@@ -276,7 +389,8 @@ namespace AZ
+@@ -276,7 +391,8 @@ namespace AZ
              const AZStd::vector<AzFramework::VisibilityEntry*>& entries,
              bool parentNodeContainedInFrustum = false,
              s32 startIdx = 0,
@@ -16346,7 +16720,7 @@ index 6393f30eb8..0d001a2d03 100644
          {
  #ifdef AZ_CULL_DEBUG_ENABLED
              // These variable are only used for the gathering of debug information.
-@@ -285,8 +399,15 @@ namespace AZ
+@@ -285,8 +401,15 @@ namespace AZ
  #endif
              endIdx = (endIdx == -1) ? s32(entries.size()) : endIdx;
  
@@ -16362,7 +16736,15 @@ index 6393f30eb8..0d001a2d03 100644
                  AzFramework::VisibilityEntry* visibleEntry = entries[i];
  
                  if (visibleEntry->m_typeFlags & AzFramework::VisibilityEntry::TYPE_RPI_Cullable ||
-@@ -325,7 +446,10 @@ namespace AZ
+@@ -296,6 +419,7 @@ namespace AZ
+ 
+                     if ((c->m_cullData.m_drawListMask & worklistData->m_view->GetDrawListMask()).none() ||
+                         c->m_cullData.m_hideFlags & worklistData->m_view->GetUsageFlags() ||
++                        (c->m_cullData.m_layers & worklistData->m_visibleLayers) == 0 ||
+                         c->m_isHidden)
+                     {
+                         continue;
+@@ -325,7 +449,10 @@ namespace AZ
                          // is changed in #ifdef but not in #else.
                          [[maybe_unused]] const uint32_t drawPacketCount = AddLodDataToView(
                              c->m_cullData.m_boundingSphere.GetCenter(), c->m_lodData, *worklistData->m_view, visibleEntry->m_typeFlags);
@@ -16374,7 +16756,7 @@ index 6393f30eb8..0d001a2d03 100644
                          worklistData->m_view->ApplyFlags(c->m_flags);
  
  #ifdef AZ_CULL_DEBUG_ENABLED
-@@ -389,6 +513,7 @@ namespace AZ
+@@ -389,6 +516,7 @@ namespace AZ
  
              s32 startIdx = 0, size = s32(nodeData.m_entries.size());
              const AZStd::vector<AzFramework::VisibilityEntry*>& entries = nodeData.m_entries;
@@ -16382,7 +16764,7 @@ index 6393f30eb8..0d001a2d03 100644
  
              if (worklistData->m_taskGraphEvent)
              {
-@@ -401,7 +526,7 @@ namespace AZ
+@@ -401,7 +529,7 @@ namespace AZ
                  {
                      taskGraph.AddTask(descriptor, [=, &entries]() -> void
                          {
@@ -16391,7 +16773,7 @@ index 6393f30eb8..0d001a2d03 100644
                          });
                      startIdx += s32(r_numEntriesPerCullingJob);
                  }
-@@ -412,25 +537,28 @@ namespace AZ
+@@ -412,25 +540,28 @@ namespace AZ
                      taskGraph.Submit(worklistData->m_taskGraphEvent);
                  }
  
@@ -16424,7 +16806,7 @@ index 6393f30eb8..0d001a2d03 100644
              }
  
  #ifdef AZ_CULL_DEBUG_ENABLED
-@@ -905,9 +1033,39 @@ namespace AZ
+@@ -905,9 +1036,39 @@ namespace AZ
              }
          }
  
@@ -16465,7 +16847,7 @@ index 6393f30eb8..0d001a2d03 100644
              {
                  ProcessCullablesJobsEntries(scene, view, &parentJob);
              }
-@@ -922,6 +1080,33 @@ namespace AZ
+@@ -922,6 +1083,33 @@ namespace AZ
              ProcessCullables(scene, view, nullptr, &taskGraph, &taskGraphEvent);
          }
  
@@ -16499,7 +16881,7 @@ index 6393f30eb8..0d001a2d03 100644
          uint32_t AddLodDataToView(
              const Vector3& pos, const Cullable::LodData& lodData, RPI::View& view, AzFramework::VisibilityEntry::TypeFlags typeFlags)
          {
-@@ -976,6 +1161,15 @@ namespace AZ
+@@ -976,6 +1164,15 @@ namespace AZ
                      const float approxScreenPercentage =
                          ModelLodUtils::ApproxScreenPercentage(pos, lodData.m_lodSelectionRadius, cameraPos, yScale, isPerspective);
  
@@ -16515,7 +16897,7 @@ index 6393f30eb8..0d001a2d03 100644
                      for (uint32_t lodIndex = 0; lodIndex < static_cast<uint32_t>(lodData.m_lods.size()); ++lodIndex)
                      {
                          const Cullable::LodData::Lod& lod = lodData.m_lods[lodIndex];
-@@ -1076,6 +1270,10 @@ namespace AZ
+@@ -1076,6 +1273,10 @@ namespace AZ
          void CullingScene::BeginCulling(const Scene& scene, AZStd::span<const ViewPtr> views)
          {
              AZ_PROFILE_SCOPE(RPI, "CullingScene: BeginCulling");
@@ -16845,7 +17227,7 @@ index c54f2d4557..b8b1a15492 100644
                  return;
              }
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
-index fe5ca72abb..1ce3c9a4a9 100644
+index fe5ca72abb..a17f3966af 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
 @@ -147,8 +147,15 @@ namespace AZ
@@ -16866,6 +17248,67 @@ index fe5ca72abb..1ce3c9a4a9 100644
          }
  
          void View::ClearFlags(uint32_t flags)
+@@ -269,8 +276,22 @@ namespace AZ
+             //m_linearizeDepthConstants.SetZ(float((B * B) / (A * (A + 1.0)))); //<----nf
+             //m_linearizeDepthConstants.SetW(float(-B / (A * (A + 1.0)))); //<-----n-f
+ 
++            if (m_viewToClipMatrix.GetElement(3, 3) == 1.0f && A != 0.0)
++            {
++                // Orthographic, with a reversed depth: A = 1 / (f - n), B = f / (f - n). The same order as below.
++                const double farDistance = B / A;
++                const double nearDistance = (B - 1.0) / A;
++                m_linearizeDepthConstants.SetX(float(farDistance));
++                m_linearizeDepthConstants.SetY(float(nearDistance));
++                m_linearizeDepthConstants.SetZ(float(farDistance * nearDistance));
++                m_linearizeDepthConstants.SetW(float(nearDistance - farDistance));
++            }
++
+             double tanHalfFovX = m_clipToViewMatrix.GetElement(0, 0);
+             double tanHalfFovY = m_clipToViewMatrix.GetElement(1, 1);
++            // Not zero when the view direction does not go through the center of the image.
++            const double offsetX = m_clipToViewMatrix.GetElement(0, 3);
++            const double offsetY = m_clipToViewMatrix.GetElement(1, 3);
+ 
+             // The constants below try to remapping 0---1 to -1---+1 and multiplying with inverse of projection.
+             // Assuming that inverse of projection matrix only has value in the first column for first row
+@@ -279,8 +300,8 @@ namespace AZ
+             // y = (1-2v)*ProjInves[1][1]
+             m_unprojectionConstants.SetX(float(2.0 * tanHalfFovX));
+             m_unprojectionConstants.SetY(float(-2.0 * tanHalfFovY));
+-            m_unprojectionConstants.SetZ(float(-tanHalfFovX));
+-            m_unprojectionConstants.SetW(float(tanHalfFovY));
++            m_unprojectionConstants.SetZ(float(offsetX - tanHalfFovX));
++            m_unprojectionConstants.SetW(float(offsetY + tanHalfFovY));
+ 
+             m_onWorldToClipMatrixChange.Signal(m_worldToClipMatrix);
+         }
+@@ -664,13 +685,19 @@ namespace AZ
+             else
+             {
+                 // Offset the current and previous frame clip matrices
+-                Matrix4x4 offsetViewToClipMatrix = m_viewToClipMatrix;
+-                offsetViewToClipMatrix.SetElement(0, 2, m_clipSpaceOffset.GetX());
+-                offsetViewToClipMatrix.SetElement(1, 2, m_clipSpaceOffset.GetY());
+-
+-                Matrix4x4 offsetViewToClipPrevMatrix = m_viewToClipPrevMatrix;
+-                offsetViewToClipPrevMatrix.SetElement(0, 2, m_clipSpaceOffset.GetX());
+-                offsetViewToClipPrevMatrix.SetElement(1, 2, m_clipSpaceOffset.GetY());
++                const auto addOffset = [this](const Matrix4x4& viewToClip)
++                {
++                    // In a perspective view the offset is divided by w, which is the negative depth.
++                    const bool isOrthographic = viewToClip.GetElement(3, 3) == 1.0f;
++                    const int column = isOrthographic ? 3 : 2;
++                    const Vector2 offset = isOrthographic ? -m_clipSpaceOffset : m_clipSpaceOffset;
++                    Matrix4x4 result = viewToClip;
++                    result.SetElement(0, column, viewToClip.GetElement(0, column) + offset.GetX());
++                    result.SetElement(1, column, viewToClip.GetElement(1, column) + offset.GetY());
++                    return result;
++                };
++                const Matrix4x4 offsetViewToClipMatrix = addOffset(m_viewToClipMatrix);
++                const Matrix4x4 offsetViewToClipPrevMatrix = addOffset(m_viewToClipPrevMatrix);
+ 
+                 // Build other matrices dependent on the view to clip matrices
+                 Matrix4x4 offsetWorldToClipMatrix = offsetViewToClipMatrix * m_worldToViewMatrix;
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
 index 2d8d507fa8..c6b221bfec 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp

@@ -1749,6 +1749,7 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
         {
             descriptor.m_hiddenViewUsages = RPI::View::UsageFlags(RPI::View::UsageCamera | RPI::View::UsageReflectiveCubeMap);
         }
+        descriptor.m_layers = entry.layers;
         entry.handle = m_meshFp->AcquireMesh(descriptor);
         m_meshFp->SetLightingChannelMask(entry.handle, entry.layers);
         m_transformFp->SetHostInstanceDataForId(m_meshFp->GetObjectId(entry.handle), entry.shaderData);

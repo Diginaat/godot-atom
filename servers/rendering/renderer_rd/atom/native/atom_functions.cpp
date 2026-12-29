@@ -55,6 +55,8 @@ extern "C" void* speed_atom_find_function(const char* name)
         ATOM_FUNCTION(speed_atom_scene_atmosphere_create_image),
         ATOM_FUNCTION(speed_atom_scene_viewport_set_antialiasing),
         ATOM_FUNCTION(speed_atom_scene_viewport_set_transparent),
+        ATOM_FUNCTION(speed_atom_scene_viewport_set_projection),
+        ATOM_FUNCTION(speed_atom_scene_viewport_set_layers),
         ATOM_FUNCTION(speed_atom_scene_viewport_share_depth),
         ATOM_FUNCTION(speed_atom_scene_viewport_share_light),
         ATOM_FUNCTION(speed_atom_scene_viewport_use_light),

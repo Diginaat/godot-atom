@@ -66,7 +66,10 @@ Transparent materials can read the screen, depth and normals, which refraction a
 - `CompositorEffect`: the types Post Opaque, Post Sky, Pre Transparent and Post Transparent run, the first two after sky and fog. Pre Opaque
   does not run, and there are no motion vectors. In a view with an effect, every moment with effects costs about 0.5 ms extra.
 - In volumetric fog: fog shaders, the density texture of `FogMaterial`, and light from SDFGI or PXTGI.
-- At most four 3D worlds at a time, each with at most four different environments. Orthogonal views, debug views and thumbnails are drawn by Forward+.
+- At most four 3D worlds at a time, each with at most four different environments. Debug views and thumbnails are drawn by Forward+.
+- Orthogonal cameras have no ambient occlusion, screen-space reflections or PXTGI light. Forward+ does have the first two.
+- Cameras with a frustum offset have no volumetric fog.
+- The cull mask of a camera applies to objects and their shadows, not yet to lights and fog volumes.
 
 ## Working on Atom itself
 

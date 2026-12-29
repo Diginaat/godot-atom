@@ -59,8 +59,8 @@ struct AtomPlacement {
 		return billboard == p_other.billboard && keep_scale == p_other.keep_scale && fixed_size == p_other.fixed_size && uses_color == p_other.uses_color && custom_shader == p_other.custom_shader && srgb_color == p_other.srgb_color && loop_frames == p_other.loop_frames && frames[0] == p_other.frames[0] && frames[1] == p_other.frames[1];
 	}
 
-	// The place in the world of a single mesh.
-	Transform3D apply(const Transform3D &p_node, const Transform3D &p_camera) const;
+	// The place in the world of a single mesh. p_fixed_scale is for a fixed size with an orthogonal camera, otherwise zero.
+	Transform3D apply(const Transform3D &p_node, const Transform3D &p_camera, float p_fixed_scale) const;
 };
 
 // Copies of meshes whose places are only known to the GPU, or change too often to go through the processor. A compute shader
@@ -154,7 +154,7 @@ public:
 	// Makes room. Returns false when that is impossible.
 	bool prepare(Group &r_group, uint32_t p_count);
 	// `p_node` places the copies in the world and `p_object` is where Atom draws the group.
-	void draw(Group &r_group, const Source &p_source, const AtomPlacement &p_placement, const Transform3D &p_node, const Transform3D &p_object, const Transform3D &p_camera);
+	void draw(Group &r_group, const Source &p_source, const AtomPlacement &p_placement, const Transform3D &p_node, const Transform3D &p_object, const Transform3D &p_camera, float p_fixed_scale);
 	void end_frame(uint64_t p_frame);
 
 	void free_group(Group &r_group);

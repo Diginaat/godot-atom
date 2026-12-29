@@ -84,6 +84,8 @@ struct AtomBridgeData {
 	decltype(&speed_atom_probe_viewport_stats) viewport_stats = nullptr;
 	decltype(&speed_atom_scene_viewport_set_antialiasing) viewport_set_antialiasing = nullptr;
 	decltype(&speed_atom_scene_viewport_set_transparent) viewport_set_transparent = nullptr;
+	decltype(&speed_atom_scene_viewport_set_projection) viewport_set_projection = nullptr;
+	decltype(&speed_atom_scene_viewport_set_layers) viewport_set_layers = nullptr;
 	decltype(&speed_atom_scene_viewport_share_depth) viewport_share_depth = nullptr;
 	decltype(&speed_atom_scene_viewport_share_light) viewport_share_light = nullptr;
 	decltype(&speed_atom_scene_viewport_use_light) viewport_use_light = nullptr;
@@ -198,8 +200,7 @@ struct AtomViewportState {
 	int held_slot = -1; // The slot on screen. Atom may not write to it until it has been recycled.
 	uint64_t held_since_frame = 0;
 	bool frame_started = false; // A frame was started in the background and not collected yet.
-	bool start_next = false; // Start one in finish(), with next_camera.
-	SpeedAtomProbeCamera next_camera = {};
+	bool start_next = false; // Start one in finish(), with the camera of this one.
 	SpeedAtomStatus started_status = SPEED_ATOM_OK;
 	uint64_t frames = 0;
 	uint64_t render_usec = 0;
@@ -221,6 +222,26 @@ static SpeedAtomProbeCamera _to_atom_camera(const AtomCamera &p_camera) {
 	camera.near_z = p_camera.z_near;
 	camera.far_z = p_camera.z_far;
 	return camera;
+}
+
+static SpeedAtomStatus _set_camera(const AtomBridgeData &p_data, void *p_viewport, const AtomCamera &p_camera) {
+	// Where the sides of the view are at a distance of 1, or everywhere for an orthogonal one.
+	const Projection &projection = p_camera.projection;
+	const auto get_side = [&](int p_axis, real_t p_edge) {
+		return float((p_edge + (p_camera.orthogonal ? -projection.columns[3][p_axis] : projection.columns[2][p_axis])) / projection.columns[p_axis][p_axis]);
+	};
+	const float x[2] = { get_side(0, -1.0), get_side(0, 1.0) };
+	const float y[2] = { get_side(1, -1.0), get_side(1, 1.0) };
+	const float sides[4] = { MIN(x[0], x[1]), MAX(x[0], x[1]), MIN(y[0], y[1]), MAX(y[0], y[1]) };
+	SpeedAtomStatus status = p_data.viewport_set_projection(p_data.instance, p_viewport, p_camera.orthogonal, sides);
+	if (status == SPEED_ATOM_OK) {
+		status = p_data.viewport_set_layers(p_data.instance, p_viewport, p_camera.visible_layers);
+	}
+	if (status == SPEED_ATOM_OK) {
+		const SpeedAtomProbeCamera camera = _to_atom_camera(p_camera);
+		status = p_data.viewport_set_camera(p_data.instance, p_viewport, &camera);
+	}
+	return status;
 }
 
 // Accepts res:// and user:// paths, absolute paths, and a leading %VARIABLE%.
@@ -282,6 +303,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats") ||
 			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing") ||
 			!data.load_symbol(data.viewport_set_transparent, "speed_atom_scene_viewport_set_transparent") ||
+			!data.load_symbol(data.viewport_set_projection, "speed_atom_scene_viewport_set_projection") ||
+			!data.load_symbol(data.viewport_set_layers, "speed_atom_scene_viewport_set_layers") ||
 			!data.load_symbol(data.viewport_share_depth, "speed_atom_scene_viewport_share_depth") ||
 			!data.load_symbol(data.viewport_share_light, "speed_atom_scene_viewport_share_light") ||
 			!data.load_symbol(data.viewport_use_light, "speed_atom_scene_viewport_use_light") ||
@@ -637,7 +660,7 @@ RID AtomViewport::finish() {
 		state->held_since_frame = state->new_frame_number;
 		state->light_has_frame = state->has_light;
 		state->frames++;
-		if (data.thread.is_started() && state->start_next && data.viewport_set_camera(data.instance, state->viewport, &state->next_camera) == SPEED_ATOM_OK) {
+		if (data.thread.is_started() && state->start_next && _set_camera(data, state->viewport, started_camera) == SPEED_ATOM_OK) {
 			state->frame_started = true;
 			data.start_frame(state->viewport, &state->started_status);
 		}
@@ -703,7 +726,6 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
 	data.timeline.mark(data.device.Get(), data.queue.Get(), "godot_end"); // Of the previous frame.
-	const SpeedAtomProbeCamera camera = _to_atom_camera(p_camera);
 	data.wait_idle();
 	if (p_needs_depth && !state->depth_requested) {
 		_share_depth();
@@ -743,7 +765,7 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 		status = state->started_status;
 		frame_camera = started_camera;
 	} else {
-		status = data.viewport_set_camera(data.instance, state->viewport, &camera);
+		status = _set_camera(data, state->viewport, p_camera);
 		if (status == SPEED_ATOM_OK) {
 			status = data.viewport_request_frame(data.instance, state->viewport);
 		}
@@ -779,7 +801,6 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 	}
 	// A frame with pauses is not started ahead: it would keep Atom waiting until the next frame of Godot.
 	state->start_next = effects == 0;
-	state->next_camera = camera;
 	started_camera = p_camera;
 	return true;
 }

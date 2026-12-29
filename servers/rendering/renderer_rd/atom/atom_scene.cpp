@@ -1352,7 +1352,7 @@ void AtomScene::_draw_copies() {
 		world->copies->prepare(p_mesh.group, p_source.count);
 	});
 	for_each_mesh([&](CopiedInstance &p_instance, CopiedMesh &p_mesh, const AtomCopies::Source &p_source) {
-		world->copies->draw(p_mesh.group, p_source, p_mesh.placement, p_instance.node, p_instance.object, world->camera);
+		world->copies->draw(p_mesh.group, p_source, p_mesh.placement, p_instance.node, p_instance.object, world->camera, world->fixed_scale);
 	});
 	world->copies->end_frame(frame);
 }
@@ -1363,7 +1363,7 @@ void AtomScene::_update_billboards() {
 		if (!instance) {
 			continue;
 		}
-		const Transform3D transform = E.value.placement.apply(instance->transform, world->camera);
+		const Transform3D transform = E.value.placement.apply(instance->transform, world->camera, world->fixed_scale);
 		if (transform != E.value.sent) {
 			E.value.sent = transform;
 			float rows[12];
@@ -1460,7 +1460,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	if (multimesh.is_null() && placement.follows_camera()) {
 		BillboardEntry &billboard = world->billboards[p_instance];
 		billboard.placement = placement;
-		billboard.sent = placement.apply(instance->transform, world->camera);
+		billboard.sent = placement.apply(instance->transform, world->camera, world->fixed_scale);
 		_store_transform(billboard.sent, description.transform);
 	} else {
 		world->billboards.erase(p_instance);
@@ -2319,7 +2319,7 @@ void AtomScene::_clear_world(World *p_world) {
 	world->scenario = RID();
 }
 
-bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
+bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, float p_fixed_scale, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
 	const bool published = bridge->publish_textures(p_frame);
 	bridge->wait_idle();
 	frame = p_frame;
@@ -2332,6 +2332,7 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 	}
 
 	world->camera = p_camera;
+	world->fixed_scale = p_fixed_scale;
 	_check(api->set_lod_threshold(api->instance, p_lod_threshold), "LOD threshold");
 	// Godot does not report every change of a multimesh, for example not with a custom AABB.
 	for (const KeyValue<RID, MultiMeshState> &E : world->multimesh_instances) {

@@ -1286,6 +1286,7 @@ namespace AZ
             meshDataHandle->RequestUpdate();
 
             meshDataHandle->m_cullable.m_cullData.m_hideFlags |= descriptor.m_hiddenViewUsages;
+            meshDataHandle->m_cullable.m_cullData.m_layers = descriptor.m_layers;
             if (descriptor.m_excludeFromReflectionCubeMaps)
             {
                 meshDataHandle->m_cullable.m_cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
@@ -3101,6 +3102,7 @@ namespace AZ
             }
 
             cullData.m_hideFlags = m_descriptor.m_hiddenViewUsages;
+            cullData.m_layers = m_descriptor.m_layers;
             if (m_descriptor.m_excludeFromReflectionCubeMaps)
             {
                 cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;

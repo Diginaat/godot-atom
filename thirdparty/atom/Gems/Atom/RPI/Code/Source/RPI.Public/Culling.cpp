@@ -328,6 +328,7 @@ namespace AZ
             AZ::TaskGraphEvent* m_taskGraphEvent = nullptr;
             bool m_hasExcludeFrustum = false;
             bool m_applyCameraFrustumIntersectionTest = false;
+            uint32_t m_visibleLayers = ~0u;
 #ifdef AZ_CULL_DEBUG_ENABLED
 
             AuxGeomDrawPtr GetAuxGeomPtr()
@@ -354,6 +355,7 @@ namespace AZ
             worklistData->m_scene = &scene;
             worklistData->m_sceneEntityContextId = GetEntityContextIdForOcclusion(&scene);
             worklistData->m_view = &view;
+            worklistData->m_visibleLayers = scene.GetCullingScene()->GetVisibleLayers();
             worklistData->m_frustum = frustum;
             worklistData->m_fastFrustumTest = FastFrustumTest(frustum);
             worklistData->m_parentJob = parentJob;
@@ -417,6 +419,7 @@ namespace AZ
 
                     if ((c->m_cullData.m_drawListMask & worklistData->m_view->GetDrawListMask()).none() ||
                         c->m_cullData.m_hideFlags & worklistData->m_view->GetUsageFlags() ||
+                        (c->m_cullData.m_layers & worklistData->m_visibleLayers) == 0 ||
                         c->m_isHidden)
                     {
                         continue;

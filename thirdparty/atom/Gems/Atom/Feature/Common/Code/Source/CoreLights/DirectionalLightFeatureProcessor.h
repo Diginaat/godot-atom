@@ -40,6 +40,7 @@ namespace AZ
             CascadeShadowCameraConfiguration();
             ~CascadeShadowCameraConfiguration() = default;
 
+            //! A field of view of zero means an orthographic camera, with the size of the frustum in the configuration.
             void SetBaseConfiguration(const Camera::Configuration& config);
             void SetShadowDepthFar(float depthFar);
 
@@ -49,6 +50,9 @@ namespace AZ
             float GetAspectRatio() const;
             float GetDepthCenter(float depthNear, float depthFar) const;
             float GetDepthCenterRatio() const;
+            bool IsOrthographic() const;
+            //! From the center line to an edge of an orthographic frustum, squared. Zero for a perspective one.
+            float GetOrthographicRadiusSquared() const;
 
             bool HasSameConfiguration(const Camera::Configuration& config) const;
 

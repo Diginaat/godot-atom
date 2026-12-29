@@ -95,7 +95,8 @@ namespace AZ::Render
             uint32_t m_flags = 0;
             float m_lodRadius = 0.0f;
             float m_errorScale = 0.0f;
-            uint32_t m_padding[2] = {};
+            uint32_t m_layers = 0;
+            uint32_t m_padding = 0;
         };
         struct LodData
         {
@@ -182,6 +183,7 @@ namespace AZ::Render
         AZStd::vector<AZStd::unique_ptr<ViewData>> m_viewData;
         AZStd::vector<uint32_t> m_viewSlots; // of the views of this frame, None for those culled on the CPU
         size_t m_viewCount = 0; // that are culled on the GPU in this frame
+        uint32_t m_visibleLayers = ~0u; // in this frame
 
         Data::Instance<RPI::Shader> m_shader;
         const RHI::PipelineState* m_pipelineState = nullptr;

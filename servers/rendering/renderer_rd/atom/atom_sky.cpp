@@ -113,14 +113,14 @@ static const Basis FACE_BASES[6] = {
 };
 
 // The part of a cubemap face that a view sees, in pixels. Empty when it sees nothing of it.
-static Rect2i _get_visible_region(const Basis &p_view, const Vector2 &p_view_size, const Basis &p_face, int p_face_pixels) {
+static Rect2i _get_visible_region(const Basis &p_view, const Vector2 &p_view_size, const Vector2 &p_view_center, const Basis &p_face, int p_face_pixels) {
 	// The directions to the corners of the view, seen from the face. Cutting off what is outside each side of the face leaves a polygon.
 	constexpr int MAX_POINTS = 8; // Every cut adds at most one to the four corners.
 	Vector3 points[MAX_POINTS];
 	const Vector2 corners[4] = { Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1) };
 	int count = 4;
 	for (int i = 0; i < count; i++) {
-		points[i] = p_face.xform_inv(p_view.xform(Vector3(corners[i].x * p_view_size.x, corners[i].y * p_view_size.y, -1.0)));
+		points[i] = p_face.xform_inv(p_view.xform(Vector3(p_view_center.x + corners[i].x * p_view_size.x, p_view_center.y + corners[i].y * p_view_size.y, -1.0)));
 	}
 	const Vector3 sides[4] = { Vector3(1, 0, -1), Vector3(-1, 0, -1), Vector3(0, 1, -1), Vector3(0, -1, -1) };
 	for (const Vector3 &side : sides) {
@@ -415,6 +415,8 @@ bool AtomSky::_draw_background(SkyRD &p_sky, const RenderDataRD *p_render_data, 
 	const RenderSceneDataRD *scene_data = p_render_data->scene_data;
 	// Somewhat larger than the view, because Atom shows the images one frame later.
 	const Vector2 view_size = Vector2(1.0 / Math::abs(scene_data->cam_projection.columns[0][0]), 1.0 / Math::abs(scene_data->cam_projection.columns[1][1])) * 1.2;
+	const Projection &view_projection = scene_data->cam_projection;
+	const Vector2 view_center = Vector2(view_projection.columns[2][0] / view_projection.columns[0][0], view_projection.columns[2][1] / view_projection.columns[1][1]);
 	const Basis view = scene_data->cam_transform.basis.orthonormalized();
 
 	Projection correction;
@@ -444,7 +446,7 @@ bool AtomSky::_draw_background(SkyRD &p_sky, const RenderDataRD *p_render_data, 
 		if (!(dirty_faces & (1 << i))) {
 			continue;
 		}
-		const Rect2i visible = background_ready ? _get_visible_region(view, view_size, FACE_BASES[i], size) : whole_face;
+		const Rect2i visible = background_ready ? _get_visible_region(view, view_size, view_center, FACE_BASES[i], size) : whole_face;
 		if (p_changed && background_ready) {
 			// The sky probably changes in the next frame too, so the rest of the face waits until it stops.
 			if (visible.has_area()) {

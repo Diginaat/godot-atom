@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 25u
+#define SPEED_ATOM_SCENE_VERSION 26u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -610,6 +610,15 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
  * The color stays blended with the background color. TAA must be off, as it does not change the alpha. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_transparent(
     void* instance, void* viewport, uint32_t transparent);
+/* Applies from the next speed_atom_probe_viewport_set_camera of the viewport. sides are left, right, bottom and top of the view: in
+ * metres when it is orthogonal, otherwise at a distance of 1. A perspective view with the same distance on opposite sides only uses
+ * the field of view of the camera and the size of the image. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_projection(
+    void* instance, void* viewport, uint32_t orthogonal, const float sides[4]);
+/* Applies to the following frames of one viewport: it does not show instances without any of these bits in SpeedAtomSceneInstance::layers,
+ * and they have no shadow in it. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_layers(
+    void* instance, void* viewport, uint32_t layers);
 /* From the next frame on, every slot of the viewport also gets the depth of the opaque objects: one R32_FLOAT image per
  * slot, 1 at the near plane and 0 at the far plane. The fences of the slots cover them. out_handles has room for
  * SPEED_ATOM_PROBE_MAX_SLOTS NT handles, which stay owned by the library. */

@@ -41,6 +41,7 @@
 #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
 #include <Atom/RPI.Public/RPISystemInterface.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
+#include <Atom/RPI.Public/Culling.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/View.h>
 #include <Atom/RPI.Reflect/Asset/AssetUtils.h>
@@ -406,6 +407,21 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         }
     };
 
+    // See speed_atom_scene_viewport_set_projection.
+    struct Projection
+    {
+        bool isOrthogonal = false;
+        float sides[4] = { -1.0f, 1.0f, -1.0f, 1.0f }; // left, right, bottom, top
+
+        // Whether it needs more than the field of view of the camera
+        bool IsSpecial() const
+        {
+            const float tolerance = 1.0e-4f;
+            return isOrthogonal || std::abs(sides[0] + sides[1]) > tolerance * (sides[1] - sides[0]) ||
+                std::abs(sides[2] + sides[3]) > tolerance * (sides[3] - sides[2]);
+        }
+    };
+
     // A moment at which the host changes the image, see SpeedAtomSceneEffectImage.
     struct HostEffect
     {
@@ -467,6 +483,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         uint32_t lastError = 0;
         char lastErrorText[kLastErrorTextCap] = { 0 };
         SpeedAtomProbeCamera camera{};
+        Projection projection;
+        uint32_t layers = ~0u; // that it shows
         bool cameraDirty = false;
     };
 
@@ -988,7 +1006,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
     // Sets the current viewport's camera/projection from the v2 camera description (Z-up RH world, +Y forward camera
     // matrix, reverse-Z RH projection). Near/far are used when valid (>0 and far>near), otherwise derived from the
     // loaded scene radius.
-    bool ApplyCamera(LoadedState& loaded, World& world, const SpeedAtomProbeCamera& camera, uint32_t width, uint32_t height)
+    bool ApplyCamera(LoadedState& loaded, World& world, const SpeedAtomProbeCamera& camera, const Projection& projection, uint32_t width, uint32_t height)
     {
         using namespace AZ;
         if (world.view == nullptr)
@@ -1016,7 +1034,21 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         }
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
         Matrix4x4 viewToClip;
-        MakePerspectiveFovMatrixRH(viewToClip, DegToRad(camera.fov_y_deg), aspect, nearPlane, farPlane, true /*reverseDepth*/);
+        const float* sides = projection.sides;
+        const bool isSpecial = projection.IsSpecial();
+        if (projection.isOrthogonal)
+        {
+            MakeOrthographicMatrixRH(viewToClip, sides[0], sides[1], sides[2], sides[3], nearPlane, farPlane, true /*reverseDepth*/);
+        }
+        else if (isSpecial)
+        {
+            MakeFrustumMatrixRH(viewToClip, sides[0] * nearPlane, sides[1] * nearPlane, sides[2] * nearPlane, sides[3] * nearPlane,
+                nearPlane, farPlane, true /*reverseDepth*/);
+        }
+        else
+        {
+            MakePerspectiveFovMatrixRH(viewToClip, DegToRad(camera.fov_y_deg), aspect, nearPlane, farPlane, true /*reverseDepth*/);
+        }
         world.view->SetViewToClipMatrix(viewToClip);
         if (world.hostReady)
         {
@@ -1031,6 +1063,16 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             shadowCamera.m_farClipDistance = farPlane;
             shadowCamera.m_frustumHeight = 2.0f * farPlane * std::tan(shadowCamera.m_fovRadians * 0.5f);
             shadowCamera.m_frustumWidth = shadowCamera.m_frustumHeight * aspect;
+            if (isSpecial)
+            {
+                // Shadows only know views with the camera in the middle, so this is the smallest one around the view.
+                const float halfWidth = AZStd::max(std::abs(sides[0]), std::abs(sides[1]));
+                const float halfHeight = AZStd::max(std::abs(sides[2]), std::abs(sides[3]));
+                const float distance = projection.isOrthogonal ? 1.0f : farPlane;
+                shadowCamera.m_fovRadians = projection.isOrthogonal ? 0.0f : 2.0f * std::atan(halfHeight);
+                shadowCamera.m_frustumWidth = 2.0f * halfWidth * distance;
+                shadowCamera.m_frustumHeight = 2.0f * halfHeight * distance;
+            }
             if (loaded.hasLight)
             {
                 loaded.lightFp->SetCameraConfiguration(loaded.lightHandle, shadowCamera);
@@ -2561,7 +2603,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         }
 
         // Apply the camera for this viewport's aspect ratio.
-        if (!ApplyCamera(*loaded, *viewport->world, viewport->camera, viewport->width, viewport->height))
+        if (!ApplyCamera(*loaded, *viewport->world, viewport->camera, viewport->projection, viewport->width, viewport->height))
         {
             return FailViewportCreate(viewport, inst, SPEED_ATOM_INTERNAL, "camera application failed", err, err_cap);
         }
@@ -2683,6 +2725,37 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
         return SPEED_ATOM_INVALID_ARGUMENT;
     }
     static_cast<Viewport*>(viewport)->transparent = transparent != 0;
+    return SPEED_ATOM_OK;
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_projection(
+    void* instance, void* viewport, uint32_t orthogonal, const float sides[4])
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || sides == nullptr ||
+        !static_cast<Instance*>(instance)->MayCall() || orthogonal > 1)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    if (!IsFiniteFloat(sides[0]) || !IsFiniteFloat(sides[1]) || !IsFiniteFloat(sides[2]) || !IsFiniteFloat(sides[3]) ||
+        !(sides[1] > sides[0]) || !(sides[3] > sides[2]))
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto* vp = static_cast<Viewport*>(viewport);
+    vp->projection.isOrthogonal = orthogonal != 0;
+    std::copy(sides, sides + 4, vp->projection.sides);
+    return SPEED_ATOM_OK;
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_layers(
+    void* instance, void* viewport, uint32_t layers)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) ||
+        !static_cast<Instance*>(instance)->MayCall())
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    static_cast<Viewport*>(viewport)->layers = layers;
     return SPEED_ATOM_OK;
 }
 
@@ -2944,7 +3017,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         }
         if (vp->cameraDirty)
         {
-            if (!ApplyCamera(*loaded, world, vp->camera, vp->width, vp->height))
+            if (!ApplyCamera(*loaded, world, vp->camera, vp->projection, vp->width, vp->height))
             {
                 RecordViewportError(vp, SPEED_ATOM_INTERNAL, "camera application failed");
                 return SPEED_ATOM_INTERNAL;
@@ -2955,6 +3028,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         ID3D12CommandQueue* atomQueue =
             loaded->dx12Device->GetCommandQueueContext().GetCommandQueue(AZ::RHI::HardwareQueueClass::Graphics).GetPlatformQueue();
         g_timeline.mark(loaded->d3dDevice, atomQueue, "atom_begin");
+        world.scene->GetCullingScene()->SetVisibleLayers(vp->layers);
         ApplyMultisampling(*inst);
         const double start = g_profile.enabled ? NowMs() : 0.0;
         world.host.CompileMaterials();

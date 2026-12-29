@@ -50,7 +50,7 @@ namespace AZ
 
             constexpr float MinFovY = Constants::Pi / 1e4f;
             constexpr float MaxFovY = Constants::Pi - MinFovY;
-            if (baseConfig.m_fovRadians < MinFovY)
+            if (baseConfig.m_fovRadians < MinFovY && !IsOrthographic())
             {
                 AZ_Error("CameraConfiguration", false, "FoV must be positive.");
                 m_baseConfiguration.m_fovRadians = MinFovY;
@@ -87,7 +87,8 @@ namespace AZ
 
         float CascadeShadowCameraConfiguration::GetDepthFar() const
         {
-            return GetMin(m_baseConfiguration.m_farClipDistance, m_shadowDepthFar);
+            // An orthographic camera is often far away from everything it shows.
+            return IsOrthographic() ? m_baseConfiguration.m_farClipDistance : GetMin(m_baseConfiguration.m_farClipDistance, m_shadowDepthFar);
         }
 
         float CascadeShadowCameraConfiguration::GetAspectRatio() const
@@ -117,6 +118,18 @@ namespace AZ
         {
             AZ_Assert(m_depthCenterRatio > 0.f, "m_depthCenterRatio has not been initialized.");
             return m_depthCenterRatio;
+        }
+
+        bool CascadeShadowCameraConfiguration::IsOrthographic() const
+        {
+            return m_baseConfiguration.m_fovRadians == 0.0f;
+        }
+
+        float CascadeShadowCameraConfiguration::GetOrthographicRadiusSquared() const
+        {
+            const float width = m_baseConfiguration.m_frustumWidth;
+            const float height = m_baseConfiguration.m_frustumHeight;
+            return IsOrthographic() ? 0.25f * (width * width + height * height) : 0.0f;
         }
 
         bool CascadeShadowCameraConfiguration::HasSameConfiguration(const Camera::Configuration& config) const
@@ -1104,7 +1117,7 @@ namespace AZ
                     // where dF is depthFar, fov is FoVY, ar is aspectRatio,
                     // and depthCenterRatio is CameraConfiguration::m_depthCenterRatio.
                     const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
-                        depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1);
+                        depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1) + cameraConfig.GetOrthographicRadiusSquared();
                     property.m_entireFrustumRadius = sqrtf(r2);
                     property.m_entireFrustumCenterLocal = Vector3::CreateAxisY(depthCenter);
                 }
@@ -1364,6 +1377,17 @@ namespace AZ
                         farDepth = GetMax(farDepth, property.m_defaultFarDepths[index]);
                         segmentIt.second[index].m_borderFarDepth = farDepth;
                     }
+                    const CascadeShadowCameraConfiguration& cameraConfig = GetCameraConfiguration(handle, segmentIt.first);
+                    if (cameraConfig.IsOrthographic() && farDepth > 0.0f)
+                    {
+                        // The same parts of the whole depth of the view
+                        const float nearDepth = cameraConfig.GetDepthNear();
+                        const float scale = (cameraConfig.GetDepthFar() - nearDepth) / farDepth;
+                        for (uint16_t index = 0; index < cascadeCount; ++index)
+                        {
+                            segmentIt.second[index].m_borderFarDepth = nearDepth + segmentIt.second[index].m_borderFarDepth * scale;
+                        }
+                    }
                 }
             }
 
@@ -1610,7 +1634,7 @@ namespace AZ
                 // Then the local position of the center is (0, depthCenter, 0).
                 // The distance between the center and any vertex is the radius.
                 const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
-                    depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1);
+                    depthFar * depthFar * (cameraConfig.GetDepthCenterRatio() - 1) + cameraConfig.GetOrthographicRadiusSquared();
                 return sqrtf(r2);
             }
             else
@@ -1652,6 +1676,10 @@ namespace AZ
             const Vector3& cameraUp = cameraTransform.GetBasis(2);
             const Vector3 cameraToBoundaryCenter = boundaryCenter - cameraTransform.GetTranslation();
             const float cameraDepthNear = cameraConfiguration.GetDepthNear();
+            if (cameraConfiguration.IsOrthographic())
+            {
+                return boundaryCenter;
+            }
 
             // 1. Calculation of cameraDiffVecFromCamera,
             // which is the vector on XY plane

@@ -68,6 +68,8 @@ namespace AZ
                 //! Will hide this object if any of the hideFlags match the View's usage flags. Useful to hide objects from certain Views.
                 //! Set to all 0's if you don't want to hide the object from any Views.
                 RPI::View::UsageFlags m_hideFlags = RPI::View::UsageNone;
+                //! The object is hidden while it has none of the bits of CullingScene::SetVisibleLayers().
+                uint32_t m_layers = ~0u;
 
                 //! ID of the entity owning this cullable (optional)
                 AZ::EntityId m_entityId{ AZ::EntityId::InvalidEntityId };
@@ -308,6 +310,10 @@ namespace AZ
             //! Is not thread-safe, so call this from the main thread outside of Begin/EndCulling()
             void UnregisterCullable(Cullable& cullable);
 
+            //! Hides objects without any of these bits from all views of the following frames, also from those for shadows.
+            void SetVisibleLayers(uint32_t layers) { m_visibleLayers = layers; }
+            uint32_t GetVisibleLayers() const { return m_visibleLayers; }
+
             //! Views with View::IsCulledOnGpu() skip objects for which this is set, because something else adds those to the view.
             void SetCulledOnGpu(Cullable& cullable, bool isCulledOnGpu);
             //! The number of objects that views with View::IsCulledOnGpu() do not skip.
@@ -342,6 +348,7 @@ namespace AZ
             AZStd::concurrency_checker m_cullDataConcurrencyCheck;
             OcclusionPlaneVector m_occlusionPlanes;
             BeginCullingCallback m_beginCullingCallback;
+            uint32_t m_visibleLayers = ~0u;
             // The registered objects that are not culled on the GPU
             AZStd::vector<AzFramework::VisibilityEntry*> m_cpuEntries;
             AZStd::mutex m_cpuEntriesMutex;
