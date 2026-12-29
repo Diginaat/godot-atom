@@ -17,6 +17,211 @@ index 273ab6c99f..9a2f5dea98 100644
          // Save the previous "are threads allowed to have per-thread locale?" setting:
          m_previousThreadLocalSetting = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
  
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material b/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material
+new file mode 100644
+index 0000000000..b8f0e26eb0
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material
+@@ -0,0 +1,4 @@
++{
++    "materialType": "Materials/Types/HostShader.materialtype",
++    "materialTypeVersion": 1
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
+new file mode 100644
+index 0000000000..2fb01c85df
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++#include <Atom/Features/PBR/LightingOptions.azsli>
++#include <Atom/Features/PBR/AlphaUtils.azsli>
++#include <Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/SilhouetteBlockerInput.azsli>
++
++#define EvaluateVertexGeometry EvaluateVertexGeometry_HostShader
++#define EvaluatePixelGeometry EvaluatePixelGeometry_HostShader
++#include <Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli>
++
++#if MATERIALPIPELINE_SHADER_HAS_PIXEL_STAGE
++
++    Surface EvaluateSurface(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
++    {
++        const HostFragment f = EvaluateHostFragment(IN, SV, geoData, params);
++
++        Surface surface = (Surface)0;
++        surface.position = geoData.positionWS;
++        surface.vertexNormal = geoData.vertexNormal;
++        surface.normal = real3(normalize(HostToWorld(f.normal)));
++        surface.lightingChannels = GetLightingChannelMask(SV);
++        surface.roughnessLinear = real(saturate(f.roughness));
++        surface.CalculateRoughnessA();
++        surface.alpha = real(saturate(f.alpha));
++        surface.diffuseAmbientOcclusion = real(f.ambientOcclusion);
++        surface.specularOcclusion = real(f.ambientOcclusion);
++
++        const real3 baseColor = real3(TransformColor(f.albedo, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg));
++        const real3 emission = real3(TransformColor(f.emission, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg));
++        surface.emissiveLighting = emission;
++        // Without any light the emission is the color of the surface. Black does not reflect anything.
++        const bool isLit = o_enableDirectionalLights || o_enablePunctualLights || o_enableIBL;
++        if(isLit)
++        {
++            surface.SetAlbedoAndSpecularF0(baseColor, real(f.specular), real(saturate(f.metallic)));
++        }
++        else
++        {
++            surface.SetAlbedoAndSpecularF0(real3(0, 0, 0), real(0), real(0));
++            surface.emissiveLighting += baseColor;
++        }
++        if(o_opacity_mode == OpacityMode::Blended)
++        {
++            surface.emissiveLighting *= surface.alpha;
++        }
++        surface.opacityAffectsSpecularFactor = real(1.0);
++        return surface;
++    }
++
++    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli>
++
++#elif MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
++
++    void EvaluateSurface(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
++    {
++        EvaluateHostFragment(IN, SV, geoData, params);
++    }
++
++#endif
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.materialtype b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.materialtype
+new file mode 100644
+index 0000000000..400affb7cb
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.materialtype
+@@ -0,0 +1,68 @@
++{
++    "description": "Material type for shaders of the host, which replaces the code in HostShader_Hooks.azsli.",
++    "version": 1,
++    "propertyLayout": {
++        "propertyGroups": [
++            {
++                "name": "host",
++                "displayName": "Host",
++                "description": "The values that belong to the shader of the host.",
++                "properties": [
++                    {
++                        "name": "buffer",
++                        "displayName": "Buffer",
++                        "description": "Bindless index of the buffer with the values and textures of the material.",
++                        "type": "UInt",
++                        "defaultValue": 0,
++                        "connection": {
++                            "type": "ShaderInput",
++                            "name": "m_hostBuffer"
++                        }
++                    }
++                ]
++            },
++            {
++                "name": "opacity",
++                "displayName": "Opacity",
++                "description": "How the surface covers what is behind it.",
++                "properties": [
++                    {
++                        "name": "mode",
++                        "displayName": "Opacity Mode",
++                        "description": "Cutout is for shaders that discard pixels.",
++                        "type": "Enum",
++                        "enumValues": [ "Opaque", "Cutout", "Blended", "TintedTransparent" ],
++                        "defaultValue": "Opaque",
++                        "connection": {
++                            "type": "ShaderOption",
++                            "name": "o_opacity_mode"
++                        }
++                    }
++                ],
++                "functors": [
++                    {
++                        "type": "Lua",
++                        "args": {
++                            "file": "Materials/Types/StandardPBR_HandleOpacityMode.lua"
++                        }
++                    }
++                ]
++            },
++            {
++                "$import": "MaterialInputs/GeneralCommonPropertyGroup.json"
++            },
++            {
++                "$import": "MaterialInputs/SilhouetteBlockerPropertyGroup.json"
++            }
++        ]
++    },
++    "lightingModel": "Standard",
++    "materialShaderDefines": "HostShader_Defines.azsli",
++    "materialShaderCode": "HostShader.azsli",
++    "functors": [
++    ],
++    "uvNameMap": {
++        "UV0": "Tiled",
++        "UV1": "Unwrapped"
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader_Defines.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader_Defines.azsli
+new file mode 100644
+index 0000000000..398f26ef93
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader_Defines.azsli
+@@ -0,0 +1,42 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++// The host prepares the whole surface.
++#define ENABLE_PARALLAX 0
++#define ENABLE_DEBUG_MODIFY_OUTPUT 0
++
++#include <Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/UvSetCount.azsli>
++
++#define PIPELINE_HAS_OBJECT_SRG 1
++#define PIPELINE_HAS_DRAW_SRG 1
++#include <Atom/Features/PBR/DefaultObjectSrg.azsli>
++#include <Atom/RPI/ShaderResourceGroups/DefaultDrawSrg.azsli>
++
++#include MATERIAL_PARAMETERS_AZSLI_FILE_PATH
++#include <Atom/Features/Materials/MaterialSrg.azsli>
++
++// The code of the host may need all vertex data in every pass.
++#include <Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_VertexData.azsli>
++#if MATERIALPIPELINE_USES_PREV_VERTEX_POSITION
++#define MATERIAL_USES_VERTEX_PREV_POSITION 1
++#endif
++#define MATERIAL_USES_HOST_SHADER 1
++
++#include <scenesrg_all.srgi>
++#include <Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli>
++
++#if MATERIALPIPELINE_SHADER_HAS_PIXEL_STAGE
++    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_PixelGeometryData.azsli>
++    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli>
++    #include <Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_LightingData.azsli>
++    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli>
++#elif MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
++    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_PixelGeometryData.azsli>
++#endif
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/DepthExport.pass b/Gems/Atom/Feature/Common/Assets/Passes/DepthExport.pass
 new file mode 100644
 index 0000000000..d561ac8bf6
@@ -615,6 +820,41 @@ index 5e95eb7e24..b9c4fb740e 100644
      if(o_meshInstancingIsEnabled)
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli
+index 032e7f38a5..07197023f3 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli
+@@ -69,6 +69,10 @@
+ #ifndef MATERIAL_USES_VERTEX_BLENDMASK 
+ #define MATERIAL_USES_VERTEX_BLENDMASK 0
+ #endif
++// For HostShader.materialtype, which defines HostVaryings.
++#ifndef MATERIAL_USES_HOST_SHADER
++#define MATERIAL_USES_HOST_SHADER 0
++#endif
+ 
+ #if MATERIAL_USES_VERTEX_COLOR && MATERIAL_USES_VERTEX_BLENDMASK
+ #error("Only one of MATERIAL_USES_VERTEX_BLENDMASK and MATERIAL_USES_VERTEX_COLOR can be active at once")
+@@ -128,6 +132,9 @@ struct VsInput_ForwardPass
+     // There is a soft naming convention that associates this with o_blendMask_isBound, which will be set to true whenever m_optional_blendMask is available.
+     float4 m_optional_blendMask : COLOR0;
+ #endif
++#if MATERIAL_USES_HOST_SHADER
++    uint vertexId : SV_VertexID;
++#endif
+ 
+ };
+ 
+@@ -184,6 +191,9 @@ struct VsOutput_ForwardPass
+ #if MATERIAL_USES_VERTEX_BLENDMASK
+     float4 blendFactors: UV8;
+ #endif
++#if MATERIAL_USES_HOST_SHADER
++    HostVaryings varyings : HOST0;
++#endif
+ 
+     // instanceId is only required for InstancedRendering with the ForwardPass
+     uint m_instanceId : SV_InstanceID;
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli
 new file mode 100644
 index 0000000000..5c12281d5a
@@ -762,10 +1002,10 @@ index 0000000000..5c12281d5a
 +    return (dither - 0.5) / 255.0;
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
-index 8cdc5bbfa2..e2d5381589 100644
+index 8cdc5bbfa2..1294cd5328 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
-@@ -32,6 +32,11 @@ partial ShaderResourceGroup SceneSrg
+@@ -32,6 +32,16 @@ partial ShaderResourceGroup SceneSrg
      StructuredBuffer<ObjectToWorld> m_objectToWorldBuffer;
      StructuredBuffer<NormalToWorld> m_objectToWorldInverseTransposeBuffer;
      StructuredBuffer<ObjectToWorld> m_objectToWorldHistoryBuffer;
@@ -774,10 +1014,140 @@ index 8cdc5bbfa2..e2d5381589 100644
 +    // the rows of its transform to the space of the object, its color, the same rows for the previous frame, and what is
 +    // added to (xy) and first multiplied with (zw) its texture coordinates.
 +    Texture2D<float4> m_hostCopies;
++
++    // For the shaders of the host, see HostShader.materialtype: its clock in seconds for this (x) and the previous frame (y), and the
++    // bindless index of the buffer with the values that all these shaders share.
++    float2 m_hostTime;
++    uint m_hostGlobals;
      
      TextureCube m_specularEnvMap;
      TextureCube m_diffuseEnvMap;
-@@ -96,6 +101,34 @@ partial ShaderResourceGroup SceneSrg
+@@ -58,6 +68,124 @@ partial ShaderResourceGroup SceneSrg
+ 
+     // --- Samplers ---
+ 
++    // Everything that the shaders of the host can ask for.
++    Sampler m_hostSamplerNearestClamp
++    {
++        MinFilter = Point;
++        MagFilter = Point;
++        MipFilter = Point;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++        MaxLOD = 0.0;
++    };
++    Sampler m_hostSamplerLinearClamp
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Point;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++        MaxLOD = 0.0;
++    };
++    Sampler m_hostSamplerNearestMipmapClamp
++    {
++        MinFilter = Point;
++        MagFilter = Point;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++    Sampler m_hostSamplerLinearMipmapClamp
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++    Sampler m_hostSamplerNearestMipmapAnisotropicClamp
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++        MaxAnisotropy = 4;
++    };
++    Sampler m_hostSamplerLinearMipmapAnisotropicClamp
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++        MaxAnisotropy = 4;
++    };
++    Sampler m_hostSamplerNearestRepeat
++    {
++        MinFilter = Point;
++        MagFilter = Point;
++        MipFilter = Point;
++        AddressU = Wrap;
++        AddressV = Wrap;
++        AddressW = Wrap;
++        MaxLOD = 0.0;
++    };
++    Sampler m_hostSamplerLinearRepeat
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Point;
++        AddressU = Wrap;
++        AddressV = Wrap;
++        AddressW = Wrap;
++        MaxLOD = 0.0;
++    };
++    Sampler m_hostSamplerNearestMipmapRepeat
++    {
++        MinFilter = Point;
++        MagFilter = Point;
++        MipFilter = Linear;
++        AddressU = Wrap;
++        AddressV = Wrap;
++        AddressW = Wrap;
++    };
++    Sampler m_hostSamplerLinearMipmapRepeat
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Wrap;
++        AddressV = Wrap;
++        AddressW = Wrap;
++    };
++    Sampler m_hostSamplerNearestMipmapAnisotropicRepeat
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Wrap;
++        AddressV = Wrap;
++        AddressW = Wrap;
++        MaxAnisotropy = 4;
++    };
++    Sampler m_hostSamplerLinearMipmapAnisotropicRepeat
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Wrap;
++        AddressV = Wrap;
++        AddressW = Wrap;
++        MaxAnisotropy = 4;
++    };
++
+     Sampler m_samplerEnv
+     {
+         AddressU = Wrap;
+@@ -96,6 +224,34 @@ partial ShaderResourceGroup SceneSrg
              m_objectToWorldHistoryBuffer[objectId].m_transform[2],
              float4(0, 0, 0, 1));
      }
@@ -1092,6 +1462,249 @@ index b5fb88f37a..259d812f05 100644
  #endif // MATERIAL_USES_VERTEX_COLOR
      return output;
  }
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
+new file mode 100644
+index 0000000000..30fa53f3ed
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
+@@ -0,0 +1,127 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++#include <viewsrg_all.srgi>
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++
++// Atom has Z up and the host Y up.
++float4x4 WorldToHost(float4x4 m)
++{
++    return float4x4(m[0], m[2], -m[1], m[3]);
++}
++
++float3 WorldToHost(float3 v)
++{
++    return float3(v.x, v.z, -v.y);
++}
++
++float3 HostToWorld(float3 v)
++{
++    return float3(v.x, -v.z, v.y);
++}
++
++float4x4 GetHostViewMatrix()
++{
++    const float4x4 m = transpose(ViewSrg::m_viewMatrix);
++    return transpose(float4x4(m[0], m[2], -m[1], m[3]));
++}
++
++HostVertex GetHostVertex(VsInput IN, VsSystemValues SV)
++{
++    HostVertex v = (HostVertex)0;
++    v.position = IN.position;
++    v.normal = IN.normal;
++    v.tangent = IN.tangent;
++    v.uv = IN.uv0;
++    v.uv2 = IN.uv1;
++    v.color = o_color0_isBound ? IN.m_optional_color0 : float4(1, 1, 1, 1);
++    v.vertexId = IN.vertexId;
++    v.instanceId = SV.m_instanceId;
++#if defined(PIPELINE_HAS_HOST_COPIES)
++    if(IsHostCopy())
++    {
++        v.color *= SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 3);
++        const float4 copyUv = SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 7);
++        v.uv = v.uv * copyUv.zw + copyUv.xy;
++    }
++#endif
++    v.time = SceneSrg::m_hostTime.x;
++    v.model = WorldToHost(GetObjectToWorldMatrix(SV));
++    v.view = GetHostViewMatrix();
++    v.projection = ViewSrg::m_projectionMatrix;
++    v.inverseView = WorldToHost(ViewSrg::m_viewMatrixInverse);
++    return v;
++}
++
++VsOutput EvaluateVertexGeometry_HostShader(VsInput IN, VsSystemValues SV, const MaterialParameters params)
++{
++    HostVertex v = GetHostVertex(IN, SV);
++    HostVaryings varyings = (HostVaryings)0;
++    HostVertexShader(v, varyings, params.m_hostBuffer);
++
++    VsOutput output;
++    output.worldPosition = HostToWorld(v.worldPosition);
++    output.position = v.hasClipPosition ? v.clipPosition : mul(GetViewProjectionMatrix(SV), float4(output.worldPosition, 1.0));
++    output.localPosition = v.position;
++    output.normal = HostToWorld(v.worldNormal);
++    output.tangent = float4(HostToWorld(v.worldTangent.xyz), v.worldTangent.w);
++    output.uvs[0] = v.uv;
++    output.uvs[1] = v.uv2;
++    output.color0 = v.color;
++    output.varyings = varyings;
++#if MATERIAL_USES_VERTEX_PREV_POSITION
++    HostVertex prev = GetHostVertex(IN, SV);
++    if(o_prevPosition_isBound)
++    {
++        prev.position = IN.m_optional_prevPosition;
++    }
++    prev.time = SceneSrg::m_hostTime.y;
++    prev.model = WorldToHost(GetObjectToWorldMatrixPrev(SV));
++    HostVertexShader(prev, varyings, params.m_hostBuffer);
++    output.worldPosPrev = HostToWorld(prev.worldPosition);
++#endif
++    return output;
++}
++
++#if MATERIALPIPELINE_SHADER_HAS_PIXEL_STAGE || MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
++
++PixelGeometryData EvaluatePixelGeometry_HostShader(VsOutput IN, VsSystemValues SV, bool isFrontFace, const MaterialParameters params)
++{
++    PixelGeometryData geoData = (PixelGeometryData)0;
++    geoData.positionWS = IN.worldPosition;
++    geoData.vertexNormal = real3(normalize(IN.normal)) * (isFrontFace ? 1.0 : -1.0);
++    geoData.uvs = IN.uvs;
++    geoData.isFrontFace = isFrontFace;
++    return geoData;
++}
++
++// Runs the code of the host, which discards the pixels that it does not want.
++HostFragment EvaluateHostFragment(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
++{
++    HostFragment f = (HostFragment)0;
++    f.worldPosition = WorldToHost(IN.worldPosition);
++    f.worldNormal = WorldToHost(float3(geoData.vertexNormal));
++    f.worldTangent = float4(WorldToHost(IN.tangent.xyz), IN.tangent.w);
++    f.uv = IN.uvs[0];
++    f.uv2 = IN.uvs[1];
++    f.color = IN.color0;
++    f.fragCoord = IN.position;
++    f.isFrontFace = geoData.isFrontFace;
++    f.time = SceneSrg::m_hostTime.x;
++    f.model = WorldToHost(GetObjectToWorldMatrix(SV));
++    f.view = GetHostViewMatrix();
++    f.projection = ViewSrg::m_projectionMatrix;
++    f.inverseView = WorldToHost(ViewSrg::m_viewMatrixInverse);
++    f.normal = f.worldNormal;
++    HostFragmentShader(f, IN.varyings, params.m_hostBuffer);
++    return f;
++}
++
++#endif
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli
+new file mode 100644
+index 0000000000..47c6705bf1
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli
+@@ -0,0 +1,104 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++// The places where the host puts its own shader code. All matrices and vectors are in the space of the host: Y up, and looking along -Z
++// in view space.
++//
++// The code cannot be compiled here. The host replaces the bodies of HostVertexShader and HostFragmentShader and the members of
++// HostVaryings in the HLSL that azslc makes of this file, so the names in this file have to stay the same.
++
++// What the vertex shader passes on to the fragment shader, besides the usual vertex data.
++struct HostVaryings
++{
++    float4 placeholder : HOST0;
++};
++
++struct HostVertex
++{
++    float3 position;            // in the space of the object
++    float3 normal;
++    float4 tangent;             // w is the direction of the bitangent
++    float2 uv;
++    float2 uv2;
++    float4 color;
++    float4 instanceCustom;
++    uint vertexId;
++    uint instanceId;
++    float time;
++    float4x4 model;
++    float4x4 view;
++    float4x4 projection;
++    float4x4 inverseView;
++    // Results in world space.
++    float3 worldPosition;
++    float3 worldNormal;
++    float4 worldTangent;
++    float4 clipPosition;
++    bool hasClipPosition;       // otherwise it follows from worldPosition
++};
++
++struct HostFragment
++{
++    float3 worldPosition;
++    float3 worldNormal;
++    float4 worldTangent;
++    float2 uv;
++    float2 uv2;
++    float4 color;
++    float4 fragCoord;
++    bool isFrontFace;
++    float time;
++    float4x4 model;
++    float4x4 view;
++    float4x4 projection;
++    float4x4 inverseView;
++    // Results. The colors are linear sRGB, the normal is in world space.
++    float3 albedo;
++    float3 emission;
++    float3 normal;
++    float metallic;
++    float roughness;
++    float specular;
++    float ambientOcclusion;
++    float alpha;
++};
++
++// Only keeps every resource that the code of the host may use visible to both stages.
++float4 UseHostResources(uint buffer, float2 uv)
++{
++    float4 result = asfloat(Bindless::GetByteAddressBuffer(buffer).Load4(0));
++    result += asfloat(Bindless::GetByteAddressBuffer(SceneSrg::m_hostGlobals).Load4(0));
++    result += SceneSrg::m_hostTime.xyxy;
++    const Texture2D<float4> image = Bindless::GetTexture2D(buffer);
++    result += Bindless::GetTextureCube(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearClamp, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapClamp, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapClamp, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapAnisotropicClamp, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapAnisotropicClamp, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestRepeat, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearRepeat, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapRepeat, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapRepeat, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapAnisotropicRepeat, uv, 0);
++    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapAnisotropicRepeat, uv, 0);
++    return result;
++}
++
++void HostVertexShader(inout HostVertex v, inout HostVaryings varyings, uint buffer)
++{
++    v.worldPosition = UseHostResources(buffer, v.uv).xyz;
++}
++
++void HostFragmentShader(inout HostFragment f, HostVaryings varyings, uint buffer)
++{
++    f.albedo = UseHostResources(buffer, f.uv).xyz;
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli
 index 122d741903..af7f0d3aea 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli
@@ -2457,10 +3070,21 @@ index 5d28927e44..cf16667e5f 100644
      
  #if HAS_LINEAR_DEPTH
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..8c8a20906f 100644
+index 89be0f5315..774b7b36ec 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-@@ -121,6 +121,7 @@ set(FILES
+@@ -74,6 +74,10 @@ set(FILES
+     Materials/Types/StandardMultilayerPBR_ClearCoatEnableFeature.lua
+     Materials/Types/StandardMultilayerPBR_Displacement.lua
+     Materials/Types/StandardMultilayerPBR_LayerEnable.lua
++    Materials/HostShader.material
++    Materials/Types/HostShader.azsli
++    Materials/Types/HostShader.materialtype
++    Materials/Types/HostShader_Defines.azsli
+     Materials/Types/StandardPBR.azsli
+     Materials/Types/StandardPBR_Defines.azsli
+     Materials/Types/StandardPBR.materialtype
+@@ -121,6 +125,7 @@ set(FILES
      Passes/DepthOfFieldReadBackFocusDepth.pass
      Passes/DepthOfFieldWriteFocusDepthFromGpu.pass
      Passes/DepthParent.pass
@@ -2468,7 +3092,7 @@ index 89be0f5315..8c8a20906f 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +147,7 @@ set(FILES
+@@ -146,6 +151,7 @@ set(FILES
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
@@ -2476,7 +3100,7 @@ index 89be0f5315..8c8a20906f 100644
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +209,7 @@ set(FILES
+@@ -207,6 +213,7 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -2484,7 +3108,7 @@ index 89be0f5315..8c8a20906f 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -366,6 +369,7 @@ set(FILES
+@@ -366,6 +373,7 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -2492,7 +3116,16 @@ index 89be0f5315..8c8a20906f 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -646,8 +650,11 @@ set(FILES
+@@ -500,6 +508,8 @@ set(FILES
+     Shaders/Materials/Skin/Skin_SurfaceEval.azsli
+     Shaders/Materials/Skin/Skin_VertexData.azsli
+     Shaders/Materials/Skin/Skin_VertexEval.azsli
++    Shaders/Materials/HostShader/HostShader_Eval.azsli
++    Shaders/Materials/HostShader/HostShader_Hooks.azsli
+     Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
+     Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
+     Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
+@@ -646,8 +656,11 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -5234,6 +5867,35 @@ index f1de7b3eff..453de3ebf2 100644
              MatrixChangedEvent m_onWorldToClipMatrixChange;
              MatrixChangedEvent m_onWorldToViewMatrixChange;
  
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Material/ShaderCollection.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Material/ShaderCollection.h
+index 380d9e16b3..72dea81d5f 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Material/ShaderCollection.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Material/ShaderCollection.h
+@@ -117,6 +117,9 @@ namespace AZ
+                 //! will be updated too.
+                 void TryReplaceShaderAsset(const Data::Asset<ShaderAsset>& newShaderAsset);
+ 
++                //! Uses another shader asset with the same shader options, such as one from ShaderAssetCreator::CloneWithRootVariant().
++                void SetShaderAsset(const Data::Asset<ShaderAsset>& shaderAsset);
++
+                 // Returns true if was able to initialized the non-serialized @m_shaderOptionGroup.
+                 // Only returns false if @m_shaderAsset is not ready.
+                 bool InitializeShaderOptionGroup();
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Shader/ShaderAssetCreator.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Shader/ShaderAssetCreator.h
+index b2ed564f88..0f9ffcb072 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Shader/ShaderAssetCreator.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Reflect/Shader/ShaderAssetCreator.h
+@@ -99,6 +99,10 @@ namespace AZ
+                        const ShaderSupervariants& supervariants,
+                        const AZStd::vector<RHI::ShaderPlatformInterface*>& platformInterfaces);
+ 
++            //! Clones an existing ShaderAsset for the active RHI API, with other code in every supervariant.
++            void CloneWithRootVariant(
++                const Data::AssetId& assetId, const ShaderAsset& sourceShaderAsset, const Data::Asset<ShaderVariantAsset>& rootVariantAsset);
++
+         private:
+ 
+             // Shader variants will use this draw list when they don't specify one.
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 index 6393f30eb8..82dd1c813a 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
@@ -5330,3 +5992,50 @@ index fe5ca72abb..1ce3c9a4a9 100644
          }
  
          void View::ClearFlags(uint32_t flags)
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
+index 2d8d507fa8..c6b221bfec 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
+@@ -296,6 +296,14 @@ namespace AZ
+             return m_shaderOptionGroup;
+         }
+ 
++        void ShaderCollection::Item::SetShaderAsset(const Data::Asset<ShaderAsset>& shaderAsset)
++        {
++            AZ_Assert(
++                shaderAsset->GetShaderOptionGroupLayout()->GetHash() == m_shaderAsset->GetShaderOptionGroupLayout()->GetHash(),
++                "The shader options have to stay the same");
++            m_shaderAsset = shaderAsset;
++        }
++
+         bool ShaderCollection::Item::InitializeShaderOptionGroup()
+         {
+             if (!m_shaderAsset.IsReady())
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp
+index 2c7d7b11e9..d72974f431 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp
+@@ -489,5 +489,23 @@ namespace AZ
+                 }
+             }
+         }
++
++        void ShaderAssetCreator::CloneWithRootVariant(
++            const Data::AssetId& assetId, const ShaderAsset& sourceShaderAsset, const Data::Asset<ShaderVariantAsset>& rootVariantAsset)
++        {
++            BeginCommon(assetId);
++
++            m_asset->m_name = sourceShaderAsset.m_name;
++            m_asset->m_pipelineStateType = sourceShaderAsset.m_pipelineStateType;
++            m_asset->m_drawListName = sourceShaderAsset.m_drawListName;
++            m_asset->m_shaderOptionGroupLayout = sourceShaderAsset.m_shaderOptionGroupLayout;
++            m_defaultShaderOptionGroup =
++                ShaderOptionGroup(sourceShaderAsset.m_shaderOptionGroupLayout, sourceShaderAsset.m_defaultShaderOptionValueOverrides);
++            m_asset->m_perAPIShaderData.push_back(sourceShaderAsset.GetCurrentShaderApiData());
++            for (auto& supervariant : m_asset->m_perAPIShaderData.back().m_supervariants)
++            {
++                supervariant.m_rootShaderVariantAsset = rootVariantAsset;
++            }
++        }
+     } // namespace RPI
+ } // namespace AZ

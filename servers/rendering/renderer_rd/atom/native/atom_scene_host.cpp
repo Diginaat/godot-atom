@@ -18,6 +18,8 @@
 #include <Atom/RPI.Reflect/Image/StreamingImageAssetCreator.h>
 #include <Atom/RPI.Reflect/Model/ModelAssetCreator.h>
 #include <Atom/RPI.Reflect/Model/ModelLodAssetCreator.h>
+#include <Atom/RPI.Reflect/Shader/ShaderAssetCreator.h>
+#include <Atom/RHI.Reflect/DX12/ShaderStageFunction.h>
 
 #include <AzCore/std/sort.h>
 #include <AzCore/Math/Color.h>
@@ -36,10 +38,39 @@
 
 using namespace AZ;
 
+namespace AZ::RPI
+{
+    // The class with this name in O3DE is a part of its tools.
+    class ShaderVariantAssetCreator final
+        : public AssetCreator<ShaderVariantAsset>
+    {
+    public:
+        bool Create(const RHI::Ptr<DX12::ShaderStageFunction>& vertex, const RHI::Ptr<DX12::ShaderStageFunction>& fragment,
+            const ShaderVariantId& variantId, Data::Asset<ShaderVariantAsset>& result)
+        {
+            BeginCommon(Uuid::CreateRandom());
+            m_asset->m_stableId = RootShaderVariantStableId;
+            m_asset->m_shaderVariantId = variantId;
+            m_asset->m_functionsByStage[static_cast<size_t>(RHI::ShaderStage::Vertex)] = vertex;
+            m_asset->m_functionsByStage[static_cast<size_t>(RHI::ShaderStage::Fragment)] = fragment;
+            if (!m_asset->FinalizeAfterLoad())
+            {
+                return false;
+            }
+            m_asset->SetReady();
+            return EndCommon(result);
+        }
+    };
+} // namespace AZ::RPI
+
 namespace
 {
     // Every host material starts as a copy of this StandardPBR material without textures.
     constexpr const char* kBaseMaterialPath = "materials/basic_grey.azmaterial";
+    // And every material with a shader of the host as a copy of this one.
+    constexpr const char* kHostShaderMaterialPath = "materials/hostshader.azmaterial";
+    constexpr uint32_t kMaxHostValues = 1024 * 1024;
+    constexpr uint32_t kMaxHostTextures = 256;
 
     constexpr uint32_t kMinSkySize = 32; // leaves a texel in the roughest mip
     constexpr uint32_t kMaxSkySize = 4096;
@@ -582,6 +613,12 @@ bool SceneHost::Init(RPI::Scene& scene, std::string& error)
         error = std::string("base material not found or not loadable: ") + kBaseMaterialPath;
         return false;
     }
+    m_hostShaderMaterial = RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialAsset>(kHostShaderMaterialPath, RPI::AssetUtils::TraceLevel::Error);
+    if (!m_hostShaderMaterial.IsReady())
+    {
+        error = std::string("material not found or not loadable: ") + kHostShaderMaterialPath;
+        return false;
+    }
     m_defaultMaterial = RPI::Material::Create(m_baseMaterial);
     if (!m_defaultMaterial)
     {
@@ -889,8 +926,190 @@ static void SetBlending(RPI::Material& material, uint32_t flags)
         });
 }
 
+bool SceneHost::HostBuffer::Set(const AZStd::vector<uint8_t>& bytes)
+{
+    if (buffer && bytes.size() == contents.size())
+    {
+        if (bytes != contents && !buffer->UpdateData(bytes.data(), bytes.size()))
+        {
+            return false;
+        }
+        contents = bytes;
+        return true;
+    }
+    RPI::CommonBufferDescriptor descriptor;
+    descriptor.m_poolType = RPI::CommonBufferPoolType::ReadOnly;
+    descriptor.m_bufferName = "SpeedHostValues";
+    descriptor.m_bufferData = bytes.data();
+    descriptor.m_byteCount = bytes.size();
+    descriptor.m_elementSize = sizeof(uint32_t);
+    descriptor.m_elementFormat = RHI::Format::R32_UINT;
+    buffer = RPI::BufferSystemInterface::Get()->CreateBufferFromCommonPool(descriptor);
+    view = buffer ? buffer->GetRHIBuffer()->GetBufferView(RHI::BufferViewDescriptor::CreateRaw(0, static_cast<uint32_t>(bytes.size()))) : nullptr;
+    contents = view ? bytes : AZStd::vector<uint8_t>();
+    return view != nullptr;
+}
+
+uint32_t SceneHost::HostBuffer::GetIndex() const
+{
+    return view->GetDeviceBufferView(RHI::MultiDevice::DefaultDeviceIndex)->GetBindlessReadIndex();
+}
+
+static RHI::Ptr<DX12::ShaderStageFunction> CreateStage(RHI::ShaderStage stage, const SpeedAtomSceneShaderStage& source)
+{
+    if (source.code_size == 0)
+    {
+        return nullptr;
+    }
+    const auto* code = static_cast<const uint8_t*>(source.code);
+    RHI::Ptr<DX12::ShaderStageFunction> function = DX12::ShaderStageFunction::Create(stage);
+    function->SetByteCode(DX12::ShaderSubStage::Default, AZStd::vector<uint8_t>(code, code + source.code_size));
+    DX12::ShaderStageFunction::SpecializationOffsets offsets;
+    for (uint32_t i = 0; i < source.offset_count; ++i)
+    {
+        offsets[source.offsets[i * 2]] = source.offsets[i * 2 + 1];
+    }
+    function->SetSpecializationOffsets(DX12::ShaderSubStage::Default, offsets);
+    function->Finalize();
+    return function;
+}
+
+static AZStd::string GetShaderKey(const RPI::ShaderAsset& shader)
+{
+    AZStd::string name = shader.GetName().GetStringView();
+    AZStd::to_lower(name.begin(), name.end());
+    return name;
+}
+
+SpeedAtomStatus SceneHost::SetShader(uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shaderCount)
+{
+    if (!shaders || shaderCount == 0)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "a shader without code");
+    }
+    const Data::Instance<RPI::Material> material = RPI::Material::Create(m_hostShaderMaterial);
+    if (!material)
+    {
+        return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
+    }
+    HostShaders result;
+    for (uint32_t i = 0; i < shaderCount; ++i)
+    {
+        const SpeedAtomSceneShader& source = shaders[i];
+        if (source.struct_size != sizeof(source) || !source.name || !source.vertex.code || source.vertex.code_size == 0 ||
+            (source.fragment.code_size != 0 && !source.fragment.code))
+        {
+            return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid shader description");
+        }
+        Data::Asset<RPI::ShaderAsset> original;
+        material->ForAllShaderItems(
+            [&](const Name&, const RPI::ShaderCollection::Item& item)
+            {
+                if (GetShaderKey(*item.GetShaderAsset()) == source.name)
+                {
+                    original = item.GetShaderAsset();
+                }
+                return !original;
+            });
+        if (!original)
+        {
+            return Fail(SPEED_ATOM_INVALID_ARGUMENT, "the material type has no shader %s", source.name);
+        }
+        Data::Asset<RPI::ShaderVariantAsset> variant;
+        Data::Asset<RPI::ShaderAsset> shader;
+        RPI::ShaderVariantAssetCreator variantCreator;
+        RPI::ShaderAssetCreator shaderCreator;
+        const bool created = variantCreator.Create(CreateStage(RHI::ShaderStage::Vertex, source.vertex),
+            CreateStage(RHI::ShaderStage::Fragment, source.fragment), original->GetRootVariantAsset()->GetShaderVariantId(), variant);
+        if (created)
+        {
+            shaderCreator.CloneWithRootVariant(Uuid::CreateRandom(), *original, variant);
+        }
+        if (!created || !shaderCreator.End(shader))
+        {
+            return Fail(SPEED_ATOM_INTERNAL, "cannot create the shader %s", source.name);
+        }
+        result[source.name] = shader;
+    }
+    m_shaders[id] = AZStd::move(result);
+    return SPEED_ATOM_OK;
+}
+
+void SceneHost::RemoveShader(uint64_t id)
+{
+    m_shaders.erase(id);
+}
+
+SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint32_t valuesSize)
+{
+    if (!std::isfinite(time) || !values || valuesSize < 16 || valuesSize % 4 != 0 || valuesSize > kMaxHostValues)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid values for shaders");
+    }
+    const auto* bytes = static_cast<const uint8_t*>(values);
+    if (!m_shaderGlobals.Set(AZStd::vector<uint8_t>(bytes, bytes + valuesSize)))
+    {
+        return Fail(SPEED_ATOM_INTERNAL, "cannot create a buffer for the values of shaders");
+    }
+    static const Name timeName("m_hostTime");
+    static const Name globalsName("m_hostGlobals");
+    RHI::ShaderInputNameIndex timeIndex(timeName);
+    RHI::ShaderInputNameIndex globalsIndex(globalsName);
+    const Data::Instance<RPI::ShaderResourceGroup> srg = m_scene->GetShaderResourceGroup();
+    if (!srg || !srg->SetConstant(timeIndex, Vector2(time, m_shaderTime)) || !srg->SetConstant(globalsIndex, m_shaderGlobals.GetIndex()))
+    {
+        return Fail(SPEED_ATOM_INTERNAL, "the shaders have no place for the values of the host");
+    }
+    m_shaderTime = time;
+    return SPEED_ATOM_OK;
+}
+
+// Fills in the values of a material with a shader of the host.
+bool SceneHost::ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMaterial& desc)
+{
+    const auto* values = static_cast<const uint8_t*>(desc.values);
+    AZStd::vector<uint8_t> bytes(values, values + desc.values_size);
+    AZStd::vector<Data::Instance<RPI::Image>> images;
+    for (uint32_t i = 0; i < desc.texture_count; ++i)
+    {
+        Data::Instance<RPI::Image> image = FindTexture(desc.textures[i]);
+        if (!image)
+        {
+            return false;
+        }
+        const uint32_t index = image->GetImageView()->GetDeviceImageView(RHI::MultiDevice::DefaultDeviceIndex)->GetBindlessReadIndex();
+        const auto* indexBytes = reinterpret_cast<const uint8_t*>(&index);
+        bytes.insert(bytes.end(), indexBytes, indexBytes + sizeof(index));
+        images.push_back(AZStd::move(image));
+    }
+    bytes.resize(AZStd::max<size_t>((bytes.size() + 15) & ~size_t(15), 16));
+    if (!entry.values.Set(bytes))
+    {
+        return false;
+    }
+    entry.images = AZStd::move(images);
+
+    RPI::Material& material = *entry.material;
+    SetProperty<uint32_t>(material, "host.buffer", entry.values.GetIndex());
+    SetEnumProperty(material, "opacity.mode",
+        desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT ? "Cutout" : (desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED ? "Blended" : "Opaque"));
+    SetProperty<bool>(material, "general.doubleSided", (desc.flags & SPEED_ATOM_MATERIAL_DOUBLE_SIDED) != 0);
+    for (const char* name : { "general.enableDirectionalLights", "general.enablePunctualLights", "general.enableAreaLights", "general.enableIBL" })
+    {
+        SetProperty<bool>(material, name, (desc.flags & SPEED_ATOM_MATERIAL_UNSHADED) == 0);
+    }
+    return true;
+}
+
 SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& desc)
 {
+    const auto hostShaders = m_shaders.find(desc.shader);
+    if (desc.shader != 0 &&
+        (hostShaders == m_shaders.end() || desc.values_size > kMaxHostValues || desc.values_size % 16 != 0 || desc.texture_count > kMaxHostTextures ||
+            (desc.values_size != 0 && !desc.values) || (desc.texture_count != 0 && !desc.textures)))
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid description of a material with a shader");
+    }
     if (desc.opacity_mode > SPEED_ATOM_OPACITY_BLENDED || !AllFinite(&desc.alpha_threshold, 1) || !AllFinite(desc.base_color, 4) ||
         !AllFinite(desc.emission, 3) || !AllFinite(&desc.metallic, 1) || !AllFinite(&desc.roughness, 1) || !AllFinite(&desc.specular, 1) ||
         !AllFinite(&desc.normal_strength, 1) || !AllFinite(&desc.occlusion_strength, 1) || !AllFinite(desc.uv_scale, 2) ||
@@ -899,21 +1118,44 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid material description");
     }
     MaterialEntry& entry = m_materials[id];
-    const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode;
+    const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode || entry.shader != desc.shader;
     if (replace)
     {
-        entry.material = RPI::Material::Create(m_baseMaterial);
+        entry.material = RPI::Material::Create(desc.shader != 0 ? m_hostShaderMaterial : m_baseMaterial);
         if (!entry.material)
         {
             m_materials.erase(id);
             return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
         }
         entry.material->SetPsoHandlingOverride(RPI::MaterialPropertyPsoHandling::Allowed);
+        if (desc.shader != 0)
+        {
+            entry.material->ForAllShaderItemsWriteable(
+                [&](RPI::ShaderCollection::Item& item)
+                {
+                    const auto shader = hostShaders->second.find(GetShaderKey(*item.GetShaderAsset()));
+                    if (shader != hostShaders->second.end())
+                    {
+                        item.SetShaderAsset(shader->second);
+                    }
+                    return true;
+                });
+        }
         SetBlending(*entry.material, desc.flags);
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
+        entry.shader = desc.shader;
+        entry.values = {};
+        entry.images.clear();
     }
-    ApplyMaterialProperties(*entry.material, desc);
+    if (desc.shader == 0)
+    {
+        ApplyMaterialProperties(*entry.material, desc);
+    }
+    else if (!ApplyHostShader(entry, desc))
+    {
+        return Fail(SPEED_ATOM_INTERNAL, "cannot store the values of a material with a shader");
+    }
     if (AZStd::find(m_pendingCompile.begin(), m_pendingCompile.end(), entry.material) == m_pendingCompile.end())
     {
         m_pendingCompile.push_back(entry.material);
@@ -2426,6 +2668,22 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(void* instanc
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id)
 {
     return Call(instance, id, true, [&](SceneHost& host) { host.RemoveTexture(id); return SpeedAtomStatus(SPEED_ATOM_OK); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_set(
+    void* instance, uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shader_count)
+{
+    return Call(instance, id, true, [&](SceneHost& host) { return host.SetShader(id, shaders, shader_count); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_remove(void* instance, uint64_t id)
+{
+    return Call(instance, id, true, [&](SceneHost& host) { host.RemoveShader(id); return SpeedAtomStatus(SPEED_ATOM_OK); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_globals(void* instance, float time, const void* values, uint32_t values_size)
+{
+    return Call(instance, 1, true, [&](SceneHost& host) { return host.SetShaderGlobals(time, values, values_size); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(void* instance, uint64_t id, const SpeedAtomSceneMaterial* material)

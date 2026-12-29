@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 15u
+#define SPEED_ATOM_SCENE_VERSION 16u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -80,6 +80,24 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_MULTIPLY 0x20u
 #define SPEED_ATOM_MATERIAL_NO_DEPTH_TEST 0x40u /* also visible behind other objects */
 
+/* One of the shaders of Atom's HostShader material type, with the code of the host in it. DXIL; the offsets are pairs of a
+ * specialization constant and its place in the code. */
+typedef struct SpeedAtomSceneShaderStage {
+    const void* code;
+    uint64_t code_size; /* 0 = the shader does not have this stage */
+    const uint32_t* offsets;
+    uint32_t offset_count;
+    uint32_t reserved; /* 0 */
+} SpeedAtomSceneShaderStage;
+
+typedef struct SpeedAtomSceneShader {
+    uint32_t struct_size;
+    uint32_t reserved; /* 0 */
+    const char* name;  /* such as "hostshader_mainpipeline_depthpass" */
+    SpeedAtomSceneShaderStage vertex;
+    SpeedAtomSceneShaderStage fragment;
+} SpeedAtomSceneShader;
+
 /* Atom StandardPBR. Texture ids are 0 when unused. A single channel texture replaces metallic and is multiplied
  * with roughness. emission is the emitted radiance in the unit of the light values below. */
 typedef struct SpeedAtomSceneMaterial {
@@ -102,6 +120,13 @@ typedef struct SpeedAtomSceneMaterial {
     uint64_t normal_texture;
     uint64_t emission_texture;
     uint64_t occlusion_texture;
+    /* With a shader from speed_atom_scene_shader_set, only flags and opacity_mode are used of the above. The shader gets a buffer with
+     * values, followed by the bindless index (4 bytes) of each texture. The size of values is a multiple of 16. */
+    uint64_t shader; /* 0 = StandardPBR */
+    const void* values;
+    const uint64_t* textures;
+    uint32_t values_size;
+    uint32_t texture_count;
 } SpeedAtomSceneMaterial;
 
 /* A simpler version of a surface that uses the same vertices. */
@@ -394,6 +419,14 @@ SPEED_ATOM_PROBE_API uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(voi
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(
     void* instance, uint64_t id, const SpeedAtomSceneTexture* texture);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id);
+
+/* Shaders that are not given keep the code of Atom, which shows nothing useful. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_set(
+    void* instance, uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shader_count);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_remove(void* instance, uint64_t id);
+/* What all shaders of the host can read in the next frame: its clock in seconds, and a buffer with values. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_globals(
+    void* instance, float time, const void* values, uint32_t values_size);
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(
     void* instance, uint64_t id, const SpeedAtomSceneMaterial* material);

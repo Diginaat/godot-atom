@@ -117,6 +117,9 @@ namespace AZ
                 //! will be updated too.
                 void TryReplaceShaderAsset(const Data::Asset<ShaderAsset>& newShaderAsset);
 
+                //! Uses another shader asset with the same shader options, such as one from ShaderAssetCreator::CloneWithRootVariant().
+                void SetShaderAsset(const Data::Asset<ShaderAsset>& shaderAsset);
+
                 // Returns true if was able to initialized the non-serialized @m_shaderOptionGroup.
                 // Only returns false if @m_shaderAsset is not ready.
                 bool InitializeShaderOptionGroup();

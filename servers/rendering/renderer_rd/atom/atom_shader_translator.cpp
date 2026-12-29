@@ -1,0 +1,599 @@
+/**************************************************************************/
+/*  atom_shader_translator.cpp                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "atom_shader_translator.h"
+
+#include "servers/rendering/rendering_device.h"
+
+#ifndef ATOM_ENABLED
+bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error) {
+	r_error = "this build does not have Atom";
+	return false;
+}
+#endif
+
+// The order of ShaderCompiler, and the names in Atom's SceneSrg.
+static const char *SAMPLERS[][2] = {
+	{ "SAMPLER_NEAREST_CLAMP", "NearestClamp" },
+	{ "SAMPLER_LINEAR_CLAMP", "LinearClamp" },
+	{ "SAMPLER_NEAREST_WITH_MIPMAPS_CLAMP", "NearestMipmapClamp" },
+	{ "SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP", "LinearMipmapClamp" },
+	{ "SAMPLER_NEAREST_WITH_MIPMAPS_ANISOTROPIC_CLAMP", "NearestMipmapAnisotropicClamp" },
+	{ "SAMPLER_LINEAR_WITH_MIPMAPS_ANISOTROPIC_CLAMP", "LinearMipmapAnisotropicClamp" },
+	{ "SAMPLER_NEAREST_REPEAT", "NearestRepeat" },
+	{ "SAMPLER_LINEAR_REPEAT", "LinearRepeat" },
+	{ "SAMPLER_NEAREST_WITH_MIPMAPS_REPEAT", "NearestMipmapRepeat" },
+	{ "SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT", "LinearMipmapRepeat" },
+	{ "SAMPLER_NEAREST_WITH_MIPMAPS_ANISOTROPIC_REPEAT", "NearestMipmapAnisotropicRepeat" },
+	{ "SAMPLER_LINEAR_WITH_MIPMAPS_ANISOTROPIC_REPEAT", "LinearMipmapAnisotropicRepeat" },
+};
+
+static constexpr int VARYING_LOCATION = 16;
+
+// What Atom passes to the code and takes from it. Ordinary global variables in GLSL, which stay that in HLSL.
+struct HostValue {
+	const char *type;
+	const char *name; // In GLSL.
+	const char *host; // The HLSL expression in HostVertexShader or HostFragmentShader.
+};
+
+// Matrices are transposed, as SPIRV-Cross swaps rows and columns in HLSL.
+static const HostValue VERTEX_INPUTS[] = {
+	{ "vec3", "host_position", "v.position" },
+	{ "vec3", "host_normal", "v.normal" },
+	{ "vec4", "host_tangent", "v.tangent" },
+	{ "vec2", "host_uv", "v.uv" },
+	{ "vec2", "host_uv2", "v.uv2" },
+	{ "vec4", "host_color", "v.color" },
+	{ "vec4", "host_instance_custom", "v.instanceCustom" },
+	{ "int", "host_vertex_id", "int(v.vertexId)" },
+	{ "int", "host_instance_id", "int(v.instanceId)" },
+	{ "float", "global_time", "v.time" },
+	{ "mat4", "read_model_matrix", "transpose(v.model)" },
+	{ "mat4", "read_view_matrix", "transpose(v.view)" },
+	{ "mat4", "host_projection", "transpose(v.projection)" },
+	{ "mat4", "inv_view_matrix", "transpose(v.inverseView)" },
+};
+
+static const HostValue VERTEX_OUTPUTS[] = {
+	{ "vec3", "host_out_position", "v.worldPosition" },
+	{ "vec3", "host_out_normal", "v.worldNormal" },
+	{ "vec4", "host_out_tangent", "v.worldTangent" },
+	{ "vec2", "host_out_uv", "v.uv" },
+	{ "vec2", "host_out_uv2", "v.uv2" },
+	{ "vec4", "host_out_color", "v.color" },
+	{ "vec4", "host_out_clip", "v.clipPosition" },
+	{ "bool", "host_out_has_clip", "v.hasClipPosition" },
+};
+
+static const HostValue FRAGMENT_INPUTS[] = {
+	{ "vec3", "host_position", "f.worldPosition" },
+	{ "vec3", "host_normal", "f.worldNormal" },
+	{ "vec4", "host_tangent", "f.worldTangent" },
+	{ "vec2", "host_uv", "f.uv" },
+	{ "vec2", "host_uv2", "f.uv2" },
+	{ "vec4", "host_color", "f.color" },
+	{ "vec4", "host_frag_coord", "f.fragCoord" },
+	{ "bool", "host_front_facing", "f.isFrontFace" },
+	{ "float", "global_time", "f.time" },
+	{ "mat4", "read_model_matrix", "transpose(f.model)" },
+	{ "mat4", "read_view_matrix", "transpose(f.view)" },
+	{ "mat4", "host_projection", "transpose(f.projection)" },
+	{ "mat4", "inv_view_matrix", "transpose(f.inverseView)" },
+};
+
+static const HostValue FRAGMENT_OUTPUTS[] = {
+	{ "vec3", "host_out_albedo", "f.albedo" },
+	{ "vec3", "host_out_emission", "f.emission" },
+	{ "vec3", "host_out_normal", "f.normal" },
+	{ "float", "host_out_metallic", "f.metallic" },
+	{ "float", "host_out_roughness", "f.roughness" },
+	{ "float", "host_out_specular", "f.specular" },
+	{ "float", "host_out_ao", "f.ambientOcclusion" },
+	{ "float", "host_out_alpha", "f.alpha" },
+};
+
+// The same steps as in scene_forward_clustered.glsl. Results are in world space; without changes by the shader, the position does
+// not go through view space, which would lose precision far from the origin.
+static const char *VERTEX_MAIN = R"(
+void main() {
+	vec4 instance_custom = host_instance_custom;
+	vec3 vertex = host_position;
+	vec3 normal_highp = host_normal;
+	vec3 tangent = host_tangent.xyz;
+	vec3 binormal = cross(host_normal, host_tangent.xyz) * host_tangent.w;
+	vec2 uv_interp = host_uv;
+	vec2 uv2_interp = host_uv2;
+	vec4 color_interp = host_color;
+	mat4 projection_matrix = host_projection;
+	mat4 inv_projection_matrix = inverse(host_projection);
+	mat3 model_normal_matrix = transpose(inverse(mat3(read_model_matrix)));
+	mat4 modelview = read_view_matrix * read_model_matrix;
+	mat3 modelview_normal = mat3(read_view_matrix) * model_normal_matrix;
+	vec4 position = vec4(1.0);
+	float point_size = 1.0;
+	float z_clip_scale = 1.0;
+	float roughness_highp = 1.0;
+	vec3 eye_offset = vec3(0.0);
+#ifdef VERTEX_WORLD_COORDS_USED
+	vertex = (read_model_matrix * vec4(vertex, 1.0)).xyz;
+	normal_highp = model_normal_matrix * normal_highp;
+	tangent = mat3(read_model_matrix) * tangent;
+	binormal = mat3(read_model_matrix) * binormal;
+#endif
+	{
+#CODE
+	}
+#if defined(SKIP_TRANSFORM_USED) || defined(HOST_WRITES_MODELVIEW)
+#ifndef SKIP_TRANSFORM_USED
+	vertex = (modelview * vec4(vertex, 1.0)).xyz;
+	normal_highp = modelview_normal * normal_highp;
+	tangent = modelview_normal * tangent;
+	binormal = modelview_normal * binormal;
+#endif
+	host_out_position = (inv_view_matrix * vec4(vertex, 1.0)).xyz;
+	mat3 to_world = mat3(inv_view_matrix);
+#else
+#ifdef VERTEX_WORLD_COORDS_USED
+	host_out_position = vertex;
+	mat3 to_world = mat3(1.0);
+#else
+	host_out_position = (read_model_matrix * vec4(vertex, 1.0)).xyz;
+	normal_highp = model_normal_matrix * normal_highp;
+	mat3 to_world = mat3(1.0);
+	tangent = mat3(read_model_matrix) * tangent;
+	binormal = mat3(read_model_matrix) * binormal;
+#endif
+#endif
+	host_out_normal = to_world * normal_highp;
+	host_out_tangent.xyz = to_world * tangent;
+	host_out_tangent.w = dot(cross(normal_highp, tangent), binormal) < 0.0 ? -1.0 : 1.0;
+	host_out_uv = uv_interp;
+	host_out_uv2 = uv2_interp;
+	host_out_color = color_interp;
+	host_out_clip = vec4(0.0);
+	host_out_has_clip = false;
+#ifdef OVERRIDE_POSITION
+	host_out_clip = position;
+	host_out_has_clip = true;
+#endif
+}
+)";
+
+static const char *FRAGMENT_MAIN = R"(
+void main() {
+	mat4 projection_matrix = host_projection;
+	mat4 inv_projection_matrix = inverse(host_projection);
+	mat3 model_normal_matrix = transpose(inverse(mat3(read_model_matrix)));
+	vec3 vertex = (read_view_matrix * vec4(host_position, 1.0)).xyz;
+	vec3 view_highp = -normalize(vertex);
+	vec3 light_vertex = vertex;
+	vec3 eye_offset = vec3(0.0);
+	vec3 normal_highp = normalize(mat3(read_view_matrix) * host_normal);
+	vec3 tangent = mat3(read_view_matrix) * host_tangent.xyz;
+	vec3 binormal = cross(normal_highp, tangent) * (host_front_facing ? host_tangent.w : -host_tangent.w);
+	vec2 uv_interp = host_uv;
+	vec2 uv2_interp = host_uv2;
+	vec4 color_interp = host_color;
+	vec2 point_coord = vec2(0.0);
+	vec3 albedo_highp = vec3(1.0);
+	vec3 backlight = vec3(0.0);
+	vec4 transmittance_color = vec4(0.0, 0.0, 0.0, 1.0);
+	float transmittance_depth = 0.0;
+	float transmittance_boost = 0.0;
+	float metallic_highp = 0.0;
+	float specular = 0.5;
+	vec3 emission = vec3(0.0);
+	float roughness_highp = 1.0;
+	float rim = 0.0;
+	float rim_tint = 0.0;
+	float clearcoat = 0.0;
+	float clearcoat_roughness = 0.0;
+	float anisotropy = 0.0;
+	vec2 anisotropy_flow = vec2(1.0, 0.0);
+	vec4 fog = vec4(0.0);
+	vec4 custom_radiance = vec4(0.0);
+	vec4 custom_irradiance = vec4(0.0);
+	float ao = 1.0;
+	float ao_light_affect = 0.0;
+	float alpha_highp = 1.0;
+	float premul_alpha = 1.0;
+	float alpha_scissor_threshold = 1.0;
+	float alpha_hash_scale = 1.0;
+	float alpha_antialiasing_edge = 0.0;
+	vec2 alpha_texture_coordinate = vec2(0.0);
+	float sss_strength = 0.0;
+	vec3 normal_map = vec3(0.5);
+	vec3 bent_normal_map = vec3(0.5);
+	float normal_map_depth = 1.0;
+	{
+#CODE
+	}
+#ifdef ALPHA_SCISSOR_USED
+	if (alpha_highp < alpha_scissor_threshold) {
+		discard;
+	}
+	alpha_highp = 1.0;
+#endif
+#ifdef ALPHA_HASH_USED
+	vec3 hash_position = floor(((inverse(read_model_matrix) * vec4(host_position, 1.0)).xyz) * 256.0 * alpha_hash_scale);
+	if (alpha_highp < fract(sin(dot(hash_position, vec3(12.9898, 78.233, 37.719))) * 43758.5453)) {
+		discard;
+	}
+	alpha_highp = 1.0;
+#endif
+#ifdef NORMAL_MAP_USED
+	normal_map.xy = normal_map.xy * 2.0 - 1.0;
+	normal_map.z = sqrt(max(0.0, 1.0 - dot(normal_map.xy, normal_map.xy)));
+	normal_highp = normalize(mix(normal_highp, tangent * normal_map.x + binormal * normal_map.y + normal_highp * normal_map.z, normal_map_depth));
+#endif
+	host_out_albedo = albedo_highp;
+	host_out_emission = emission;
+	host_out_normal = mat3(inv_view_matrix) * normal_highp;
+	host_out_metallic = metallic_highp;
+	host_out_roughness = roughness_highp;
+	host_out_specular = specular;
+	host_out_ao = ao;
+	host_out_alpha = alpha_highp;
+}
+)";
+
+template <size_t N>
+static String _declare(const HostValue (&p_values)[N]) {
+	String text;
+	for (const HostValue &value : p_values) {
+		text += String(value.type) + " " + value.name + ";\n";
+	}
+	return text;
+}
+
+String AtomShaderTranslator::_make_glsl(const ShaderCompiler::GeneratedCode &p_code, ShaderCompiler::Stage p_stage) const {
+	const bool vertex = p_stage == ShaderCompiler::STAGE_VERTEX;
+	String text = "#version 450\n#extension GL_EXT_samplerless_texture_functions : enable\n";
+	for (const String &define : p_code.defines) {
+		text += define;
+	}
+	if (p_code.uniform_total_size > 0) {
+		text += "layout(set = 0, binding = 0, std140) readonly buffer MaterialUniforms {\n" + p_code.uniforms + "} material;\n";
+	}
+	text += "layout(set = 0, binding = 1, std430) readonly buffer GlobalShaderUniformData {\nvec4 data[];\n} global_shader_uniforms;\n";
+	for (uint32_t i = 0; i < std_size(SAMPLERS); i++) {
+		text += vformat("layout(set = 0, binding = %d) uniform sampler %s;\n", 2 + i, SAMPLERS[i][0]);
+	}
+	text += vertex ? _declare(VERTEX_INPUTS) + _declare(VERTEX_OUTPUTS) : _declare(FRAGMENT_INPUTS) + _declare(FRAGMENT_OUTPUTS);
+	text += p_code.stage_globals[p_stage];
+	const HashMap<String, String>::ConstIterator code = p_code.code.find(vertex ? "vertex" : "fragment");
+	return text + String(vertex ? VERTEX_MAIN : FRAGMENT_MAIN).replace("#CODE", code ? code->value : String());
+}
+
+struct Varying {
+	String name;
+	String type;
+	String array; // Such as "[2]".
+};
+
+// The code of one stage in a namespace, with everything that belongs to Atom replaced by names in Atom's shader.
+static String _wrap_stage(const String &p_hlsl, const String &p_name, const AtomTranslatedShader &p_shader, LocalVector<Varying> &r_varyings, HashSet<String> &r_variables) {
+	String code = p_hlsl;
+	// The function that connects the variables with a stage. Atom's shader does that.
+	int end = code.find("\nSPIRV_Cross_Output main(");
+	if (end < 0) {
+		end = code.find("\nvoid main(");
+	}
+	code = end < 0 ? code : code.substr(0, end + 1);
+
+	HashMap<String, String> replaced;
+	replaced["material"] = "::Bindless_m_ByteAddressBuffer[NonUniformResourceIndex(host_buffer)]";
+	replaced["global_shader_uniforms"] = "::Bindless_m_ByteAddressBuffer[::SceneSrg_SRGConstantBuffer.SceneSrg_m_hostGlobals]";
+	for (const char *const(&sampler)[2] : SAMPLERS) {
+		replaced[sampler[0]] = String("::SceneSrg_m_hostSampler") + sampler[1];
+	}
+	for (int i = 0; i < p_shader.textures.size(); i++) {
+		const ShaderCompiler::GeneratedCode::Texture &texture = p_shader.textures[i];
+		const char *array = texture.type == ShaderLanguage::TYPE_SAMPLERCUBE ? "TextureCube" : "Texture2D";
+		replaced["m_" + String(texture.name)] = vformat("::Bindless_m_%s[NonUniformResourceIndex(::Bindless_m_ByteAddressBuffer[NonUniformResourceIndex(host_buffer)].Load(%d))]",
+				array, p_shader.texture_table_offset + i * 4);
+	}
+
+	String defines;
+	String undefines;
+	String result;
+	bool in_interface = false;
+	const Vector<String> lines = code.split("\n");
+	for (const String &line : lines) {
+		if (line.begins_with("struct SPIRV_Cross_Input") || line.begins_with("struct SPIRV_Cross_Output")) {
+			in_interface = true;
+		}
+		if (in_interface) {
+			in_interface = !line.begins_with("};");
+			continue;
+		}
+		if (line.contains(" : register(")) {
+			// Such as "Texture2D<float4> m_albedo : register(t0, space1);".
+			const String name = line.get_slice(" : register(", 0).get_slice(" ", line.get_slice(" : register(", 0).get_slice_count(" ") - 1);
+			if (const String *replacement = replaced.getptr(name)) {
+				defines += "#define " + name + " " + *replacement + "\n";
+				undefines += "#undef " + name + "\n";
+				continue;
+			}
+		}
+		if (line.begins_with("static ") && !line.begins_with("static const ")) {
+			const String declaration = line.trim_prefix("static ").get_slice(";", 0).get_slice(" = ", 0);
+			Varying varying;
+			varying.type = declaration.get_slice(" ", 0);
+			varying.name = declaration.get_slice(" ", 1);
+			const int bracket = varying.name.find_char('[');
+			if (bracket >= 0) {
+				varying.array = varying.name.substr(bracket);
+				varying.name = varying.name.substr(0, bracket);
+			}
+			r_variables.insert(varying.name);
+			if (varying.name.begins_with("m_")) {
+				r_varyings.push_back(varying);
+			}
+		}
+		result += line + "\n";
+	}
+	return "namespace " + p_name + "\n{\nstatic uint host_buffer;\n" + defines + result + undefines + "}\n";
+}
+
+template <size_t N>
+static String _assign(const HostValue (&p_values)[N], const String &p_namespace, const HashSet<String> &p_variables, bool p_from_host) {
+	String text;
+	for (const HostValue &value : p_values) {
+		if (p_variables.has(value.name)) { // SPIRV-Cross leaves out what is not used.
+			const String variable = p_namespace + "::" + value.name;
+			text += p_from_host ? variable + " = " + value.host + ";\n" : String(value.host) + " = " + variable + ";\n";
+		}
+	}
+	return text;
+}
+
+// Interpolators that a value takes.
+static int _get_varying_size(const Varying &p_varying) {
+	const int rows = p_varying.type.contains("x") ? p_varying.type.get_slice("x", 0).right(1).to_int() : 1;
+	return rows * (p_varying.array.is_empty() ? 1 : p_varying.array.trim_prefix("[").to_int());
+}
+
+bool AtomShaderTranslator::translate(const String &p_code, const String &p_path, AtomTranslatedShader &r_shader, String &r_error) {
+	bool writes_modelview = false;
+	bool uses_depth = false;
+	bool uses_screen_uv = false;
+	ShaderCompiler::IdentifierActions actions;
+	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview;
+	actions.write_flag_pointers["DEPTH"] = &uses_depth;
+	actions.usage_flag_pointers["SCREEN_UV"] = &uses_screen_uv;
+	actions.usage_flag_pointers["VIEWPORT_SIZE"] = &uses_screen_uv;
+	actions.uniforms = &r_shader.uniforms;
+
+	ShaderCompiler::GeneratedCode code;
+	if (compiler.compile(RSE::SHADER_SPATIAL, p_code, &actions, p_path, code) != OK) {
+		r_error = "it has errors";
+		return false;
+	}
+	if (code.code.has("light")) {
+		r_error = "it has a light() function";
+	} else if (code.uses_screen_texture || code.uses_depth_texture || code.uses_normal_roughness_texture || uses_screen_uv) {
+		r_error = "it reads the screen";
+	} else if (uses_depth) {
+		r_error = "it writes DEPTH";
+	}
+	for (const KeyValue<StringName, ShaderLanguage::ShaderNode::Uniform> &uniform : r_shader.uniforms) {
+		if (uniform.value.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_INSTANCE) {
+			r_error = "it has instance uniforms";
+		}
+	}
+	for (const ShaderCompiler::GeneratedCode::Texture &texture : code.texture_uniforms) {
+		if ((texture.type != ShaderLanguage::TYPE_SAMPLER2D && texture.type != ShaderLanguage::TYPE_SAMPLERCUBE) || texture.array_size > 0) {
+			r_error = "it has a texture that is not 2D or a cubemap: " + String(texture.name);
+		}
+	}
+	if (!r_error.is_empty()) {
+		return false;
+	}
+	if (writes_modelview) {
+		code.defines.push_back("#define HOST_WRITES_MODELVIEW\n");
+	}
+	r_shader.uniform_offsets = code.uniform_offsets;
+	r_shader.textures = code.texture_uniforms;
+	r_shader.texture_table_offset = (code.uniform_total_size + 15) & ~15U;
+
+	String hlsl[2];
+	HashSet<String> flat;
+	for (int i = 0; i < 2; i++) {
+		const ShaderCompiler::Stage stage = i == 0 ? ShaderCompiler::STAGE_VERTEX : ShaderCompiler::STAGE_FRAGMENT;
+		const String glsl = _make_glsl(code, stage);
+		const Vector<uint8_t> spirv = RD::get_singleton()->shader_compile_spirv_from_source(i == 0 ? RD::SHADER_STAGE_VERTEX : RD::SHADER_STAGE_FRAGMENT, glsl, RD::SHADER_LANGUAGE_GLSL, &r_error, false);
+		if (spirv.is_empty()) {
+			r_error = "GLSL: " + r_error;
+			print_verbose(glsl);
+			return false;
+		}
+		if (!atom_spirv_to_hlsl(spirv, hlsl[i], flat, r_error)) {
+			return false;
+		}
+	}
+
+	LocalVector<Varying> varyings[2];
+	HashSet<String> variables[2];
+	r_shader.functions = _wrap_stage(hlsl[0], "HostVertexCode", r_shader, varyings[0], variables[0]);
+	r_shader.functions += _wrap_stage(hlsl[1], "HostFragmentCode", r_shader, varyings[1], variables[1]);
+
+	r_shader.vertex_body = "HostVertexCode::host_buffer = buffer;\n" + _assign(VERTEX_INPUTS, "HostVertexCode", variables[0], true);
+	r_shader.vertex_body += "HostVertexCode::vert_main();\n" + _assign(VERTEX_OUTPUTS, "HostVertexCode", variables[0], false);
+	r_shader.fragment_body = "HostFragmentCode::host_buffer = buffer;\n" + _assign(FRAGMENT_INPUTS, "HostFragmentCode", variables[1], true);
+	int location = 0;
+	for (const Varying &varying : varyings[1]) { // Those that only the vertex shader has are not needed.
+		const String interpolation = flat.has(varying.name) ? "nointerpolation " : "";
+		r_shader.varyings += vformat("%s%s %s%s : HOST%d;\n", interpolation, varying.type, varying.name, varying.array, location);
+		location += _get_varying_size(varying);
+		if (variables[0].has(varying.name)) {
+			r_shader.vertex_body += "varyings." + varying.name + " = HostVertexCode::" + varying.name + ";\n";
+		}
+		r_shader.fragment_body += "HostFragmentCode::" + varying.name + " = varyings." + varying.name + ";\n";
+	}
+	r_shader.fragment_body += "HostFragmentCode::frag_main();\n" + _assign(FRAGMENT_OUTPUTS, "HostFragmentCode", variables[1], false);
+	return true;
+}
+
+static bool _replace_body(String &r_text, const String &p_function, const String &p_body) {
+	const int start = r_text.find("void " + p_function + "(");
+	const int open = start < 0 ? -1 : r_text.find("\n{", start);
+	const int close = open < 0 ? -1 : r_text.find("\n}", open);
+	if (close < 0) {
+		return false;
+	}
+	r_text = r_text.substr(0, open + 3) + p_body + r_text.substr(close + 1);
+	return true;
+}
+
+String AtomShaderTranslator::insert(const String &p_template, const AtomTranslatedShader &p_shader) {
+	String text = p_template.replace("\r\n", "\n");
+	const String placeholder = "float4 placeholder :HOST0;";
+	const int functions = text.find("void HostVertexShader(");
+	if (functions < 0 || !text.contains(placeholder)) {
+		return String();
+	}
+	text = text.insert(functions, p_shader.functions);
+	if (!_replace_body(text, "HostVertexShader", p_shader.vertex_body) || !_replace_body(text, "HostFragmentShader", p_shader.fragment_body)) {
+		return String();
+	}
+	return p_shader.varyings.is_empty() ? text : text.replace(placeholder, p_shader.varyings);
+}
+
+AtomShaderTranslator::AtomShaderTranslator() {
+	ShaderCompiler::DefaultIdentifierActions actions;
+	actions.renames["MODEL_MATRIX"] = "read_model_matrix";
+	actions.renames["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
+	actions.renames["VIEW_MATRIX"] = "read_view_matrix";
+	actions.renames["INV_VIEW_MATRIX"] = "inv_view_matrix";
+	actions.renames["PROJECTION_MATRIX"] = "projection_matrix";
+	actions.renames["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
+	actions.renames["MODELVIEW_MATRIX"] = "modelview";
+	actions.renames["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
+	actions.renames["MAIN_CAM_INV_VIEW_MATRIX"] = "inv_view_matrix";
+	actions.renames["VERTEX"] = "vertex";
+	actions.renames["NORMAL"] = "normal_highp";
+	actions.renames["TANGENT"] = "tangent";
+	actions.renames["BINORMAL"] = "binormal";
+	actions.renames["POSITION"] = "position";
+	actions.renames["UV"] = "uv_interp";
+	actions.renames["STREAMING_LOD"] = "streaming_lod";
+	actions.renames["UV2"] = "uv2_interp";
+	actions.renames["COLOR"] = "color_interp";
+	actions.renames["POINT_SIZE"] = "point_size";
+	actions.renames["INSTANCE_ID"] = "host_instance_id";
+	actions.renames["VERTEX_ID"] = "host_vertex_id";
+	actions.renames["Z_CLIP_SCALE"] = "z_clip_scale";
+	actions.renames["ALPHA_SCISSOR_THRESHOLD"] = "alpha_scissor_threshold";
+	actions.renames["ALPHA_HASH_SCALE"] = "alpha_hash_scale";
+	actions.renames["ALPHA_ANTIALIASING_EDGE"] = "alpha_antialiasing_edge";
+	actions.renames["ALPHA_TEXTURE_COORDINATE"] = "alpha_texture_coordinate";
+	actions.renames["TIME"] = "global_time";
+	actions.renames["EXPOSURE"] = "1.0";
+	actions.renames["PI"] = String::num(Math::PI);
+	actions.renames["TAU"] = String::num(Math::TAU);
+	actions.renames["E"] = String::num(Math::E);
+	actions.renames["OUTPUT_IS_SRGB"] = "true";
+	actions.renames["CLIP_SPACE_FAR"] = "0.0";
+	actions.renames["IN_SHADOW_PASS"] = "false";
+	actions.renames["VIEWPORT_SIZE"] = "read_viewport_size";
+	actions.renames["FRAGCOORD"] = "host_frag_coord";
+	actions.renames["FRONT_FACING"] = "host_front_facing";
+	actions.renames["NORMAL_MAP"] = "normal_map";
+	actions.renames["NORMAL_MAP_DEPTH"] = "normal_map_depth";
+	actions.renames["BENT_NORMAL_MAP"] = "bent_normal_map";
+	actions.renames["ALBEDO"] = "albedo_highp";
+	actions.renames["ALPHA"] = "alpha_highp";
+	actions.renames["PREMUL_ALPHA_FACTOR"] = "premul_alpha";
+	actions.renames["METALLIC"] = "metallic_highp";
+	actions.renames["SPECULAR"] = "specular";
+	actions.renames["ROUGHNESS"] = "roughness_highp";
+	actions.renames["RIM"] = "rim";
+	actions.renames["RIM_TINT"] = "rim_tint";
+	actions.renames["CLEARCOAT"] = "clearcoat";
+	actions.renames["CLEARCOAT_ROUGHNESS"] = "clearcoat_roughness";
+	actions.renames["ANISOTROPY"] = "anisotropy";
+	actions.renames["ANISOTROPY_FLOW"] = "anisotropy_flow";
+	actions.renames["SSS_STRENGTH"] = "sss_strength";
+	actions.renames["SSS_TRANSMITTANCE_COLOR"] = "transmittance_color";
+	actions.renames["SSS_TRANSMITTANCE_DEPTH"] = "transmittance_depth";
+	actions.renames["SSS_TRANSMITTANCE_BOOST"] = "transmittance_boost";
+	actions.renames["BACKLIGHT"] = "backlight";
+	actions.renames["AO"] = "ao";
+	actions.renames["AO_LIGHT_AFFECT"] = "ao_light_affect";
+	actions.renames["EMISSION"] = "emission";
+	actions.renames["POINT_COORD"] = "point_coord";
+	actions.renames["INSTANCE_CUSTOM"] = "instance_custom";
+	actions.renames["SCREEN_UV"] = "screen_uv";
+	actions.renames["DEPTH"] = "gl_FragDepth";
+	actions.renames["FOG"] = "fog";
+	actions.renames["RADIANCE"] = "custom_radiance";
+	actions.renames["IRRADIANCE"] = "custom_irradiance";
+	actions.renames["BONE_INDICES"] = "bone_attrib";
+	actions.renames["BONE_WEIGHTS"] = "weight_attrib";
+	actions.renames["CUSTOM0"] = "custom0_attrib";
+	actions.renames["CUSTOM1"] = "custom1_attrib";
+	actions.renames["CUSTOM2"] = "custom2_attrib";
+	actions.renames["CUSTOM3"] = "custom3_attrib";
+	actions.renames["LIGHT_VERTEX"] = "light_vertex";
+	actions.renames["NODE_POSITION_WORLD"] = "read_model_matrix[3].xyz";
+	actions.renames["CAMERA_POSITION_WORLD"] = "inv_view_matrix[3].xyz";
+	actions.renames["CAMERA_DIRECTION_WORLD"] = "inv_view_matrix[2].xyz";
+	actions.renames["CAMERA_VISIBLE_LAYERS"] = "0xFFFFFFFFu";
+	actions.renames["NODE_POSITION_VIEW"] = "(read_view_matrix * read_model_matrix)[3].xyz";
+	actions.renames["IS_MULTIVIEW"] = "false";
+	actions.renames["VIEW_INDEX"] = "0";
+	actions.renames["VIEW_MONO_LEFT"] = "0";
+	actions.renames["VIEW_RIGHT"] = "1";
+	actions.renames["EYE_OFFSET"] = "eye_offset";
+	actions.renames["VIEW"] = "view_highp";
+
+	actions.usage_defines["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
+	actions.usage_defines["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
+	actions.usage_defines["POSITION"] = "#define OVERRIDE_POSITION\n";
+	actions.usage_defines["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
+	actions.usage_defines["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
+	actions.render_mode_defines["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";
+	actions.render_mode_defines["world_vertex_coords"] = "#define VERTEX_WORLD_COORDS_USED\n";
+
+	actions.base_texture_binding_index = 0;
+	actions.texture_layout_set = 1;
+	actions.base_uniform_string = "material.";
+	actions.base_varying_index = VARYING_LOCATION;
+	actions.default_filter = ShaderLanguage::FILTER_LINEAR_MIPMAP;
+	actions.default_repeat = ShaderLanguage::REPEAT_ENABLE;
+	actions.global_buffer_array_variable = "global_shader_uniforms.data";
+	actions.instance_uniform_index_variable = "0";
+	compiler.initialize(actions);
+}

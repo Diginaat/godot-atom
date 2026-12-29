@@ -80,4 +80,15 @@ if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] ==
     env.Append(LINKFLAGS=["d3d12.lib", "version.lib"])  # Libraries of Windows.
     env.Alias("atom", atom_lib)
 
-env_bridge.add_source_files(env.servers_sources, "*.cpp")
+sources = Glob("*.cpp", exclude=["atom_spirv.cpp"])
+if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] == "x86_64":
+    # Translates shaders. Reports errors with C++ exceptions.
+    env_spirv = env_bridge.Clone()
+    env_spirv.disable_warnings()
+    env_spirv.Append(CCFLAGS=["/EHsc"])
+    env_spirv.Prepend(CPPPATH=["#thirdparty/spirv-headers/include/spirv/unified1"])
+    env_spirv["CPPDEFINES"] = [define for define in env_spirv["CPPDEFINES"] if "_HAS_EXCEPTIONS" not in str(define)]
+    spirv_dir = "#thirdparty/spirv-cross/"
+    names = ["spirv_cfg", "spirv_cross", "spirv_cross_parsed_ir", "spirv_glsl", "spirv_hlsl", "spirv_parser"]
+    env_spirv.add_source_files(env.servers_sources, [spirv_dir + name + ".cpp" for name in names] + ["atom_spirv.cpp"])
+env_bridge.add_source_files(env.servers_sources, sources)

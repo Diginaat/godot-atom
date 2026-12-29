@@ -2,7 +2,7 @@
 """Packs the prepared files that Atom reads while running into thirdparty/atom/data.zip.
 
 Only needed after a change to Atom's shaders, passes or materials; building Godot unpacks the archive next to the program.
-Usage: python atom/pack_data.py <Cache/pc folder made by O3DE's asset tool>
+Usage: python atom/pack_data.py <Cache/pc folder made by O3DE's asset tool> <folder with O3DE's dxc.exe>
 """
 
 import os
@@ -48,6 +48,10 @@ SKIPPED_FOLDERS = {
 }
 
 
+# Compiles the shaders of a game while it runs: the compiler of O3DE, and the shaders that get the code of the game.
+COMPILER = ["dxc.exe", "dxsc.exe", "dxcompiler.dll", "dxil.dll"]
+HOST_SHADERS = re.compile(r"hostshader_\w+_dx12\.hlsl$")
+
 # Shaders for graphics interfaces that Atom does not use here.
 SKIPPED_NAMES = re.compile(r"_(vulkan|null)_\d+\.azshadervariant$")
 
@@ -60,7 +64,7 @@ def without_home(data):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     source = os.path.normpath(sys.argv[1])
     target = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "thirdparty", "atom", "data.zip"))
@@ -75,16 +79,21 @@ def main():
                 for name in sorted(names)
                 if os.path.splitext(name)[1].lower() in EXTENSIONS and not SKIPPED_NAMES.search(name)
             ]
+    files = [(file, os.path.join(source, file)) for file in files]
+    types = os.path.join(source, "materials", "types")
+    files += [("hostshader/" + name, os.path.join(types, name)) for name in sorted(os.listdir(types)) if HOST_SHADERS.search(name)]
+    files += [("compiler/" + name, os.path.join(sys.argv[2], name)) for name in COMPILER]
     size = 0
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for file in files:
-            path = os.path.join(source, file)
+        for file, path in files:
             size += os.path.getsize(path)
             # A fixed date, so that the same files give the same archive.
             info = zipfile.ZipInfo(file.replace("\\", "/"), (2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             with open(path, "rb") as data:
-                archive.writestr(info, without_home(data.read()))
+                # A program is signed, so it has to stay as it is.
+                content = data.read()
+                archive.writestr(info, content if file.startswith("compiler/") else without_home(content))
     print(f"{len(files)} files, {size / 1e6:.1f} MB, packed {os.path.getsize(target) / 1e6:.1f} MB")
 
 

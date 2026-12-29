@@ -489,5 +489,23 @@ namespace AZ
                 }
             }
         }
+
+        void ShaderAssetCreator::CloneWithRootVariant(
+            const Data::AssetId& assetId, const ShaderAsset& sourceShaderAsset, const Data::Asset<ShaderVariantAsset>& rootVariantAsset)
+        {
+            BeginCommon(assetId);
+
+            m_asset->m_name = sourceShaderAsset.m_name;
+            m_asset->m_pipelineStateType = sourceShaderAsset.m_pipelineStateType;
+            m_asset->m_drawListName = sourceShaderAsset.m_drawListName;
+            m_asset->m_shaderOptionGroupLayout = sourceShaderAsset.m_shaderOptionGroupLayout;
+            m_defaultShaderOptionGroup =
+                ShaderOptionGroup(sourceShaderAsset.m_shaderOptionGroupLayout, sourceShaderAsset.m_defaultShaderOptionValueOverrides);
+            m_asset->m_perAPIShaderData.push_back(sourceShaderAsset.GetCurrentShaderApiData());
+            for (auto& supervariant : m_asset->m_perAPIShaderData.back().m_supervariants)
+            {
+                supervariant.m_rootShaderVariantAsset = rootVariantAsset;
+            }
+        }
     } // namespace RPI
 } // namespace AZ

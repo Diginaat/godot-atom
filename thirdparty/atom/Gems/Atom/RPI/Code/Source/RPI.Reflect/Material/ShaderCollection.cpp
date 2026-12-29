@@ -296,6 +296,14 @@ namespace AZ
             return m_shaderOptionGroup;
         }
 
+        void ShaderCollection::Item::SetShaderAsset(const Data::Asset<ShaderAsset>& shaderAsset)
+        {
+            AZ_Assert(
+                shaderAsset->GetShaderOptionGroupLayout()->GetHash() == m_shaderAsset->GetShaderOptionGroupLayout()->GetHash(),
+                "The shader options have to stay the same");
+            m_shaderAsset = shaderAsset;
+        }
+
         bool ShaderCollection::Item::InitializeShaderOptionGroup()
         {
             if (!m_shaderAsset.IsReady())

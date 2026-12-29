@@ -32,8 +32,10 @@
 
 #include "servers/rendering/renderer_rd/atom/atom_bridge.h"
 #include "servers/rendering/renderer_rd/atom/atom_copies.h"
+#include "servers/rendering/renderer_rd/atom/atom_shaders.h"
 #include "servers/rendering/renderer_rd/atom/atom_sky.h"
 #include "servers/rendering/renderer_rd/atom/speed_atom_scene.h"
+#include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_scene_cull.h"
 
 class AtomProbes;
@@ -115,6 +117,7 @@ class AtomScene {
 		TEXTURE_CHANNEL_B,
 		TEXTURE_CHANNEL_A,
 		TEXTURE_CHANNEL_GRAY,
+		TEXTURE_RAW, // All channels, as they are.
 	};
 
 	struct TextureKey {
@@ -143,7 +146,10 @@ class AtomScene {
 		uint64_t version = 0;
 		LocalVector<TextureKey> textures;
 		AtomPlacement placement;
-		SpeedAtomSceneMaterial description = {}; // What Atom has now; struct_size is 0 before the first time.
+		SpeedAtomSceneMaterial description = {}; // What Atom has now; struct_size is 0 before the first time, and with a shader.
+		// For a shader that is not Godot's own.
+		AtomShader *shader = nullptr;
+		Vector<uint8_t> uniform_data;
 	};
 
 	struct InstanceEntry {
@@ -222,8 +228,15 @@ class AtomScene {
 
 	bool _check(int32_t p_status, const char *p_what) const;
 	bool _update_mesh(RID p_mesh);
-	HashSet<String> untranslated_shaders; // The paths that were already reported.
 	void _update_material(RID p_material);
+	bool _update_shader_material(const RendererRD::MaterialStorage::Material *p_material, MaterialEntry &r_entry, SpeedAtomSceneMaterial &r_description);
+	bool _has_new_shared_values(const RendererRD::MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const;
+	void _update_shaders();
+	uint64_t _get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint);
+
+	AtomShaders *shaders = memnew(AtomShaders);
+	uint64_t next_shader_id = 1;
+	HashMap<uint32_t, uint64_t> default_textures; // By color.
 	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
 	void _update_instance(RID p_instance);
 	void _get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials);

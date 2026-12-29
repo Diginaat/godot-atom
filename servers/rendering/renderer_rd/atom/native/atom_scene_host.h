@@ -20,6 +20,7 @@
 #include <Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Culling.h>
 #include <Atom/RPI.Public/Image/StreamingImage.h>
+#include <Atom/RPI.Public/Buffer/Buffer.h>
 #include <Atom/RPI.Public/Material/Material.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Reflect/Material/MaterialAsset.h>
@@ -58,6 +59,9 @@ public:
 
     SpeedAtomStatus SetTexture(uint64_t id, const SpeedAtomSceneTexture& texture);
     void RemoveTexture(uint64_t id);
+    SpeedAtomStatus SetShader(uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shaderCount);
+    void RemoveShader(uint64_t id);
+    SpeedAtomStatus SetShaderGlobals(float time, const void* values, uint32_t valuesSize);
     SpeedAtomStatus SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& material);
     void RemoveMaterial(uint64_t id);
     SpeedAtomStatus SetMesh(uint64_t id, const SpeedAtomSceneSurface* surfaces, uint32_t surfaceCount);
@@ -85,13 +89,30 @@ public:
     SpeedAtomStatus ImagesWritten(uint64_t fenceValue);
 
 private:
+    // A buffer that shaders find by its bindless index.
+    struct HostBuffer
+    {
+        AZ::Data::Instance<AZ::RPI::Buffer> buffer;
+        AZ::RHI::Ptr<AZ::RHI::BufferView> view;
+        AZStd::vector<uint8_t> contents;
+
+        bool Set(const AZStd::vector<uint8_t>& bytes);
+        uint32_t GetIndex() const;
+    };
+
     struct MaterialEntry
     {
         AZ::Data::Instance<AZ::RPI::Material> material;
         // Changing one of these selects other shaders or pipeline states, so it needs a new material.
         uint32_t flags = 0;
         uint32_t opacityMode = 0;
+        uint64_t shader = 0;
+        // For a shader of the host.
+        HostBuffer values;
+        AZStd::vector<AZ::Data::Instance<AZ::RPI::Image>> images;
     };
+
+    using HostShaders = AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::ShaderAsset>>;
 
     struct MeshEntry
     {
@@ -214,6 +235,7 @@ private:
     AZ::Data::Instance<AZ::RPI::Material> FindMaterial(uint64_t id) const;
     AZ::Data::Instance<AZ::RPI::Image> FindTexture(uint64_t id) const;
     void ApplyMaterialProperties(AZ::RPI::Material& material, const SpeedAtomSceneMaterial& desc);
+    bool ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMaterial& desc);
     AZ::Render::CustomMaterialMap MakeMaterialMap(const InstanceEntry& entry) const;
     SpeedAtomStatus RefreshInstance(InstanceEntry& entry);
     SpeedAtomStatus CheckInstance(const SpeedAtomSceneInstance& object) const;
@@ -254,6 +276,10 @@ private:
     SharedImage m_copyImage;
 
     AZ::Data::Asset<AZ::RPI::MaterialAsset> m_baseMaterial;
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> m_hostShaderMaterial;
+    AZStd::unordered_map<uint64_t, HostShaders> m_shaders;
+    HostBuffer m_shaderGlobals;
+    float m_shaderTime = 0.0f;
     AZ::Data::Instance<AZ::RPI::Material> m_defaultMaterial;
     AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> m_textures;
     AZStd::unordered_map<uint64_t, MaterialEntry> m_materials;

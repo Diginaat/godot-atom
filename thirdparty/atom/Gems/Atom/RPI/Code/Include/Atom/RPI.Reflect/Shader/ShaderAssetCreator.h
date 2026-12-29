@@ -99,6 +99,10 @@ namespace AZ
                        const ShaderSupervariants& supervariants,
                        const AZStd::vector<RHI::ShaderPlatformInterface*>& platformInterfaces);
 
+            //! Clones an existing ShaderAsset for the active RHI API, with other code in every supervariant.
+            void CloneWithRootVariant(
+                const Data::AssetId& assetId, const ShaderAsset& sourceShaderAsset, const Data::Asset<ShaderVariantAsset>& rootVariantAsset);
+
         private:
 
             // Shader variants will use this draw list when they don't specify one.
