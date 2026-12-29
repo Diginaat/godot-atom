@@ -209,6 +209,18 @@ namespace AZ
                 bool m_hasRayTracingReflectionProbe : 1;
                 bool m_keepBufferAssetsInMemory : 1;            // If true, we need to keep BufferAssets referenced by ModelAsset stay in memory. This is needed when editor use RayIntersection
             } m_flags;
+
+            // The place of this object in MeshFeatureProcessor::m_movedModels
+            static constexpr uint32_t NotMoved = ~0u;
+            uint32_t m_movedModelIndex = NotMoved;
+
+            // Has to be called after changing a flag above that Simulate or OnEndPrepareRender looks at, except for a new transform.
+            // The feature processors only look at all objects when this number changed.
+            static void RequestUpdate()
+            {
+                s_updateRequests.fetch_add(1, AZStd::memory_order_relaxed);
+            }
+            static inline AZStd::atomic<uint32_t> s_updateRequests{ 1 };
         }; //class ModelDataInstance
 
         //! This feature processor handles static and dynamic non-skinned meshes.
@@ -350,6 +362,10 @@ namespace AZ
             void ExecuteCombinedJobQueue(AZStd::span<Job*> initQueue, AZStd::span<Job*> updateCullingQueue, Job* parentJob);
             
             
+            // For the objects that only got a new transform
+            void UpdateMovedModels(Job* parentJob);
+            void ResetFlagsOfAllModels();
+            void ResetFlagsOfMovedModels();
             void ResizePerViewInstanceVectors(size_t viewCount);
             void MarkChangedShadowViews(const RenderPacket& packet);
             // Adds the tasks that turn the visible objects of a view into instanced draw calls
@@ -366,6 +382,12 @@ namespace AZ
 
             AZStd::concurrency_checker m_meshDataChecker;
             StableDynamicArray<ModelDataInstance> m_modelData;
+
+            // Objects that got a new transform since the end of the last frame
+            AZStd::vector<ModelDataInstance*> m_movedModels;
+            AZStd::mutex m_movedModelsMutex;
+            uint32_t m_handledUpdateRequests = 0; // see ModelDataInstance::RequestUpdate
+            bool m_resetAllFlags = true;
 
             MeshInstanceManager m_meshInstanceManager;
             MeshInfoManager m_meshInfoManager;
