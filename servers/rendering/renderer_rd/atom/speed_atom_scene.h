@@ -640,9 +640,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
 typedef struct SpeedAtomSceneLightImages {
     uint64_t normal_roughness; /* R8G8B8A8_UNORM: normal in view space as n * 0.5 + 0.5, roughness * 127 / 255 */
     uint64_t color;            /* R16G16B16A16_FLOAT: opaque objects and sky before post effects, linear sRGB */
-    uint64_t light;            /* R16G16B16A16_FLOAT, 3 layers, written by the host: ambient light and reflection (linear sRGB,
+    uint64_t light;            /* R16G16B16A16_FLOAT, 4 layers, written by the host: ambient light and reflection (linear sRGB,
                                 * alpha = the part of the environment that it replaces), then normal in the host's world and
-                                * distance along the view of the surface that this light belongs to, 0 for none */
+                                * distance along the view of the surface that this light belongs to, 0 for none, then in the corner
+                                * 16 x 9 texels with the blurred ambient light of the image (multiplied by alpha) */
 } SpeedAtomSceneLightImages;
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_share_light(
     void* instance, void* viewport, SpeedAtomSceneLightImages* out_images);

@@ -2835,7 +2835,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
         }
         if (problem == nullptr && vp->light == nullptr)
         {
-            problem = CreateWritableImage(loaded, "SpeedHostLight", vp->width, vp->height, 3, vp->light, vp->lightHandle);
+            problem = CreateWritableImage(loaded, "SpeedHostLight", vp->width, vp->height, 4, vp->light, vp->lightHandle);
         }
         if (problem != nullptr)
         {

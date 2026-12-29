@@ -257,6 +257,7 @@ private:
 		PASS_REFLECT_FILTER,
 		PASS_GUIDE,
 		PASS_DISTANCE,
+		PASS_BLUR,
 		PASS_COUNT,
 	};
 	RID shaders[PASS_COUNT];
@@ -309,6 +310,7 @@ private:
 		RID ambient;
 		RID reflection;
 		RID guide;
+		RID blurred;
 	};
 
 	void _render(int p_callback_type, const RenderData *p_render_data);

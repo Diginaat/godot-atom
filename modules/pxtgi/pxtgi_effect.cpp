@@ -1600,7 +1600,7 @@ vec3 sample_emissive_resampled(vec3 x, vec3 n, vec2 xi, float pick, float p_choo
 }
 )";
 
-const char *SHADERS[10] = {
+const char *SHADERS[11] = {
 	// PASS_TRACE: a few rays per texel from the surface, cosine-weighted about its normal, marched against the depth
 	// buffer; a hit takes the light that point had on last frame's image. Stores the hits' light / rays (so,
 	// premultiplied) and the fraction of rays that hit: misses are left to Godot's own ambient light.
@@ -2818,9 +2818,50 @@ void main() {
 	imageStore(distance_out, px, vec4(depth > 0.0 ? linear_depth(depth, f.clip.x, f.clip.y) : 0.0));
 }
 )",
+	// PASS_BLUR, for Atom only: the light of the whole image in 16 x 9 texels, each the average of a wide area around it, for
+	// transparent surfaces. Nothing in it is sharp enough to be recognized. Premultiplied, as the accumulated light.
+	R"(
+#[compute]
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+@COMMON@
+layout(set = 0, binding = 0) uniform sampler2D light_tex;
+layout(set = 0, binding = 1) uniform usampler2D surface_tex;
+layout(rgba16f, set = 0, binding = 3) uniform restrict writeonly image2D blurred;
+
+void main() {
+	const ivec2 TILES = ivec2(16, 9);
+	const int TAPS = 9; // to each side
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, TILES))) {
+		return;
+	}
+	vec2 center = (vec2(px) + 0.5) / vec2(TILES);
+	vec4 sum = vec4(0.0);
+	float weights = 0.0;
+	for (int y = -TAPS; y <= TAPS; y++) {
+		for (int x = -TAPS; x <= TAPS; x++) {
+			vec2 o = vec2(x, y) / float(TAPS);
+			vec2 at = center + o * vec2(0.25, 0.4);
+			if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(1.0)))) {
+				continue;
+			}
+			ivec2 q = ivec2(at * vec2(f.sizes.zw));
+			vec4 light = texelFetch(light_tex, q, 0);
+			if (surface_depth(texelFetch(surface_tex, q, 0)) <= 0.0 || any(isnan(light)) || any(isinf(light))) {
+				continue; // the sky
+			}
+			float w = exp(-3.0 * dot(o, o));
+			sum += light * w;
+			weights += w;
+		}
+	}
+	imageStore(blurred, px, weights > 0.0 ? vec4(sum.rgb * f.misc.z, sum.a) / weights : vec4(0.0));
+}
+)",
 };
 
-const char *PASS_NAMES[10] = { "trace", "temporal", "atrous", "reflect", "reflect temporal", "cache", "resolve", "reflect filter", "guide", "distance" };
+const char *PASS_NAMES[11] = { "trace", "temporal", "atrous", "reflect", "reflect temporal", "cache", "resolve", "reflect filter", "guide", "distance", "blur" };
 
 struct FrameData {
 	float view_to_world[16];
@@ -3321,6 +3362,7 @@ bool PXTGIEffect::render_for_atom(const RenderDataRD *p_render_data, RID p_scena
 	frame.ambient = p_images.ambient;
 	frame.reflection = p_images.reflection;
 	frame.guide = p_images.guide;
+	frame.blurred = p_images.blurred;
 	return get_shared()->_compute(p_render_data, &frame);
 }
 
@@ -3833,6 +3875,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	_dispatch(rd, PASS_DISTANCE, { sampled(0, nearest_sampler, depth), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, v.prev_distance) }, size, nullptr, 0);
 	if (p_atom) {
 		_dispatch(rd, PASS_GUIDE, { sampled(0, nearest_sampler, depth), sampled(1, nearest_sampler, normal), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, p_atom->guide) }, size, nullptr, 0);
+		_dispatch(rd, PASS_BLUR, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, p_atom->blurred) }, Size2i(16, 9), nullptr, 0);
 		RendererRD::CopyEffects::get_singleton()->copy_to_rect(p_atom->color, v.opaque_image, Rect2i(Point2i(), size), false, false, false, false, false, true);
 		v.have_opaque_image = true;
 	}

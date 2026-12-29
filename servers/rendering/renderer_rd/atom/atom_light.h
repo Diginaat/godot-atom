@@ -47,8 +47,9 @@ struct AtomLightImages {
 	RID ambient; // to be multiplied by the albedo
 	RID reflection;
 	RID guide; // the surface that the light belongs to: its normal in world space, and its distance along the view
+	RID blurred; // in its corner: a small, strongly blurred copy of the ambient light, for transparent surfaces
 
-	bool is_valid() const { return guide.is_valid(); }
+	bool is_valid() const { return guide.is_valid() && blurred.is_valid(); }
 };
 
 // Calculates indirect light for Atom's image. Everything runs on the rendering thread.

@@ -507,7 +507,7 @@ void AtomViewport::_destroy_state() {
 			RenderingDevice::get_singleton()->free_rid(texture);
 		}
 	}
-	for (const RID &texture : { state->light.ambient, state->light.reflection, state->light.guide }) {
+	for (const RID &texture : { state->light.ambient, state->light.reflection, state->light.guide, state->light.blurred }) {
 		if (texture.is_valid()) {
 			RenderingDevice::get_singleton()->free_rid(texture);
 		}
@@ -576,11 +576,12 @@ void AtomViewport::_share_light() {
 	light.size = state->size;
 	light.normal_roughness = state->light.normal_roughness = bridge->open_texture(images.normal_roughness, state->size, 1, 1, 0, RD::DATA_FORMAT_R8G8B8A8_UNORM);
 	light.color = state->light.color = bridge->open_texture(images.color, state->size, 1, 1, 0);
-	state->light_array = bridge->open_texture(images.light, state->size, 3, 1, RD::TEXTURE_USAGE_STORAGE_BIT);
+	state->light_array = bridge->open_texture(images.light, state->size, 4, 1, RD::TEXTURE_USAGE_STORAGE_BIT);
 	ERR_FAIL_COND(light.normal_roughness.is_null() || light.color.is_null() || state->light_array.is_null());
 	light.ambient = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 0, 0);
 	light.reflection = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 1, 0);
 	light.guide = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 2, 0);
+	light.blurred = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 3, 0);
 	state->light = light;
 }
 
