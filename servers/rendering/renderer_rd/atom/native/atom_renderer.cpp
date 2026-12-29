@@ -1276,6 +1276,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             std::printf(" %s=%.3f", sorted[i].second.c_str(), sorted[i].first);
         }
         std::printf(" passes=%zu\n", times.size());
+        std::printf("TIMELINE atom_passes begin=%.3f end=%.3f first=%s last=%s\n", AtomGpuTimeline::to_cpu_ms(queue, times.front().begin),
+            AtomGpuTimeline::to_cpu_ms(queue, last), times.front().path.c_str(), times.back().path.c_str());
         gaps.clear();
         frames = 0;
     }
