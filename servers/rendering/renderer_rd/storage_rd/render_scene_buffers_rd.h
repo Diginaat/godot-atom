@@ -170,6 +170,8 @@ private:
 	};
 
 	mutable HashMap<NTKey, NamedTexture, NTKey> named_textures;
+	HashMap<NTKey, NamedTexture, NTKey> replaced_textures; // Without a texture if there was none.
+	Size2i replaced_internal_size;
 	void update_sizes(NamedTexture &p_named_texture);
 	void free_named_texture(NamedTexture &p_named_texture);
 
@@ -226,6 +228,12 @@ public:
 	Size2i get_texture_slice_size(const StringName &p_context, const StringName &p_texture_name, const uint32_t p_mipmap);
 
 	void clear_context(const StringName &p_context);
+
+	// For a renderer with its own images: effects get these textures instead of ours, until restore_textures(). They stay owned by
+	// the caller, and the buffers may not be configured in between.
+	void replace_texture(const StringName &p_context, const StringName &p_texture_name, RID p_texture);
+	void replace_internal_size(const Size2i &p_size);
+	void restore_textures();
 
 	// Allocate shared buffers
 	void allocate_blur_textures();

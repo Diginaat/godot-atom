@@ -62,7 +62,9 @@ Transparent materials can read the screen, depth and normals, which refraction a
 - Custom shaders with arrays of cubemaps, textures of whole numbers (`isampler`, `usampler`) or arrays of texture uniforms. These stay gray, and the output says why.
 - In a `light()` function: area lights are lit by Atom itself, and writing `ALPHA` has no effect.
 - Known problem: once in many test runs, a mesh that was unused for a while did not come back when an object used it again. There was no error message, and the cause is not known yet.
-- SSIL and `CompositorEffect`.
+- SSIL.
+- `CompositorEffect`: the types Post Opaque, Post Sky, Pre Transparent and Post Transparent run, the first two after sky and fog. Pre Opaque
+  does not run, and there are no motion vectors. In a view with an effect, every moment with effects costs about 0.5 ms extra.
 - In volumetric fog: fog shaders, the density texture of `FogMaterial`, and light from SDFGI or PXTGI.
 - One 3D world with one environment at a time. Orthogonal views, debug views, thumbnails and viewports with a transparent
   background are drawn by Forward+.

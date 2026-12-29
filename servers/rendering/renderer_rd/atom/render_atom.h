@@ -46,6 +46,7 @@ class RenderAtom : public RenderForwardClustered {
 	PagedArrayPool<RenderGeometryInstance *> overlay_pool;
 	PagedArray<RenderGeometryInstance *> overlay_instances; // Of the viewport being rendered.
 	RID scenario; // Of the viewport being rendered.
+	RID effect_uniform_buffer; // The scene data for compositor effects.
 	bool bridge_failed = false;
 	bool render_in_editor = false;
 	bool default_ssao = true;
@@ -54,6 +55,8 @@ class RenderAtom : public RenderForwardClustered {
 	AtomEnvironment _get_environment(RID p_environment, const Color &p_clear_color, float p_exposure) const;
 	AtomPostEffects _get_post_effects(RID p_environment, RID p_camera_attributes, bool p_debanding, float p_z_far) const;
 	AtomVolumetricFog _get_volumetric_fog(const RenderDataRD *p_render_data, const AtomEnvironment &p_atom_environment) const;
+	uint32_t _get_effect_moments(const RenderDataRD *p_render_data);
+	void _run_compositor_effects(RenderDataRD *p_render_data, AtomViewport *p_viewport, const Color &p_default_bg_color);
 	bool _render_with_atom(RenderDataRD *p_render_data, const Color &p_default_bg_color);
 
 protected:

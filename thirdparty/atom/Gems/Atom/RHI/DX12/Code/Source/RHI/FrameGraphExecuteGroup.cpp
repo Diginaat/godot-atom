@@ -37,6 +37,16 @@ namespace AZ
             }
 
             {
+                auto& fencesToWaitFor = m_workRequest.m_userFencesToWaitFor;
+
+                fencesToWaitFor.reserve(scope.GetFencesToWaitFor().size());
+                for (const RHI::Ptr<RHI::Fence>& fence : scope.GetFencesToWaitFor())
+                {
+                    fencesToWaitFor.push_back(&static_cast<FenceImpl&>(*fence->GetDeviceFence(scope.GetDeviceIndex())).Get());
+                }
+            }
+
+            {
                 auto& swapChainsToPresent = m_workRequest.m_swapChainsToPresent;
 
                 swapChainsToPresent.reserve(scope.GetSwapChainsToPresent().size());

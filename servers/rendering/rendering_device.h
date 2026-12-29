@@ -1942,6 +1942,8 @@ public:
 	uint64_t limit_get(Limit p_limit) const;
 
 	void swap_buffers(bool p_present);
+	// Hands everything that was recorded so far to the GPU without ending the frame, so that work on another device can wait for it.
+	bool flush_main();
 
 	uint32_t get_frame_delay() const;
 

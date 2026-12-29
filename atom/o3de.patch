@@ -718,6 +718,185 @@ index db9d9601df..f4bfef1fb0 100644
                  {
                      "Name": "DiffuseInputOutput",
                      "SlotType": "InputOutput",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportAfterTransparent.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportAfterTransparent.pass
+new file mode 100644
+index 0000000000..65b45a39c3
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportAfterTransparent.pass
+@@ -0,0 +1,63 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostEffectExportAfterTransparentTemplate",
++            "PassClass": "SpeedHostEffect",
++            "Slots": [
++                {
++                    "Name": "ColorInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "ColorOutput",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Color"
++                        ]
++                    },
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "HostEffectColorAfterTransparent",
++                    "Lifetime": "Imported",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R16G16B16A16_FLOAT",
++                        "SharedQueueMask": "Graphics"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "ColorOutput",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "HostEffectColorAfterTransparent"
++                    }
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostEffectExport.shader"
++                },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportBeforeTransparent.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportBeforeTransparent.pass
+new file mode 100644
+index 0000000000..ae6cd01308
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportBeforeTransparent.pass
+@@ -0,0 +1,63 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostEffectExportBeforeTransparentTemplate",
++            "PassClass": "SpeedHostEffect",
++            "Slots": [
++                {
++                    "Name": "ColorInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "ColorOutput",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Color"
++                        ]
++                    },
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "HostEffectColorBeforeTransparent",
++                    "Lifetime": "Imported",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R16G16B16A16_FLOAT",
++                        "SharedQueueMask": "Graphics"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "ColorOutput",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "HostEffectColorBeforeTransparent"
++                    }
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostEffectExport.shader"
++                },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostEffectImport.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectImport.pass
+new file mode 100644
+index 0000000000..eb49bfc7c8
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectImport.pass
+@@ -0,0 +1,35 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostEffectImportTemplate",
++            "PassClass": "SpeedHostEffect",
++            "Slots": [
++                {
++                    "Name": "ColorInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Color"
++                        ]
++                    }
++                },
++                {
++                    "Name": "InputOutput",
++                    "SlotType": "InputOutput",
++                    "ScopeAttachmentUsage": "RenderTarget"
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostEffectImport.shader"
++                },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostLightInputs.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostLightInputs.pass
 new file mode 100644
 index 0000000000..f499cc5671
@@ -1031,7 +1210,7 @@ index f5a3ad9b21..af5dc6c984 100644
                              "LocalSlot": "DepthStencil",
                              "AttachmentRef": {
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
-index e883eded7d..f0f62b18a1 100644
+index e883eded7d..1718c6fd4a 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 @@ -22,6 +22,10 @@
@@ -1066,7 +1245,7 @@ index e883eded7d..f0f62b18a1 100644
                  {
                      "Name": "MotionVectorPass",
                      "TemplateName": "MotionVectorParentTemplate",
-@@ -213,10 +231,140 @@
+@@ -213,10 +231,157 @@
                          }
                      ]
                  },
@@ -1199,6 +1378,23 @@ index e883eded7d..f0f62b18a1 100644
 +                        }
 +                    }
 +                },
++                {
++                    "Name": "HostEffectExportBeforeTransparent",
++                    "TemplateName": "HostEffectExportBeforeTransparentTemplate",
++                    "Enabled": false, // until a host has an effect for this moment
++                    "Connections": [
++                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
++                    ]
++                },
++                {
++                    "Name": "HostEffectImportBeforeTransparent",
++                    "TemplateName": "HostEffectImportTemplate",
++                    "Enabled": false, // until a host has an effect for this moment
++                    "Connections": [
++                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "HostEffectExportBeforeTransparent", "Attachment": "ColorOutput" } },
++                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
++                    ]
++                },
                  {
                      "Name": "TransparentPass",
                      "TemplateName": "TransparentParentTemplate",
@@ -1207,7 +1403,7 @@ index e883eded7d..f0f62b18a1 100644
                          {
                              "LocalSlot": "DirectionalShadowmap",
                              "AttachmentRef": {
-@@ -267,55 +415,41 @@
+@@ -267,55 +432,58 @@
                              }
                          },
                          {
@@ -1274,10 +1470,27 @@ index e883eded7d..f0f62b18a1 100644
 -                        "BindViewSrg": true
 -                    }
 +                    ]
++                },
++                {
++                    "Name": "HostEffectExportAfterTransparent",
++                    "TemplateName": "HostEffectExportAfterTransparentTemplate",
++                    "Enabled": false, // until a host has an effect for this moment
++                    "Connections": [
++                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "TransparentPass", "Attachment": "InputOutput" } }
++                    ]
++                },
++                {
++                    "Name": "HostEffectImportAfterTransparent",
++                    "TemplateName": "HostEffectImportTemplate",
++                    "Enabled": false, // until a host has an effect for this moment
++                    "Connections": [
++                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "HostEffectExportAfterTransparent", "Attachment": "ColorOutput" } },
++                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "TransparentPass", "Attachment": "InputOutput" } }
++                    ]
                  },
                  {
                      "Name": "ReflectionCopyFrameBufferPass",
-@@ -325,8 +459,8 @@
+@@ -325,8 +493,8 @@
                          {
                              "LocalSlot": "Input",
                              "AttachmentRef": {
@@ -1288,7 +1501,7 @@ index e883eded7d..f0f62b18a1 100644
                              }
                          }
                      ]
-@@ -338,8 +472,8 @@
+@@ -338,8 +506,8 @@
                          {
                              "LocalSlot": "LightingInput",
                              "AttachmentRef": {
@@ -1605,10 +1818,10 @@ index 4340cbc72b..1adb371e0d 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..e545e3b2b1 100644
+index d482cd402b..0b15274e52 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-@@ -60,6 +60,18 @@
+@@ -60,6 +60,30 @@
                  "Name": "FullscreenCopyTemplate",
                  "Path": "Passes/FullscreenCopy.pass"
              },
@@ -1621,13 +1834,25 @@ index d482cd402b..e545e3b2b1 100644
 +                "Path": "Passes/HostScreen.pass"
 +            },
 +            {
++                "Name": "HostEffectExportBeforeTransparentTemplate",
++                "Path": "Passes/HostEffectExportBeforeTransparent.pass"
++            },
++            {
++                "Name": "HostEffectExportAfterTransparentTemplate",
++                "Path": "Passes/HostEffectExportAfterTransparent.pass"
++            },
++            {
++                "Name": "HostEffectImportTemplate",
++                "Path": "Passes/HostEffectImport.pass"
++            },
++            {
 +                "Name": "HostLightInputsTemplate",
 +                "Path": "Passes/HostLightInputs.pass"
 +            },
              {
                  "Name": "ModulateTextureTemplate",
                  "Path": "Passes/ModulateTexture.pass"
-@@ -120,6 +132,10 @@
+@@ -120,6 +144,10 @@
                  "Name": "DisplayMapperTemplate",
                  "Path": "Passes/DisplayMapper.pass"
              },
@@ -1638,7 +1863,7 @@ index d482cd402b..e545e3b2b1 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -252,6 +268,50 @@
+@@ -252,6 +280,50 @@
                  "Name": "DepthToLinearTemplate",
                  "Path": "Passes/DepthToLinearDepth.pass"
              },
@@ -1689,7 +1914,7 @@ index d482cd402b..e545e3b2b1 100644
              {
                  "Name": "DeferredFogPassTemplate",
                  "Path": "Passes/DeferredFog.pass"
-@@ -332,6 +392,14 @@
+@@ -332,6 +404,14 @@
                  "Name": "ReflectionGlobalFullscreenPassTemplate",
                  "Path": "Passes/ReflectionGlobalFullscreen.pass"
              },
@@ -1704,7 +1929,7 @@ index d482cd402b..e545e3b2b1 100644
              {
                  "Name": "ReflectionProbeRenderOuterPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderOuter.pass"
-@@ -340,6 +408,10 @@
+@@ -340,6 +420,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -4912,6 +5137,173 @@ index 8fd95922af..946a10c812 100644
      float newExposureLog2 = previousFrameExposureLog2 + exposureAdjustment;
  
      // Store the linear exposure so it can be used by the look modification transform later.
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.azsl
+new file mode 100644
+index 0000000000..cfa582e34d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.azsl
+@@ -0,0 +1,44 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Gives the image to the host, which changes it in the middle of a frame. HostEffectImport.azsl takes it back.
++
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++#include <Atom/RPI/Math.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2D<float4> m_color; // ACEScg
++}
++
++struct PSOutput
++{
++    float4 m_color : SV_Target0;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++PSOutput MainPS(VSOutput IN)
++{
++    const float3 color = PassSrg::m_color.Load(int3(IN.m_position.xy, 0)).rgb;
++    PSOutput OUT;
++    OUT.m_color = float4(max(TransformColor(color, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB), 0.0), 1.0);
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.shader
+new file mode 100644
+index 0000000000..1e35400d6d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.shader
+@@ -0,0 +1,22 @@
++{
++    "Source" : "HostEffectExport.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectImport.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectImport.azsl
+new file mode 100644
+index 0000000000..dc776fa27d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectImport.azsl
+@@ -0,0 +1,44 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Replaces the image with the one that the host has changed. The blend state keeps the alpha.
++
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++#include <Atom/RPI/Math.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2D<float4> m_color; // linear sRGB
++}
++
++struct PSOutput
++{
++    float4 m_color : SV_Target0;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++PSOutput MainPS(VSOutput IN)
++{
++    const float3 color = PassSrg::m_color.Load(int3(IN.m_position.xy, 0)).rgb;
++    PSOutput OUT;
++    OUT.m_color = float4(TransformColor(color, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg), 1.0);
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectImport.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectImport.shader
+new file mode 100644
+index 0000000000..70c9cfca97
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectImport.shader
+@@ -0,0 +1,33 @@
++{
++    "Source" : "HostEffectImport.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "GlobalTargetBlendState":
++    {
++        "Enable": true,
++        "BlendSource": "One",
++        "BlendDest": "Zero",
++        "BlendOp": "Add",
++        "BlendAlphaSource": "Zero",
++        "BlendAlphaDest": "One",
++        "BlendAlphaOp": "Add"
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.azsl
 new file mode 100644
 index 0000000000..568f772e25
@@ -8311,7 +8703,7 @@ index 0000000000..10c415fb71
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..9482e64647 100644
+index 89be0f5315..c0719c37a3 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -8351,16 +8743,19 @@ index 89be0f5315..9482e64647 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +162,8 @@ set(FILES
+@@ -146,6 +162,11 @@ set(FILES
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
++    Passes/HostEffectExportAfterTransparent.pass
++    Passes/HostEffectExportBeforeTransparent.pass
++    Passes/HostEffectImport.pass
 +    Passes/HostLightInputs.pass
 +    Passes/HostScreen.pass
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +225,9 @@ set(FILES
+@@ -207,6 +228,9 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -8370,7 +8765,7 @@ index 89be0f5315..9482e64647 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +249,7 @@ set(FILES
+@@ -228,6 +252,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -8378,7 +8773,7 @@ index 89be0f5315..9482e64647 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +388,8 @@ set(FILES
+@@ -366,6 +391,8 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -8387,7 +8782,7 @@ index 89be0f5315..9482e64647 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +448,8 @@ set(FILES
+@@ -424,6 +451,8 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -8396,7 +8791,7 @@ index 89be0f5315..9482e64647 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +526,8 @@ set(FILES
+@@ -500,6 +529,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -8405,10 +8800,14 @@ index 89be0f5315..9482e64647 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -598,6 +626,10 @@ set(FILES
+@@ -598,6 +629,14 @@ set(FILES
      Shaders/PostProcessing/MotionBlurTileFilter.azsl
      Shaders/PostProcessing/MotionBlurTileFilter.shader
      Shaders/PostProcessing/MSAAResolveCustom.azsl
++    Shaders/PostProcessing/HostEffectExport.azsl
++    Shaders/PostProcessing/HostEffectExport.shader
++    Shaders/PostProcessing/HostEffectImport.azsl
++    Shaders/PostProcessing/HostEffectImport.shader
 +    Shaders/PostProcessing/HostScreen.azsl
 +    Shaders/PostProcessing/HostScreen.shader
 +    Shaders/PostProcessing/HostScreenMipCS.azsl
@@ -8416,7 +8815,7 @@ index 89be0f5315..9482e64647 100644
      Shaders/PostProcessing/MSAAResolveCustom.shader
      Shaders/PostProcessing/MSAAResolveDepth.azsl
      Shaders/PostProcessing/MSAAResolveDepth.shader
-@@ -646,8 +678,15 @@ set(FILES
+@@ -646,8 +685,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -8432,7 +8831,7 @@ index 89be0f5315..9482e64647 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -682,6 +721,29 @@ set(FILES
+@@ -682,6 +728,29 @@ set(FILES
      Shaders/Reflections/ReflectionScreenSpaceTrace.shader
      Shaders/SceneMaterialSrg.azsl
      Shaders/SceneMaterialSrg.shader
@@ -8462,7 +8861,7 @@ index 89be0f5315..9482e64647 100644
      Shaders/ScreenSpace/DeferredFog.azsl
      Shaders/ScreenSpace/DeferredFog.shader
      Shaders/ScreenSpace/MobileDeferredFog.shader
-@@ -699,6 +761,8 @@ set(FILES
+@@ -699,6 +768,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -14523,10 +14922,45 @@ index d7bd3a9d69..e73ae7d34b 100644
          {
  #ifdef USE_AMD_D3D12MA
 diff --git a/Gems/Atom/RHI/DX12/Code/Source/RHI/CommandQueue.cpp b/Gems/Atom/RHI/DX12/Code/Source/RHI/CommandQueue.cpp
-index 967716a288..f235182e82 100644
+index 967716a288..8a162d9873 100644
 --- a/Gems/Atom/RHI/DX12/Code/Source/RHI/CommandQueue.cpp
 +++ b/Gems/Atom/RHI/DX12/Code/Source/RHI/CommandQueue.cpp
-@@ -180,10 +180,15 @@ namespace AZ
+@@ -143,7 +143,21 @@ namespace AZ
+             CommandQueueContext& context = device.GetCommandQueueContext();
+             const FenceSet &compiledFences = context.GetCompiledFences();
+ 
+-            QueueCommand([this, request, compiledFences](void* commandQueue)
++            // The values belong to this frame. The thread of the queue could be so late that the fences are reset for the next one.
++            const auto getValues = [](const AZStd::vector<Fence*>& fences)
++            {
++                AZStd::vector<uint64_t> values;
++                values.reserve(fences.size());
++                for (const Fence* fence : fences)
++                {
++                    values.push_back(fence->GetPendingValue());
++                }
++                return values;
++            };
++            const AZStd::vector<uint64_t> waitValues = getValues(request.m_userFencesToWaitFor);
++            const AZStd::vector<uint64_t> signalValues = getValues(request.m_userFencesToSignal);
++
++            QueueCommand([this, request, compiledFences, waitValues, signalValues](void* commandQueue)
+             {
+                 AZ_PROFILE_SCOPE(RHI, "ExecuteWork");
+                 AZ::Debug::ScopedTimer executionTimer(m_lastExecuteDuration);
+@@ -151,9 +165,9 @@ namespace AZ
+                 static const uint32_t CommandListCountMax = 128;
+                 ID3D12CommandQueue* dx12CommandQueue = static_cast<ID3D12CommandQueue*>(commandQueue);
+ 
+-                for (Fence* fence : request.m_userFencesToWaitFor)
++                for (size_t i = 0; i < waitValues.size(); ++i)
+                 {
+-                    dx12CommandQueue->Wait(fence->Get(), fence->GetPendingValue());
++                    dx12CommandQueue->Wait(request.m_userFencesToWaitFor[i]->Get(), waitValues[i]);
+                 }
+ 
+                 for (size_t producerQueueIdx = 0; producerQueueIdx < request.m_waitFences.size(); ++producerQueueIdx)
+@@ -180,10 +194,15 @@ namespace AZ
                              UpdateTileMappings(commandList);
                          }
  
@@ -14543,6 +14977,18 @@ index 967716a288..f235182e82 100644
                      dx12CommandQueue->ExecuteCommandLists(executeCount, executeLists);
                  }
  
+@@ -192,9 +211,9 @@ namespace AZ
+                     dx12CommandQueue->Signal(compiledFences.GetFence(GetDescriptor().m_hardwareQueueClass).Get(), request.m_signalFence);
+                 }
+ 
+-                for (Fence* fence : request.m_userFencesToSignal)
++                for (size_t i = 0; i < signalValues.size(); ++i)
+                 {
+-                    dx12CommandQueue->Signal(fence->Get(), fence->GetPendingValue());
++                    dx12CommandQueue->Signal(request.m_userFencesToSignal[i]->Get(), signalValues[i]);
+                 }
+ 
+                 AZ::Debug::ScopedTimer presentTimer(m_lastPresentDuration);
 diff --git a/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.cpp b/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.cpp
 index 886d0d10bf..7ec191ba49 100644
 --- a/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.cpp
@@ -14698,6 +15144,27 @@ index 544bc08be6..fedafccee7 100644
              void Shutdown();
  
              uint64_t Increment();
+diff --git a/Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroup.cpp b/Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroup.cpp
+index eddab973c1..10327d6457 100644
+--- a/Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroup.cpp
++++ b/Gems/Atom/RHI/DX12/Code/Source/RHI/FrameGraphExecuteGroup.cpp
+@@ -36,6 +36,16 @@ namespace AZ
+                 }
+             }
+ 
++            {
++                auto& fencesToWaitFor = m_workRequest.m_userFencesToWaitFor;
++
++                fencesToWaitFor.reserve(scope.GetFencesToWaitFor().size());
++                for (const RHI::Ptr<RHI::Fence>& fence : scope.GetFencesToWaitFor())
++                {
++                    fencesToWaitFor.push_back(&static_cast<FenceImpl&>(*fence->GetDeviceFence(scope.GetDeviceIndex())).Get());
++                }
++            }
++
+             {
+                 auto& swapChainsToPresent = m_workRequest.m_swapChainsToPresent;
+ 
 diff --git a/Gems/Atom/RHI/DX12/Code/Source/RHI/ImagePool.cpp b/Gems/Atom/RHI/DX12/Code/Source/RHI/ImagePool.cpp
 index 9e77aacba3..a469e01893 100644
 --- a/Gems/Atom/RHI/DX12/Code/Source/RHI/ImagePool.cpp

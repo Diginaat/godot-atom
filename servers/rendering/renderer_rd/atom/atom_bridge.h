@@ -57,6 +57,21 @@ struct AtomAntialiasing {
 	uint32_t msaa_samples = 1;
 };
 
+// Moments in Atom's frame at which Godot can change the image.
+enum AtomEffectMoment {
+	ATOM_EFFECT_BEFORE_TRANSPARENT,
+	ATOM_EFFECT_AFTER_TRANSPARENT,
+	ATOM_EFFECT_COUNT,
+};
+
+// What an effect works with. All have the size of the viewport's image.
+struct AtomEffectImages {
+	Size2i size;
+	RID color; // To read and write; linear.
+	RID depth; // Of the opaque objects, in the same format as Godot's.
+	RID normal_roughness; // Null if it was not asked for.
+};
+
 class AtomBridge : public RefCounted {
 	GDSOFTCLASS(AtomBridge, RefCounted);
 
@@ -109,23 +124,33 @@ class AtomViewport : public RenderBufferCustomDataRD {
 	void _destroy_state();
 	void _share_depth();
 	void _share_light();
+	void _share_effect(uint32_t p_moment);
+	void _release_effect(uint32_t p_moment);
 
 public:
 	// The buffers are reconfigured on every resize step; the shared textures are replaced in render() instead.
 	virtual void configure(RenderSceneBuffersRD *p_render_buffers) override {}
 	virtual void free_data() override {}
 
-	// Renders the Atom scene. Returns the texture to show, holding display-referred sRGB bytes, or an
-	// invalid RID when this viewport cannot be rendered by Atom.
-	RID render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, uint64_t p_frame);
+	// Renders the Atom scene. Returns false when this viewport cannot be rendered by Atom. Otherwise finish() has to follow, after
+	// the effects: p_effects has a bit for every AtomEffectMoment.
+	bool render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame);
 
-	// The depth of the image that render() returned, in the same format as Godot's. Null if it was not asked for.
+	// Everything that Godot draws between these two happens in the middle of Atom's frame. Without a pause for this moment,
+	// begin_effect() returns false and end_effect() may not be called.
+	bool begin_effect(AtomEffectMoment p_moment, AtomEffectImages &r_images);
+	void end_effect(AtomEffectMoment p_moment);
+
+	// Returns the texture to show, holding display-referred sRGB bytes, or an invalid RID when there is none.
+	RID finish();
+
+	// The depth of the image that finish() returned, in the same format as Godot's. Null if it was not asked for.
 	RID get_depth_texture() const;
 
-	// The camera of the image that render() returned. With render_ahead that is the one of an earlier call.
+	// The camera of the image that render() made. With render_ahead that is the one of an earlier call.
 	const AtomCamera &get_image_camera() const { return image_camera; }
 
-	// The images for a light provider, of the image that render() returned. Not valid if they were not asked for, or if there is
+	// The images for a light provider, of the image that finish() returned. Not valid if they were not asked for, or if there is
 	// no new image since the last call.
 	AtomLightImages begin_light();
 	// Call this after drawing them.

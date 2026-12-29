@@ -33,6 +33,9 @@
 #include <Atom/RPI.Public/Model/Model.h>
 #include <Atom/RPI.Public/Pass/ParentPass.h>
 #include <Atom/RPI.Public/Image/ImageSystemInterface.h>
+#include <Atom/RHI/Fence.h>
+#include <Atom/RHI/FrameGraphInterface.h>
+#include <Atom/RPI.Public/Pass/FullscreenTrianglePass.h>
 #include <Atom/RPI.Public/Pass/PassFilter.h>
 #include <Atom/RPI.Public/Pass/RenderPass.h>
 #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
@@ -338,6 +341,53 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         Viewport* viewports = nullptr;
     };
 
+    // One end of a pause in the frame: signals a fence after drawing, or waits for one before it.
+    class HostEffectPass final : public AZ::RPI::FullscreenTrianglePass
+    {
+    public:
+        AZ_RTTI(HostEffectPass, "{6B0E5C0B-6A0D-4C6B-9C39-0F6A3E1D7A52}", AZ::RPI::FullscreenTrianglePass);
+        AZ_CLASS_ALLOCATOR(HostEffectPass, AZ::SystemAllocator);
+
+        static AZ::RPI::Ptr<AZ::RPI::Pass> Create(const AZ::RPI::PassDescriptor& descriptor)
+        {
+            return aznew HostEffectPass(descriptor);
+        }
+
+        AZ::RHI::Fence* m_signal = nullptr;
+        AZ::RHI::Fence* m_wait = nullptr;
+        bool m_isInFrame = false;
+
+    private:
+        explicit HostEffectPass(const AZ::RPI::PassDescriptor& descriptor)
+            : AZ::RPI::FullscreenTrianglePass(descriptor)
+        {
+        }
+
+        void SetupFrameGraphDependencies(AZ::RHI::FrameGraphInterface frameGraph) override
+        {
+            AZ::RPI::FullscreenTrianglePass::SetupFrameGraphDependencies(frameGraph);
+            if (m_signal != nullptr)
+            {
+                frameGraph.SignalFence(*m_signal);
+            }
+            if (m_wait != nullptr)
+            {
+                frameGraph.WaitFence(*m_wait);
+            }
+            m_isInFrame = true;
+        }
+    };
+
+    // A moment at which the host changes the image, see SpeedAtomSceneEffectImage.
+    struct HostEffect
+    {
+        AZ::Data::Instance<AZ::RPI::AttachmentImage> image; // empty until the host asks for it
+        AZ::RHI::Ptr<AZ::RHI::Fence> reached;
+        AZ::RHI::Ptr<AZ::RHI::Fence> done;
+        HANDLE handles[3] = { nullptr, nullptr, nullptr }; // of the three above
+        uint64_t value = 0; // of both fences in the last frame, 0 if it did not pause
+    };
+
     struct Viewport
     {
         uint32_t magic = 0; // kViewportMagic
@@ -369,6 +419,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         HANDLE lightHandle = nullptr;
         bool drawsLightInputs = false;
         bool usesLight = false;
+        HostEffect effects[SPEED_ATOM_EFFECT_COUNT];
+        uint32_t usedEffects = 0; // a bit for each
         AZ::Matrix4x4 lastWorldToClip = AZ::Matrix4x4::CreateIdentity(); // of the last frame, which the light belongs to
         HANDLE readyHandle = nullptr;
         HANDLE recycleHandle = nullptr;
@@ -1339,6 +1391,17 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                 *handle = nullptr;
             }
         }
+        for (HostEffect& effect : viewport->effects)
+        {
+            for (HANDLE& handle : effect.handles)
+            {
+                if (handle != nullptr)
+                {
+                    CloseHandle(handle);
+                    handle = nullptr;
+                }
+            }
+        }
         if (viewport->readyHandle != nullptr)
         {
             CloseHandle(viewport->readyHandle);
@@ -1521,26 +1584,157 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             pass->GetOutputBinding(1).GetAttachment()->m_importedResource == viewport.lightInputs[1];
     }
 
-    // An image with 3 layers that the host writes.
-    const char* CreateLightImage(LoadedState& loaded, Viewport& viewport)
+    // Both ends of a pause. Null for a pass that does not exist yet.
+    void FindEffectPasses(const Viewport& viewport, uint32_t moment, HostEffectPass*& outExport, HostEffectPass*& outImport)
+    {
+        static const char* const names[SPEED_ATOM_EFFECT_COUNT][2] = { { "HostEffectExportBeforeTransparent", "HostEffectImportBeforeTransparent" },
+            { "HostEffectExportAfterTransparent", "HostEffectImportAfterTransparent" } };
+        const auto find = [&viewport](const char* name)
+        {
+            const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
+            return azrtti_cast<HostEffectPass*>(AZ::RPI::PassSystemInterface::Get()->FindFirstPass(filter));
+        };
+        outExport = find(names[moment][0]);
+        outImport = find(names[moment][1]);
+    }
+
+    AZ::RPI::PassAttachment* GetEffectOutput(HostEffectPass& exportPass)
+    {
+        return exportPass.GetOutputCount() > 0 ? exportPass.GetOutputBinding(0).GetAttachment().get() : nullptr;
+    }
+
+    AZ::DX12::Fence& GetNativeFence(const AZ::RHI::Ptr<AZ::RHI::Fence>& fence)
+    {
+        return static_cast<AZ::DX12::FenceImpl*>(fence->GetDeviceFence(0).get())->Get();
+    }
+
+    // Prepares the pauses of the next frame. The fences get their values here, so this has to happen once per submitted frame.
+    void SetHostEffects(Viewport& viewport, uint32_t moments)
+    {
+        for (uint32_t i = 0; i < SPEED_ATOM_EFFECT_COUNT; ++i)
+        {
+            HostEffect& effect = viewport.effects[i];
+            effect.value = 0;
+            if (effect.image == nullptr)
+            {
+                continue;
+            }
+            HostEffectPass* exportPass = nullptr;
+            HostEffectPass* importPass = nullptr;
+            FindEffectPasses(viewport, i, exportPass, importPass);
+            if (exportPass == nullptr || importPass == nullptr)
+            {
+                continue;
+            }
+            AZ::RPI::PassAttachment* output = GetEffectOutput(*exportPass);
+            const bool enabled = (moments & (1u << i)) != 0 && output != nullptr;
+            if (enabled)
+            {
+                output->m_importedResource = effect.image;
+                output->m_descriptor.m_image = effect.image->GetRHIImage()->GetDescriptor();
+                effect.reached->Reset();
+                effect.done->Reset();
+                exportPass->m_signal = effect.reached.get();
+                importPass->m_wait = effect.done.get();
+            }
+            for (HostEffectPass* pass : { exportPass, importPass })
+            {
+                pass->m_isInFrame = false;
+                if (pass->IsEnabled() != enabled)
+                {
+                    pass->SetEnabled(enabled);
+                }
+            }
+        }
+    }
+
+    // Whether the frame has the pauses that were asked for. Only then the host may wait for them.
+    bool HasHostEffects(Viewport& viewport, uint32_t moments)
+    {
+        bool complete = true;
+        for (uint32_t i = 0; i < SPEED_ATOM_EFFECT_COUNT; ++i)
+        {
+            HostEffect& effect = viewport.effects[i];
+            if ((moments & (1u << i)) == 0 || effect.image == nullptr)
+            {
+                continue;
+            }
+            HostEffectPass* exportPass = nullptr;
+            HostEffectPass* importPass = nullptr;
+            FindEffectPasses(viewport, i, exportPass, importPass);
+            const AZ::RPI::PassAttachment* output = exportPass != nullptr ? GetEffectOutput(*exportPass) : nullptr;
+            if (output != nullptr && importPass != nullptr && output->m_importedResource == effect.image && exportPass->m_isInFrame && importPass->m_isInFrame)
+            {
+                effect.value = GetNativeFence(effect.done).GetPendingValue();
+            }
+            else
+            {
+                complete = false;
+            }
+        }
+        return complete;
+    }
+
+    // Lets everything continue that waits for the host.
+    void ReleaseHostEffects(Viewport& viewport)
+    {
+        for (HostEffect& effect : viewport.effects)
+        {
+            effect.value = 0;
+            if (effect.done != nullptr)
+            {
+                effect.done->SignalOnCpu();
+            }
+        }
+    }
+
+    // An image that both sides write, with 3 layers for light.
+    const char* CreateWritableImage(LoadedState& loaded, const char* name, uint32_t width, uint32_t height, uint16_t layers,
+        AZ::Data::Instance<AZ::RPI::AttachmentImage>& outImage, HANDLE& outHandle)
     {
         using namespace AZ;
         RPI::CreateAttachmentImageRequest request;
-        request.m_imageName = Name("SpeedHostLight");
+        request.m_imageName = Name(name);
         request.m_imagePool = RPI::ImageSystemInterface::Get()->GetSystemAttachmentPool().get();
-        request.m_imageDescriptor = RHI::ImageDescriptor::Create2DArray(
-            RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, viewport.width, viewport.height, 3, RHI::Format::R16G16B16A16_FLOAT);
+        constexpr RHI::ImageBindFlags usage = RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite;
+        request.m_imageDescriptor = layers > 1 ? RHI::ImageDescriptor::Create2DArray(usage, width, height, layers, RHI::Format::R16G16B16A16_FLOAT)
+                                               : RHI::ImageDescriptor::Create2D(usage, width, height, RHI::Format::R16G16B16A16_FLOAT);
         request.m_imageDescriptor.m_isShareable = true;
         const Data::Instance<RPI::AttachmentImage> image = RPI::AttachmentImage::Create(request);
         auto* native = image != nullptr ? static_cast<DX12::Image*>(image->GetRHIImage()->GetDeviceImage(0).get())->GetMemoryView().GetMemory() : nullptr;
         HANDLE handle = nullptr;
         if (native == nullptr || loaded.dx12Device->CreateSharedHandle(native, handle) != RHI::ResultCode::Success || handle == nullptr)
         {
-            return "cannot create a shared image for indirect light";
+            return "cannot create a shared image that the host can write";
         }
-        viewport.light = image;
-        viewport.lightHandle = handle;
+        outImage = image;
+        outHandle = handle;
         return nullptr;
+    }
+
+    const char* CreateHostEffect(LoadedState& loaded, Viewport& viewport, uint32_t moment)
+    {
+        using namespace AZ;
+        HostEffect& effect = viewport.effects[moment];
+        for (RHI::Ptr<RHI::Fence>* fence : { &effect.reached, &effect.done })
+        {
+            HANDLE& handle = effect.handles[fence == &effect.reached ? 1 : 2];
+            if (handle != nullptr)
+            {
+                continue;
+            }
+            *fence = aznew RHI::Fence;
+            // An owner makes the fence shareable.
+            if ((*fence)->Init(RHI::MultiDevice::AllDevices, RHI::FenceState::Reset, false, 0) != RHI::ResultCode::Success ||
+                FAILED(loaded.d3dDevice->CreateSharedHandle(GetNativeFence(*fence).Get(), nullptr, GENERIC_ALL, nullptr, &handle)))
+            {
+                handle = nullptr;
+                return "cannot create a shared fence for effects of the host";
+            }
+        }
+        // Last, because an image means that the rest exists.
+        return effect.image != nullptr ? nullptr
+                                       : CreateWritableImage(loaded, "SpeedHostEffect", viewport.width, viewport.height, 1, effect.image, effect.handles[0]);
     }
 
     // Releases the pipeline and assets of a viewport. Called before the viewport's memory is freed and while the
@@ -1552,6 +1746,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             return;
         }
         LoadedState* loaded = instance != nullptr ? instance->loaded : nullptr;
+        ReleaseHostEffects(*viewport);
         if (waitForIdle && loaded != nullptr && loaded->rhiDevice != nullptr)
         {
             loaded->rhiDevice->WaitForIdle();
@@ -1579,6 +1774,12 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             viewport->lightInputAssets[i] = {};
         }
         viewport->light = nullptr;
+        for (HostEffect& effect : viewport->effects)
+        {
+            effect.image = nullptr;
+            effect.reached = nullptr;
+            effect.done = nullptr;
+        }
         viewport->readyFence.Shutdown();
         viewport->recycleFence.Shutdown();
         CloseViewportHandles(viewport);
@@ -1802,6 +2003,12 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         if (const char* culling = std::getenv("SPEED_ATOM_GPU_CULLING")) // 0 never, 1 in large scenes, 2 always
         {
             AZ::Interface<AZ::IConsole>::Get()->PerformCommand(AZStd::string::format("r_meshGpuCulling %d", std::atoi(culling)).c_str());
+        }
+
+        // Before the first pipeline, which has these passes.
+        if (!RPI::PassSystemInterface::Get()->HasCreatorForClass(Name("SpeedHostEffect")))
+        {
+            RPI::PassSystemInterface::Get()->AddPassCreator(Name("SpeedHostEffect"), &HostEffectPass::Create);
         }
 
         RPI::SceneDescriptor sceneDesc;
@@ -2498,7 +2705,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
         }
         if (problem == nullptr && vp->light == nullptr)
         {
-            problem = CreateLightImage(loaded, *vp);
+            problem = CreateWritableImage(loaded, "SpeedHostLight", vp->width, vp->height, 3, vp->light, vp->lightHandle);
         }
         if (problem != nullptr)
         {
@@ -2528,6 +2735,61 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
     auto* vp = static_cast<Viewport*>(viewport);
     vp->drawsLightInputs = draw_inputs != 0 && vp->light != nullptr;
     vp->usesLight = use_light != 0 && vp->light != nullptr;
+    return SPEED_ATOM_OK;
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_share_effect(
+    void* instance, void* viewport, uint32_t moment, SpeedAtomSceneEffectImage* out_image)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || out_image == nullptr ||
+        moment >= SPEED_ATOM_EFFECT_COUNT || !static_cast<Instance*>(instance)->MayCall() || static_cast<Instance*>(instance)->loaded == nullptr)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto* vp = static_cast<Viewport*>(viewport);
+    try
+    {
+        if (const char* problem = CreateHostEffect(*static_cast<Instance*>(instance)->loaded, *vp, moment))
+        {
+            RecordViewportError(vp, SPEED_ATOM_SHARING_UNSUPPORTED, problem);
+            return SPEED_ATOM_SHARING_UNSUPPORTED;
+        }
+        const auto forHost = [](HANDLE handle) { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle)); };
+        out_image->color = forHost(vp->effects[moment].handles[0]);
+        out_image->reached_fence = forHost(vp->effects[moment].handles[1]);
+        out_image->done_fence = forHost(vp->effects[moment].handles[2]);
+        return SPEED_ATOM_OK;
+    }
+    catch (...)
+    {
+        RecordViewportError(vp, SPEED_ATOM_INTERNAL, "internal error while sharing the image for effects");
+        return SPEED_ATOM_INTERNAL;
+    }
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_effects(void* instance, void* viewport, uint32_t moments)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || !static_cast<Instance*>(instance)->MayCall() ||
+        moments >= (1u << SPEED_ATOM_EFFECT_COUNT))
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    static_cast<Viewport*>(viewport)->usedEffects = moments;
+    return SPEED_ATOM_OK;
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_effect_values(
+    void* instance, void* viewport, uint64_t out_values[SPEED_ATOM_EFFECT_COUNT])
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || out_values == nullptr ||
+        !static_cast<Instance*>(instance)->MayCall())
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    for (uint32_t i = 0; i < SPEED_ATOM_EFFECT_COUNT; ++i)
+    {
+        out_values[i] = static_cast<Viewport*>(viewport)->effects[i].value;
+    }
     return SPEED_ATOM_OK;
 }
 
@@ -2626,6 +2888,9 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             SetOutputImage(*vp, chosenSlot);
             SetDepthOutput(*vp, chosenSlot);
             SetHostLight(*vp);
+            // The last attempt does without effects, so that the frame is not lost.
+            const uint32_t effects = attempt < 2 ? vp->usedEffects : 0;
+            SetHostEffects(*vp, effects);
             ApplyPassSettings(*vp, loaded->hostReady && loaded->host.ReadsScreen()); // a rebuilt pipeline starts without it
             vp->pipeline->AddToRenderTickOnce();
             // Pump TickBus (queued functions / streamer) and SystemTickBus (RPISystemComponent -> SimulationTick +
@@ -2633,7 +2898,14 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             inst->app->Tick();
             beforeSystemTick = g_profile.enabled ? NowMs() : 0.0;
             inst->app->TickSystem();
-            drawn = HasOutputImage(*vp, chosenSlot) && HasDepthOutput(*vp, chosenSlot) && HasLightInputs(*vp);
+            const bool hasEffects = HasHostEffects(*vp, effects);
+            drawn = hasEffects && HasOutputImage(*vp, chosenSlot) && HasDepthOutput(*vp, chosenSlot) && HasLightInputs(*vp);
+            if (!drawn && effects != 0)
+            {
+                // The host never sees this attempt, so nothing else would end its pauses.
+                ReleaseHostEffects(*vp);
+                loaded->rhiDevice->WaitForIdle();
+            }
         }
         vp->lastWorldToClip = vp->view->GetWorldToClipMatrixWithOffset();
         if (g_profile.enabled)

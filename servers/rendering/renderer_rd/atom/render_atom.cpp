@@ -300,6 +300,68 @@ AtomVolumetricFog RenderAtom::_get_volumetric_fog(const RenderDataRD *p_render_d
 	return result;
 }
 
+// A bit for every AtomEffectMoment at which the compositor has effects.
+uint32_t RenderAtom::_get_effect_moments(const RenderDataRD *p_render_data) {
+	if (p_render_data->compositor.is_null()) {
+		return 0;
+	}
+	if (_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE, p_render_data)) {
+		WARN_PRINT_ONCE("Atom does not run a CompositorEffect with the callback type Pre Opaque.");
+	}
+	if (_compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_MOTION_VECTORS)) {
+		WARN_PRINT_ONCE("Atom has no motion vectors for a CompositorEffect.");
+	}
+	uint32_t moments = 0;
+	// Atom draws opaque objects, sky and fog as one part. Effects between them come right after it.
+	if (_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE, p_render_data) ||
+			_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_SKY, p_render_data) ||
+			_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data)) {
+		moments |= 1u << ATOM_EFFECT_BEFORE_TRANSPARENT;
+	}
+	if (_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_TRANSPARENT, p_render_data)) {
+		moments |= 1u << ATOM_EFFECT_AFTER_TRANSPARENT;
+	}
+	return moments;
+}
+
+// Runs the effects in the middle of the frame that Atom just started. The scene data must have the camera of its image.
+void RenderAtom::_run_compositor_effects(RenderDataRD *p_render_data, AtomViewport *p_viewport, const Color &p_default_bg_color) {
+	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
+	bool has_scene_data = false;
+	for (const AtomEffectMoment moment : { ATOM_EFFECT_BEFORE_TRANSPARENT, ATOM_EFFECT_AFTER_TRANSPARENT }) {
+		AtomEffectImages images;
+		if (!p_viewport->begin_effect(moment, images)) {
+			continue;
+		}
+		if (!has_scene_data) {
+			has_scene_data = true;
+			RenderSceneDataRD *scene_data = p_render_data->scene_data;
+			scene_data->taa_jitter = Vector2(); // Godot's. Atom has its own.
+			if (effect_uniform_buffer.is_null()) {
+				effect_uniform_buffer = scene_data->create_uniform_buffer();
+			}
+			const RID environment = is_environment(p_render_data->environment) ? p_render_data->environment : RID();
+			scene_data->update_ubo(effect_uniform_buffer, get_debug_draw_mode(), environment, RID(), p_render_data->camera_attributes, false,
+					images.size, images.size, p_default_bg_color, rb->get_luminance_multiplier(), false, false);
+		}
+		rb->replace_internal_size(images.size);
+		rb->replace_texture(RB_SCOPE_BUFFERS, RB_TEX_COLOR, images.color);
+		rb->replace_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH, images.depth);
+		if (images.normal_roughness.is_valid()) {
+			rb->replace_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_NORMAL_ROUGHNESS, images.normal_roughness);
+		}
+		if (moment == ATOM_EFFECT_BEFORE_TRANSPARENT) {
+			_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE, p_render_data);
+			_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_SKY, p_render_data);
+			_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data);
+		} else {
+			_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_TRANSPARENT, p_render_data);
+		}
+		rb->restore_textures();
+		p_viewport->end_effect(moment);
+	}
+}
+
 bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
@@ -380,8 +442,9 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		light.use_for_sdfgi(scenario, has_sdfgi, has_sdfgi ? environment_get_sdfgi_energy(env) : 0.0f);
 	}
 	const bool has_light = light.render && light.is_active(scenario);
-	const RID texture = viewport->render(size, camera, antialiasing, has_overlay || has_light, has_light, frame);
-	if (texture.is_null()) {
+	const uint32_t effects = _get_effect_moments(p_render_data);
+	const bool effects_need_normals = effects != 0 && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_ROUGHNESS);
+	if (!viewport->render(size, camera, antialiasing, has_overlay || has_light || effects != 0, has_light, effects_need_normals, effects, frame)) {
 		return false;
 	}
 	// Everything below is drawn over this image or uses its depth, so it needs the camera of the image.
@@ -393,6 +456,13 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	scene_data->view_projection[0] = image_camera.projection;
 	scene_data->z_near = image_camera.z_near;
 	scene_data->z_far = image_camera.z_far;
+	if (effects != 0) {
+		_run_compositor_effects(p_render_data, viewport.ptr(), p_default_bg_color);
+	}
+	const RID texture = viewport->finish();
+	if (texture.is_null()) {
+		return false;
+	}
 	if (has_light) {
 		const AtomLightImages images = viewport->begin_light();
 		if (images.is_valid() && light.render(p_render_data, scenario, images)) {
@@ -449,6 +519,9 @@ RenderAtom::RenderAtom() {
 }
 
 RenderAtom::~RenderAtom() {
+	if (effect_uniform_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(effect_uniform_buffer);
+	}
 	overlay_instances.reset();
 	if (overlay) {
 		memdelete(overlay);

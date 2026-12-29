@@ -8144,6 +8144,22 @@ void RenderingDevice::swap_buffers(bool p_present) {
 	_begin_frame(true);
 }
 
+bool RenderingDevice::flush_main() {
+	ERR_RENDER_THREAD_GUARD_V(false);
+	ERR_FAIL_COND_V_MSG(!is_main_instance, false, "Local devices have submit and sync for this.");
+	ERR_FAIL_COND_V_MSG(draw_list.active || compute_list.active || raytracing_list.active, false, "A draw, compute or raytracing list is still open.");
+
+	// They are presented at the end of the frame.
+	const LocalVector<RDD::SwapChainID> swap_chains(frames[frame].swap_chains_to_present);
+	frames[frame].swap_chains_to_present.clear();
+	_end_frame();
+	_execute_frame(false);
+	frame = (frame + 1) % frames.size();
+	_begin_frame(true);
+	frames[frame].swap_chains_to_present = swap_chains;
+	return true;
+}
+
 void RenderingDevice::submit() {
 	ERR_RENDER_THREAD_GUARD();
 	ERR_FAIL_COND_MSG(is_main_instance, "Only local devices can submit and sync.");

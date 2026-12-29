@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 22u
+#define SPEED_ATOM_SCENE_VERSION 23u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -615,6 +615,27 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
 /* For the next frame. draw_inputs: also draw normal_roughness and color. use_light: light has been written for the last frame. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_light(
     void* instance, void* viewport, int draw_inputs, int use_light);
+
+/* Moments in a frame at which the host can change the image. */
+#define SPEED_ATOM_EFFECT_BEFORE_TRANSPARENT 0u
+#define SPEED_ATOM_EFFECT_AFTER_TRANSPARENT 1u /* before all post effects */
+#define SPEED_ATOM_EFFECT_COUNT 2u
+/* The handles stay owned by the library. The GPU works in this order: the frame signals reached_fence and waits, the host waits for
+ * reached_fence, reads and writes the image and signals done_fence, and the frame goes on with the changed image. */
+typedef struct SpeedAtomSceneEffectImage {
+    uint64_t color;         /* R16G16B16A16_FLOAT: linear sRGB before post effects */
+    uint64_t reached_fence;
+    uint64_t done_fence;
+} SpeedAtomSceneEffectImage;
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_share_effect(
+    void* instance, void* viewport, uint32_t moment, SpeedAtomSceneEffectImage* out_image);
+/* For the next frame: a bit for every moment at which it pauses. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_effects(
+    void* instance, void* viewport, uint32_t moments);
+/* The value of both fences for every moment of the last requested frame, 0 where it does not pause. The host has to signal
+ * done_fence with every other value, also when it does not change the image. Otherwise the GPU waits forever. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_effect_values(
+    void* instance, void* viewport, uint64_t out_values[SPEED_ATOM_EFFECT_COUNT]);
 
 /* Replaces the images. An environment that uses the previous ones keeps them until it is set again. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_sky_create(

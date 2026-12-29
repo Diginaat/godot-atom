@@ -143,7 +143,21 @@ namespace AZ
             CommandQueueContext& context = device.GetCommandQueueContext();
             const FenceSet &compiledFences = context.GetCompiledFences();
 
-            QueueCommand([this, request, compiledFences](void* commandQueue)
+            // The values belong to this frame. The thread of the queue could be so late that the fences are reset for the next one.
+            const auto getValues = [](const AZStd::vector<Fence*>& fences)
+            {
+                AZStd::vector<uint64_t> values;
+                values.reserve(fences.size());
+                for (const Fence* fence : fences)
+                {
+                    values.push_back(fence->GetPendingValue());
+                }
+                return values;
+            };
+            const AZStd::vector<uint64_t> waitValues = getValues(request.m_userFencesToWaitFor);
+            const AZStd::vector<uint64_t> signalValues = getValues(request.m_userFencesToSignal);
+
+            QueueCommand([this, request, compiledFences, waitValues, signalValues](void* commandQueue)
             {
                 AZ_PROFILE_SCOPE(RHI, "ExecuteWork");
                 AZ::Debug::ScopedTimer executionTimer(m_lastExecuteDuration);
@@ -151,9 +165,9 @@ namespace AZ
                 static const uint32_t CommandListCountMax = 128;
                 ID3D12CommandQueue* dx12CommandQueue = static_cast<ID3D12CommandQueue*>(commandQueue);
 
-                for (Fence* fence : request.m_userFencesToWaitFor)
+                for (size_t i = 0; i < waitValues.size(); ++i)
                 {
-                    dx12CommandQueue->Wait(fence->Get(), fence->GetPendingValue());
+                    dx12CommandQueue->Wait(request.m_userFencesToWaitFor[i]->Get(), waitValues[i]);
                 }
 
                 for (size_t producerQueueIdx = 0; producerQueueIdx < request.m_waitFences.size(); ++producerQueueIdx)
@@ -197,9 +211,9 @@ namespace AZ
                     dx12CommandQueue->Signal(compiledFences.GetFence(GetDescriptor().m_hardwareQueueClass).Get(), request.m_signalFence);
                 }
 
-                for (Fence* fence : request.m_userFencesToSignal)
+                for (size_t i = 0; i < signalValues.size(); ++i)
                 {
-                    dx12CommandQueue->Signal(fence->Get(), fence->GetPendingValue());
+                    dx12CommandQueue->Signal(request.m_userFencesToSignal[i]->Get(), signalValues[i]);
                 }
 
                 AZ::Debug::ScopedTimer presentTimer(m_lastPresentDuration);

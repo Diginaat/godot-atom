@@ -283,6 +283,46 @@ void RenderSceneBuffersRD::ensure_mfx(RendererRD::MFXSpatialEffect *p_effect) {
 
 // Named textures
 
+void RenderSceneBuffersRD::replace_texture(const StringName &p_context, const StringName &p_texture_name, RID p_texture) {
+	ERR_FAIL_COND(p_texture.is_null());
+	const NTKey key(p_context, p_texture_name);
+	ERR_FAIL_COND(replaced_textures.has(key));
+	replaced_textures[key] = named_textures.has(key) ? named_textures[key] : NamedTexture();
+	NamedTexture replacement;
+	replacement.format = RD::get_singleton()->texture_get_format(p_texture);
+	replacement.is_unique = true;
+	replacement.texture = p_texture;
+	update_sizes(replacement);
+	named_textures[key] = replacement;
+}
+
+void RenderSceneBuffersRD::replace_internal_size(const Size2i &p_size) {
+	ERR_FAIL_COND(replaced_internal_size != Size2i());
+	replaced_internal_size = internal_size;
+	internal_size = p_size;
+}
+
+void RenderSceneBuffersRD::restore_textures() {
+	for (const KeyValue<NTKey, NamedTexture> &E : replaced_textures) {
+		if (named_textures.has(E.key)) {
+			// The texture is not ours, but its slices are.
+			for (const KeyValue<NTSliceKey, RID> &slice : named_textures[E.key].slices) {
+				RD::get_singleton()->free_rid(slice.value);
+			}
+		}
+		if (E.value.texture.is_valid()) {
+			named_textures[E.key] = E.value;
+		} else {
+			named_textures.erase(E.key);
+		}
+	}
+	replaced_textures.clear();
+	if (replaced_internal_size != Size2i()) {
+		internal_size = replaced_internal_size;
+		replaced_internal_size = Size2i();
+	}
+}
+
 bool RenderSceneBuffersRD::has_texture(const StringName &p_context, const StringName &p_texture_name) const {
 	NTKey key(p_context, p_texture_name);
 
