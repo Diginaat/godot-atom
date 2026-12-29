@@ -65,6 +65,7 @@ public:
 	RID hit_slope_filtered[2];
 	RID accum[2]; // trace size: accumulated over frames, ping-ponged
 	RID accum_depth[2]; // trace size: the linear depth each accumulated texel was for
+	RID surface; // trace size: this frame's linear depth, normal and roughness (pack_surface in the shaders)
 	RID moments[2]; // trace size: brightness mean, its square's mean, and how many frames the history holds
 	RID change[2]; // trace size: how far the last few frames' average is from the history
 	RID variance; // trace size: how noisy each accumulated texel still is
@@ -73,6 +74,7 @@ public:
 	RID reflect_trace; // half size: this frame's reflection rays (light, found)
 	RID reflect_accum[2]; // half size: accumulated, ping-ponged
 	RID reflect_depth[2];
+	RID reflect_surface; // half size: as surface
 	RID reflect_filtered[2]; // half size: the accumulated reflections after each filter pass (for the resolve only)
 	// Full size: the frame as it was before its transparent geometry, copied by PXTGICaptureEffect; next frame's rays
 	// take the light at their hits from it. Godot's own image by then holds the transparent pass and what's drawn after

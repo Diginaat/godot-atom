@@ -9,6 +9,7 @@
 // GPU completion is ordered by the two shared fences. No std::_Exit: destroy() stops the application cleanly.
 #include "atom_application.h"
 #include "atom_scene_host.h"
+#include "../atom_gpu_timeline.h"
 
 #include <Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h>
 #include <Atom/Feature/CoreLights/PhotometricValue.h>
@@ -1182,6 +1183,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
     };
     Profile g_profile;
 
+    AtomGpuTimeline g_timeline;
+
     double NowMs()
     {
         LARGE_INTEGER counter, frequency;
@@ -1208,6 +1211,74 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         g_profile.passes[path] += double(pass.GetLatestTimestampResult().GetDurationInNanoseconds()) / 1e6;
     }
 
+    struct PassTime
+    {
+        uint64_t begin = 0, end = 0;
+        std::string path;
+    };
+
+    void CollectPassTimes(AZ::RPI::Pass& pass, const std::string& path, std::vector<PassTime>& times)
+    {
+        if (AZ::RPI::ParentPass* parent = pass.AsParent())
+        {
+            for (const auto& child : parent->GetChildren())
+            {
+                CollectPassTimes(*child, path.empty() ? std::string(child->GetName().GetCStr()) : path + "/" + child->GetName().GetCStr(), times);
+            }
+            return;
+        }
+        if (!pass.IsEnabled())
+        {
+            return;
+        }
+        pass.SetTimestampQueryEnabled(true);
+        const AZ::RPI::TimestampResult result = pass.GetLatestTimestampResult();
+        if (result.GetDurationInTicks() > 0)
+        {
+            times.push_back({ result.GetTimestampBeginInTicks(), result.GetTimestampBeginInTicks() + result.GetDurationInTicks(), path });
+        }
+    }
+
+    // Prints the average time that the GPU spends between the passes: barriers, clears and starting command lists.
+    void ProfileGaps(AZ::RPI::RenderPipeline& pipeline, ID3D12CommandQueue* queue)
+    {
+        static std::map<std::string, double> gaps; // before a pass
+        static uint32_t frames = 0;
+        std::vector<PassTime> times;
+        CollectPassTimes(*pipeline.GetRootPass(), "", times);
+        uint64_t frequency = 0;
+        if (times.empty() || FAILED(queue->GetTimestampFrequency(&frequency)) || frequency == 0)
+        {
+            return;
+        }
+        std::sort(times.begin(), times.end(), [](const PassTime& a, const PassTime& b) { return a.begin < b.begin; });
+        const double toMs = 1000.0 / double(frequency);
+        uint64_t last = times.front().begin;
+        for (const PassTime& time : times)
+        {
+            gaps[time.path] += time.begin > last ? double(time.begin - last) * toMs : 0.0;
+            last = AZStd::max(last, time.end);
+        }
+        gaps["(whole frame)"] += double(last - times.front().begin) * toMs;
+        if (++frames < kProfileFrames)
+        {
+            return;
+        }
+        std::vector<std::pair<double, std::string>> sorted;
+        for (const auto& [name, ms] : gaps)
+        {
+            sorted.emplace_back(ms / frames, name);
+        }
+        std::sort(sorted.rbegin(), sorted.rend());
+        std::printf("TIMELINE gaps");
+        for (size_t i = 0; i < sorted.size() && i < 32; ++i)
+        {
+            std::printf(" %s=%.3f", sorted[i].second.c_str(), sorted[i].first);
+        }
+        std::printf(" passes=%zu\n", times.size());
+        gaps.clear();
+        frames = 0;
+    }
     void ProfileFrame(AZ::RPI::RenderPipeline& pipeline)
     {
         ProfilePass(*pipeline.GetRootPass(), "");
@@ -2530,6 +2601,9 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             vp->cameraDirty = false;
         }
 
+        ID3D12CommandQueue* atomQueue =
+            loaded->dx12Device->GetCommandQueueContext().GetCommandQueue(AZ::RHI::HardwareQueueClass::Graphics).GetPlatformQueue();
+        g_timeline.mark(loaded->d3dDevice, atomQueue, "atom_begin");
         ApplyMultisampling(*inst);
         const double start = g_profile.enabled ? NowMs() : 0.0;
         loaded->host.CompileMaterials();
@@ -2574,9 +2648,12 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             return SPEED_ATOM_DEVICE_REMOVED;
         }
 
+        g_timeline.mark(loaded->d3dDevice, atomQueue, "atom_end");
+        if (AtomGpuTimeline::is_enabled())
+        {
+            ProfileGaps(*vp->pipeline, atomQueue);
+        }
         const uint64_t newReadyValue = vp->readyValue + 1;
-        ID3D12CommandQueue* atomQueue =
-            loaded->dx12Device->GetCommandQueueContext().GetCommandQueue(AZ::RHI::HardwareQueueClass::Graphics).GetPlatformQueue();
         const HRESULT signalResult = atomQueue != nullptr ? atomQueue->Signal(vp->readyFence.Get(), newReadyValue) : E_FAIL;
         if (FAILED(signalResult))
         {

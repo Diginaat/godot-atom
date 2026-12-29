@@ -225,6 +225,33 @@ float decode_roughness(float w) {
 	return w / (127.0 / 255.0);
 }
 
+// The surface of a texel as the filters read it: linear depth and the frame's normal and roughness (8 bits each there too).
+// One small image: the frame's own normals lie several pixels apart for neighboring texels, which is slow to read.
+uvec4 pack_surface(float linear, vec4 normal_roughness) {
+	return uvec4(floatBitsToUint(linear), packUnorm4x8(normal_roughness), 0u, 0u);
+}
+
+float surface_depth(uvec4 surface) {
+	return uintBitsToFloat(surface.x);
+}
+
+vec4 surface_normal_roughness(uvec4 surface) {
+	return unpackUnorm4x8(surface.y);
+}
+
+// Powers without the slow pow().
+float pow8(float x) {
+	x *= x;
+	x *= x;
+	return x * x;
+}
+
+float pow32(float x) {
+	x = pow8(x);
+	x *= x;
+	return x * x;
+}
+
 float linear_depth(float depth, float near, float far) {
 	float z = depth * 2.0 - 1.0;
 	return 2.0 * near * far / (far + near + z * (far - near));
@@ -1738,6 +1765,7 @@ layout(set = 0, binding = 14) uniform sampler2D prev_light_slope;
 layout(set = 0, binding = 15) uniform sampler2D prev_hit_slope;
 layout(rgba32f, set = 0, binding = 17) uniform restrict writeonly image2D light_slope_out;
 layout(rgba32f, set = 0, binding = 18) uniform restrict writeonly image2D hit_slope_out;
+layout(rg32ui, set = 0, binding = 20) uniform restrict writeonly uimage2D surface_out;
 // The stats view (PXTGI3D debug_view 3, f.debug_ray.w): counters summed over the frame, read back after the resolve.
 layout(std430, set = 0, binding = 16) restrict buffer Stats {
 	uint s[];
@@ -1754,6 +1782,7 @@ void main() {
 	if (depth <= 0.0) {
 		imageStore(accum, px, vec4(0.0));
 		imageStore(accum_depth, px, vec4(0.0));
+		imageStore(surface_out, px, uvec4(0u));
 		imageStore(moments, px, vec4(0.0));
 		imageStore(variance, px, vec4(0.0));
 		imageStore(change_out, px, vec4(0.0));
@@ -1766,11 +1795,12 @@ void main() {
 	float l = luminance(now.rgb);
 	vec4 result = now;
 	vec4 light_slope = texelFetch(light_slope_tex, px, 0);
+	vec4 normal_roughness = texelFetch(normal_tex, fp, 0);
 	vec4 hit_slope = vec4(0.0);
 	{
 		// This frame's rays again, with the brightness each saw (PASS_TRACE's ray_code).
 		vec4 codes = texelFetch(rays_tex, px, 0);
-		vec3 n = normalize(texelFetch(normal_tex, fp, 0).xyz * 2.0 - 1.0);
+		vec3 n = normalize(normal_roughness.xyz * 2.0 - 1.0);
 		int rays = clamp(int(f.cache.w), 1, 4);
 		vec2 noise;
 		vec3 t, b;
@@ -1894,6 +1924,7 @@ void main() {
 	imageStore(light_slope_out, px, light_slope);
 	imageStore(hit_slope_out, px, hit_slope);
 	imageStore(accum_depth, px, vec4(-p.z));
+	imageStore(surface_out, px, pack_surface(-p.z, normal_roughness));
 	imageStore(moments, px, vec4(m, 0.0));
 	imageStore(variance, px, vec4(var));
 	imageStore(change_out, px, vec4(recent, max(m.y - m.x * m.x, 0.0), result.a));
@@ -1913,8 +1944,7 @@ layout(push_constant, std430) uniform Params {
 pc;
 layout(set = 0, binding = 0) uniform sampler2D light_in;
 layout(set = 0, binding = 1) uniform sampler2D variance_in;
-layout(set = 0, binding = 2) uniform sampler2D accum_depth_tex;
-layout(set = 0, binding = 3) uniform sampler2D normal_tex;
+layout(set = 0, binding = 2) uniform usampler2D surface_tex;
 layout(rgba16f, set = 0, binding = 4) uniform restrict writeonly image2D light_out;
 layout(r32f, set = 0, binding = 5) uniform restrict writeonly image2D variance_out;
 layout(set = 0, binding = 6) uniform sampler2D light_slope_in;
@@ -1929,7 +1959,8 @@ void main() {
 	}
 	vec4 c = texelFetch(light_in, px, 0);
 	float v = texelFetch(variance_in, px, 0).r;
-	float z = texelFetch(accum_depth_tex, px, 0).r;
+	uvec4 surface = texelFetch(surface_tex, px, 0);
+	float z = surface_depth(surface);
 	if (z <= 0.0) {
 		imageStore(light_out, px, round_hits(c));
 		imageStore(variance_out, px, vec4(v));
@@ -1939,7 +1970,7 @@ void main() {
 	}
 	vec2 fpc = vec2(frame_pixel(px, f.sizes.zw));
 	vec3 pos = view_from_linear(fpc, z, f.proj_info);
-	vec3 n = normalize(texelFetch(normal_tex, ivec2(fpc), 0).xyz * 2.0 - 1.0);
+	vec3 n = normalize(surface_normal_roughness(surface).xyz * 2.0 - 1.0);
 	float lc = luminance(c.rgb);
 	float sigma = 4.0 * sqrt(v) + 1e-3;
 	const float k[3] = float[](0.375, 0.25, 0.0625);
@@ -1955,23 +1986,23 @@ void main() {
 			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, f.sizes.zw))) {
 				continue;
 			}
-			float zq = texelFetch(accum_depth_tex, q, 0).r;
+			uvec4 surface_q = texelFetch(surface_tex, q, 0);
+			float zq = surface_depth(surface_q);
 			if (zq <= 0.0) {
 				continue;
 			}
 			vec2 fq = vec2(frame_pixel(q, f.sizes.zw));
-			vec3 nq = normalize(texelFetch(normal_tex, ivec2(fq), 0).xyz * 2.0 - 1.0);
+			vec3 nq = normalize(surface_normal_roughness(surface_q).xyz * 2.0 - 1.0);
 			vec4 cq = texelFetch(light_in, q, 0);
 			// Same plane: the neighbor's distance from this texel's tangent plane, against a tolerance growing with depth.
 			float plane = abs(dot(n, view_from_linear(fq, zq, f.proj_info) - pos));
 			float w = k[abs(x)] * k[abs(y)];
-			w *= exp(-plane / (0.02 + 0.01 * z));
-			w *= pow(max(dot(n, nq), 0.0), 32.0);
+			w *= pow32(max(dot(n, nq), 0.0));
 			// A neighbor's light as it would be facing this texel's way: the bumps between them aren't averaged out.
 			vec3 ls = texelFetch(light_slope_in, q, 0).xyz;
 			vec3 hs = texelFetch(hit_slope_in, q, 0).xyz;
 			cq = turned_light(cq, ls, hs, to_world * (n - nq));
-			w *= exp(-abs(luminance(cq.rgb) - lc) / sigma);
+			w *= exp(-plane / (0.02 + 0.01 * z) - abs(luminance(cq.rgb) - lc) / sigma);
 			sum += cq * w;
 			light_slope += ls * w;
 			hit_slope += hs * w;
@@ -2196,6 +2227,7 @@ layout(set = 0, binding = 3) uniform sampler2D depth_tex;
 layout(set = 0, binding = 4) uniform sampler2D normal_tex;
 layout(rgba32f, set = 0, binding = 5) uniform restrict writeonly image2D accum;
 layout(r32f, set = 0, binding = 6) uniform restrict writeonly image2D accum_depth;
+layout(rg32ui, set = 0, binding = 7) uniform restrict writeonly uimage2D surface_out;
 
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -2207,10 +2239,12 @@ void main() {
 	if (depth <= 0.0) {
 		imageStore(accum, px, vec4(0.0));
 		imageStore(accum_depth, px, vec4(0.0));
+		imageStore(surface_out, px, uvec4(0u));
 		return;
 	}
 	vec3 p = view_from_pixel(vec2(fp), depth, f.proj_info, f.clip.x, f.clip.y);
-	float rough = clamp(decode_roughness(texelFetch(normal_tex, fp, 0).w), 0.0, 1.0);
+	vec4 normal_roughness = texelFetch(normal_tex, fp, 0);
+	float rough = clamp(decode_roughness(normal_roughness.w), 0.0, 1.0);
 	vec4 now = texelFetch(trace_tex, px, 0);
 	vec4 result = now;
 	if (pc.size.z != 0) {
@@ -2234,6 +2268,7 @@ void main() {
 	}
 	imageStore(accum, px, result);
 	imageStore(accum_depth, px, vec4(-p.z));
+	imageStore(surface_out, px, pack_surface(-p.z, normal_roughness));
 }
 )",
 	// PASS_CACHE: every cell in use takes one more ray, cosine-weighted about its normal: the light arriving from what
@@ -2316,14 +2351,14 @@ layout(push_constant, std430) uniform Params {
 }
 pc;
 layout(set = 0, binding = 0) uniform sampler2D accum_tex;
-layout(set = 0, binding = 1) uniform sampler2D accum_depth_tex;
+layout(set = 0, binding = 1) uniform usampler2D surface_tex;
 layout(set = 0, binding = 2) uniform sampler2D depth_tex;
 layout(set = 0, binding = 3) uniform sampler2D normal_tex;
 layout(set = 0, binding = 6) uniform sampler2D color_tex;
 layout(rgba16f, set = 0, binding = 4) uniform restrict writeonly image2D ambient_buffer;
 layout(rgba16f, set = 0, binding = 5) uniform restrict writeonly image2D reflection_buffer;
 layout(set = 0, binding = 7) uniform sampler2D reflect_tex;
-layout(set = 0, binding = 8) uniform sampler2D reflect_depth_tex;
+layout(set = 0, binding = 8) uniform usampler2D reflect_surface_tex;
 // The stats view (PXTGI3D debug_view 3, f.debug_ray.w): counters summed over the frame, read back after the resolve.
 layout(std430, set = 0, binding = 16) restrict buffer Stats {
 	uint s[];
@@ -2412,13 +2447,14 @@ void main() {
 			for (int x = 0; x <= 1; x++) {
 				ivec2 t = clamp(rb + ivec2(x, y), ivec2(0), pc.out_size.zw - 1);
 				ivec2 tp = frame_pixel(t, pc.out_size.zw);
-				float t_depth = texelFetch(depth_tex, tp, 0).r;
+				uvec4 surface = texelFetch(reflect_surface_tex, t, 0);
+				float t_depth = surface_depth(surface);
 				// On the same surface: near this pixel's tangent plane (a tube turning away jumps in depth from pixel
 				// to pixel but stays near it; something standing in front doesn't).
-				if (t_depth <= 0.0 || abs(dot(view_from_pixel(vec2(tp), t_depth, f.proj_info, f.clip.x, f.clip.y) - p, n)) > 0.02 * d + 0.02) {
+				if (t_depth <= 0.0 || abs(dot(view_from_linear(vec2(tp), t_depth, f.proj_info) - p, n)) > 0.02 * d + 0.02) {
 					continue;
 				}
-				nearest_dot = min(nearest_dot, dot(normalize(texelFetch(normal_tex, tp, 0).xyz * 2.0 - 1.0), n));
+				nearest_dot = min(nearest_dot, dot(normalize(surface_normal_roughness(surface).xyz * 2.0 - 1.0), n));
 			}
 		}
 		float curved = (1.0 - smoothstep(0.08, 0.2, rough)) * smoothstep(0.995, 0.96, nearest_dot);
@@ -2429,13 +2465,14 @@ void main() {
 		for (int y = -1; y <= 2; y++) {
 			for (int x = -1; x <= 2; x++) {
 				ivec2 t = clamp(rb + ivec2(x, y), ivec2(0), pc.out_size.zw - 1);
-				float tz = texelFetch(reflect_depth_tex, t, 0).r;
+				uvec4 surface = texelFetch(reflect_surface_tex, t, 0);
+				float tz = surface_depth(surface);
 				if (tz <= 0.0) {
 					continue;
 				}
-				vec3 tn = normalize(texelFetch(normal_tex, frame_pixel(t, pc.out_size.zw), 0).xyz * 2.0 - 1.0);
+				vec3 tn = normalize(surface_normal_roughness(surface).xyz * 2.0 - 1.0);
 				vec2 o = vec2(t) - rc;
-				float w = exp(-dot(o, o) / (2.0 * spread * spread)) * exp(-abs(tz - d) / (0.03 * d + 0.01)) * pow(max(dot(tn, n), 0.0), facing_power);
+				float w = exp(-dot(o, o) / (2.0 * spread * spread) - abs(tz - d) / (0.03 * d + 0.01)) * pow(max(dot(tn, n), 0.0), facing_power);
 				// Weighted down by brightness too: a lone bright texel among dim ones is a glint, not the surface.
 				vec4 rt = texelFetch(reflect_tex, t, 0);
 				w /= 1.0 + dot(rt.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -2505,13 +2542,14 @@ void main() {
 	for (int y = -1; y <= 2; y++) {
 		for (int x = -1; x <= 2; x++) {
 			ivec2 t = clamp(base + ivec2(x, y), ivec2(0), f.sizes.zw - 1);
-			float tz = texelFetch(accum_depth_tex, t, 0).r;
+			uvec4 surface = texelFetch(surface_tex, t, 0);
+			float tz = surface_depth(surface);
 			if (tz <= 0.0) {
 				continue;
 			}
-			vec3 tn = normalize(texelFetch(normal_tex, frame_pixel(t, f.sizes.zw), 0).xyz * 2.0 - 1.0);
+			vec3 tn = normalize(surface_normal_roughness(surface).xyz * 2.0 - 1.0);
 			vec2 o = vec2(t) - tc;
-			float w = exp(-dot(o, o) * 0.5) * exp(-abs(tz - d) / (0.03 * d + 0.01)) * pow(max(dot(tn, n), 0.0), 8.0);
+			float w = exp(-dot(o, o) * 0.5 - abs(tz - d) / (0.03 * d + 0.01)) * pow8(max(dot(tn, n), 0.0));
 			sum += texelFetch(accum_tex, t, 0) * w;
 			facing += tn * w;
 			weights += w;
@@ -2536,12 +2574,12 @@ void main() {
 		for (int y = -1; y <= 2; y++) {
 			for (int x = -1; x <= 2; x++) {
 				ivec2 t = clamp(base + ivec2(x, y), ivec2(0), f.sizes.zw - 1);
-				float tz = texelFetch(accum_depth_tex, t, 0).r;
+				float tz = surface_depth(texelFetch(surface_tex, t, 0));
 				if (tz <= 0.0) {
 					continue;
 				}
 				vec2 o = vec2(t) - tc;
-				float w = exp(-dot(o, o) * 0.5) * exp(-abs(tz - d) / (0.1 * d + 0.05));
+				float w = exp(-dot(o, o) * 0.5 - abs(tz - d) / (0.1 * d + 0.05));
 				sum += texelFetch(accum_tex, t, 0) * w;
 				weights += w;
 			}
@@ -2598,8 +2636,7 @@ layout(push_constant, std430) uniform Params {
 }
 pc;
 layout(set = 0, binding = 0) uniform sampler2D light_in;
-layout(set = 0, binding = 1) uniform sampler2D reflect_depth_tex;
-layout(set = 0, binding = 2) uniform sampler2D normal_tex;
+layout(set = 0, binding = 1) uniform usampler2D surface_tex;
 layout(rgba16f, set = 0, binding = 3) uniform restrict writeonly image2D light_out;
 
 void main() {
@@ -2609,9 +2646,10 @@ void main() {
 		return;
 	}
 	vec4 c = texelFetch(light_in, px, 0);
-	float z = texelFetch(reflect_depth_tex, px, 0).r;
+	uvec4 surface = texelFetch(surface_tex, px, 0);
+	float z = surface_depth(surface);
 	vec2 fpc = vec2(frame_pixel(px, size));
-	vec4 nr = texelFetch(normal_tex, ivec2(fpc), 0);
+	vec4 nr = surface_normal_roughness(surface);
 	float rough = clamp(decode_roughness(nr.w), 0.0, 1.0);
 	// The reach in texels a roughness spreads a reflection over: none for a mirror.
 	float reach = 16.0 * rough;
@@ -2631,23 +2669,22 @@ void main() {
 			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) {
 				continue;
 			}
-			float zq = texelFetch(reflect_depth_tex, q, 0).r;
+			uvec4 surface_q = texelFetch(surface_tex, q, 0);
+			float zq = surface_depth(surface_q);
 			if (zq <= 0.0) {
 				continue;
 			}
 			vec2 fq = vec2(frame_pixel(q, size));
-			vec4 nrq = texelFetch(normal_tex, ivec2(fq), 0);
+			vec4 nrq = surface_normal_roughness(surface_q);
 			vec3 nq = normalize(nrq.xyz * 2.0 - 1.0);
 			float rq = clamp(decode_roughness(nrq.w), 0.0, 1.0);
 			float d2 = float(x * x + y * y) * float(pc.step.x * pc.step.x);
 			float plane = abs(dot(n, view_from_linear(fq, zq, f.proj_info) - pos));
 			float w = k[abs(x)] * k[abs(y)];
-			w *= exp(-d2 / (2.0 * reach * reach));
-			w *= exp(-plane / (0.02 + 0.01 * z));
+			w *= exp(-d2 / (2.0 * reach * reach) - plane / (0.02 + 0.01 * z) - abs(rq - rough) / 0.05);
 			// Facing about the same way: a normal map's bumps are one surface (their reflections vary, and that's
 			// what averages out), a corner isn't.
-			w *= pow(max(dot(n, nq), 0.0), 8.0);
-			w *= exp(-abs(rq - rough) / 0.05);
+			w *= pow8(max(dot(n, nq), 0.0));
 			sum += texelFetch(light_in, q, 0) * w;
 			weights += w;
 		}
@@ -3032,7 +3069,7 @@ void PXTGIView::free_data() {
 	if (rd == nullptr) {
 		return;
 	}
-	for (RID *r : { &trace, &light_slope_trace, &rays_trace, &light_slope[0], &light_slope[1], &hit_slope[0], &hit_slope[1], &light_slope_filtered[0], &light_slope_filtered[1], &hit_slope_filtered[0], &hit_slope_filtered[1], &accum[0], &accum[1], &accum_depth[0], &accum_depth[1], &moments[0], &moments[1], &change[0], &change[1], &variance, &filtered[0], &filtered[1], &filtered_variance[0], &filtered_variance[1], &reflect_trace, &reflect_accum[0], &reflect_accum[1], &reflect_depth[0], &reflect_depth[1], &reflect_filtered[0], &reflect_filtered[1], &opaque_image }) {
+	for (RID *r : { &trace, &light_slope_trace, &rays_trace, &light_slope[0], &light_slope[1], &hit_slope[0], &hit_slope[1], &light_slope_filtered[0], &light_slope_filtered[1], &hit_slope_filtered[0], &hit_slope_filtered[1], &accum[0], &accum[1], &accum_depth[0], &accum_depth[1], &moments[0], &moments[1], &change[0], &change[1], &variance, &surface, &reflect_surface, &filtered[0], &filtered[1], &filtered_variance[0], &filtered_variance[1], &reflect_trace, &reflect_accum[0], &reflect_accum[1], &reflect_depth[0], &reflect_depth[1], &reflect_filtered[0], &reflect_filtered[1], &opaque_image }) {
 		if (r->is_valid()) {
 			rd->free_rid(*r);
 			*r = RID();
@@ -3090,10 +3127,14 @@ void PXTGIView::ensure(RenderingDevice *p_rd, const Size2i &p_frame) {
 		filtered_variance[i] = p_rd->texture_create(tf, RD::TextureView());
 	}
 	variance = p_rd->texture_create(tf, RD::TextureView());
+	tf.format = RD::DATA_FORMAT_R32G32_UINT;
+	surface = p_rd->texture_create(tf, RD::TextureView());
 
 	reflect_size = Size2i(MAX(p_frame.x / 2, 1), MAX(p_frame.y / 2, 1));
 	tf.width = reflect_size.x;
 	tf.height = reflect_size.y;
+	reflect_surface = p_rd->texture_create(tf, RD::TextureView());
+	tf.format = RD::DATA_FORMAT_R32_SFLOAT;
 	for (int i = 0; i < 2; i++) {
 		reflect_depth[i] = p_rd->texture_create(tf, RD::TextureView());
 	}
@@ -3639,7 +3680,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 				(int32_t)Math::round(MAX(4.0f / update_speed, 4.0f)) },
 		{ CLAMP(8.0f / update_speed, 4.0f, 16.0f), 0.0f, 0.0f, 0.0f },
 	};
-	_dispatch(rd, PASS_TEMPORAL, { sampled(0, nearest_sampler, v.trace), sampled(1, linear_sampler, v.accum[prev]), sampled(2, nearest_sampler, v.accum_depth[prev]), sampled(3, nearest_sampler, depth), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, v.accum[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, v.accum_depth[v.current]), sampled(6, linear_sampler, v.moments[prev]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 7, v.moments[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 8, v.variance), sampled(10, linear_sampler, v.change[prev]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 11, v.change[v.current]), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(12, nearest_sampler, v.light_slope_trace), sampled(13, nearest_sampler, v.rays_trace), sampled(19, nearest_sampler, normal), sampled(14, linear_sampler, v.light_slope[prev]), sampled(15, linear_sampler, v.hit_slope[prev]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 17, v.light_slope[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 18, v.hit_slope[v.current]) }, v.trace_size, &history, sizeof(history));
+	_dispatch(rd, PASS_TEMPORAL, { sampled(0, nearest_sampler, v.trace), sampled(1, linear_sampler, v.accum[prev]), sampled(2, nearest_sampler, v.accum_depth[prev]), sampled(3, nearest_sampler, depth), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, v.accum[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, v.accum_depth[v.current]), sampled(6, linear_sampler, v.moments[prev]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 7, v.moments[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 8, v.variance), sampled(10, linear_sampler, v.change[prev]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 11, v.change[v.current]), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(12, nearest_sampler, v.light_slope_trace), sampled(13, nearest_sampler, v.rays_trace), sampled(19, nearest_sampler, normal), sampled(14, linear_sampler, v.light_slope[prev]), sampled(15, linear_sampler, v.hit_slope[prev]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 17, v.light_slope[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 18, v.hit_slope[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 20, v.surface) }, v.trace_size, &history, sizeof(history));
 
 	// Three filter passes, the taps 1, 2 and 4 texels apart.
 	RID light_in = v.accum[v.current];
@@ -3648,7 +3689,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	RID hit_slope_in = v.hit_slope[v.current];
 	for (int i = 0; i < 3; i++) {
 		int32_t step[4] = { 1 << i, 0, 0, 0 };
-		_dispatch(rd, PASS_ATROUS, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, variance_in), sampled(2, nearest_sampler, v.accum_depth[v.current]), sampled(3, nearest_sampler, normal), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, v.filtered[i & 1]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, v.filtered_variance[i & 1]), sampled(6, nearest_sampler, light_slope_in), sampled(7, nearest_sampler, hit_slope_in), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 8, v.light_slope_filtered[i & 1]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 10, v.hit_slope_filtered[i & 1]) }, v.trace_size, step, sizeof(step));
+		_dispatch(rd, PASS_ATROUS, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, variance_in), sampled(2, nearest_sampler, v.surface), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, v.filtered[i & 1]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, v.filtered_variance[i & 1]), sampled(6, nearest_sampler, light_slope_in), sampled(7, nearest_sampler, hit_slope_in), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 8, v.light_slope_filtered[i & 1]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 10, v.hit_slope_filtered[i & 1]) }, v.trace_size, step, sizeof(step));
 		light_in = v.filtered[i & 1];
 		variance_in = v.filtered_variance[i & 1];
 		light_slope_in = v.light_slope_filtered[i & 1];
@@ -3664,18 +3705,18 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 		int32_t reflect_params[4] = { v.reflect_size.x, v.reflect_size.y, 0, 0 };
 		_dispatch(rd, PASS_REFLECT, { sampled(0, nearest_sampler, depth), sampled(1, nearest_sampler, normal), sampled(2, linear_sampler, color), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, v.reflect_trace), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 4, primitive_buffer), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 5, node_buffer), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 6, cache_keys), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 7, cache_cells), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 10, geometry_buffer), sampled(11, linear_sampler, sky_map), sampled(12, linear_sampler, probe_atlas), sampled(13, nearest_sampler, light_in) }, v.reflect_size, reflect_params, sizeof(reflect_params));
 		reflect_params[2] = v.have_history && v.have_reflect_history ? 1 : 0;
-		_dispatch(rd, PASS_REFLECT_TEMPORAL, { sampled(0, nearest_sampler, v.reflect_trace), sampled(1, linear_sampler, v.reflect_accum[prev]), sampled(2, nearest_sampler, v.reflect_depth[prev]), sampled(3, nearest_sampler, depth), sampled(4, nearest_sampler, normal), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, v.reflect_accum[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 6, v.reflect_depth[v.current]) }, v.reflect_size, reflect_params, sizeof(reflect_params));
+		_dispatch(rd, PASS_REFLECT_TEMPORAL, { sampled(0, nearest_sampler, v.reflect_trace), sampled(1, linear_sampler, v.reflect_accum[prev]), sampled(2, nearest_sampler, v.reflect_depth[prev]), sampled(3, nearest_sampler, depth), sampled(4, nearest_sampler, normal), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, v.reflect_accum[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 6, v.reflect_depth[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 7, v.reflect_surface) }, v.reflect_size, reflect_params, sizeof(reflect_params));
 		// Two filter passes, the taps 1 and 2 texels apart, into their own textures (the history stays unfiltered).
 		for (int i = 0; i < 2; i++) {
 			int32_t step[4] = { 1 << i, 0, v.reflect_size.x, v.reflect_size.y };
-			_dispatch(rd, PASS_REFLECT_FILTER, { sampled(0, nearest_sampler, reflections), sampled(1, nearest_sampler, v.reflect_depth[v.current]), sampled(2, nearest_sampler, normal), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, v.reflect_filtered[i]) }, v.reflect_size, step, sizeof(step));
+			_dispatch(rd, PASS_REFLECT_FILTER, { sampled(0, nearest_sampler, reflections), sampled(1, nearest_sampler, v.reflect_surface), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, v.reflect_filtered[i]) }, v.reflect_size, step, sizeof(step));
 			reflections = v.reflect_filtered[i];
 		}
 		v.have_reflect_history = true;
 	}
 
 	int32_t out[4] = { out_size.x, out_size.y, v.reflect_size.x, v.reflect_size.y };
-	_dispatch(rd, PASS_RESOLVE, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.accum_depth[v.current]), sampled(2, nearest_sampler, depth), sampled(3, nearest_sampler, normal), sampled(6, linear_sampler, color), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, ambient), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, reflection), sampled(7, nearest_sampler, reflections), sampled(8, nearest_sampler, v.reflect_depth[v.current]), sampled(12, mip_sampler, probe_atlas), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(13, nearest_sampler, light_slope_in), sampled(14, nearest_sampler, hit_slope_in) }, out_size, out, sizeof(out));
+	_dispatch(rd, PASS_RESOLVE, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface), sampled(2, nearest_sampler, depth), sampled(3, nearest_sampler, normal), sampled(6, linear_sampler, color), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, ambient), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, reflection), sampled(7, nearest_sampler, reflections), sampled(8, nearest_sampler, v.reflect_surface), sampled(12, mip_sampler, probe_atlas), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(13, nearest_sampler, light_slope_in), sampled(14, nearest_sampler, hit_slope_in) }, out_size, out, sizeof(out));
 	if (s.debug_view == 3) {
 		const Vector<uint8_t> bytes = rd->buffer_get_data(stats_buffer);
 		if (bytes.size() >= STAT_COUNT * (int)sizeof(uint32_t)) {

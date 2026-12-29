@@ -48,6 +48,8 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include "atom_gpu_timeline.h"
+
 using Microsoft::WRL::ComPtr;
 
 extern "C" void *speed_atom_find_function(const char *p_name);
@@ -64,6 +66,7 @@ struct AtomBridgeData {
 	ComPtr<ID3D12Device> device;
 	ComPtr<ID3D12CommandQueue> queue;
 	SpeedAtomLuid luid = {};
+	AtomGpuTimeline timeline;
 	HashMap<RID, ComPtr<ID3D12Resource>> opened_textures; // Godot does not keep the resources alive.
 	ComPtr<ID3D12Fence> texture_fence; // Reaches the next value when the GPU has drawn to these textures.
 	uint64_t texture_fence_value = 0;
@@ -576,6 +579,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 	}
 
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	data.timeline.mark(data.device.Get(), data.queue.Get(), "godot_end"); // Of the previous frame.
 	const SpeedAtomProbeCamera camera = _to_atom_camera(p_camera);
 	data.wait_idle();
 	if (p_needs_depth && !state->depth_requested) {
@@ -619,6 +623,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 		if (FAILED(data.queue->Wait(state->ready_fence.Get(), frame.ready_value))) {
 			status = SPEED_ATOM_DEVICE_REMOVED;
 		} else {
+			data.timeline.mark(data.device.Get(), data.queue.Get(), "godot_begin");
 			if (state->held_slot >= 0) {
 				// The previous slot was last used by an earlier, already submitted frame.
 				const uint64_t token = ++state->recycle_token;

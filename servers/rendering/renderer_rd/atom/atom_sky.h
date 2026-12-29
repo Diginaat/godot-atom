@@ -93,6 +93,7 @@ class AtomSky {
 	static constexpr int SPECULAR_MIPS = AtomCubemapFilter::SPECULAR_MIPS;
 	static constexpr int MIN_SPECULAR_SIZE = 256;
 	static constexpr int DIFFUSE_SIZE = 32;
+	static constexpr int HIDDEN_TILES = 4; // Along one side of a face.
 	static constexpr uint32_t ALL_FACES = (1 << FACES) - 1;
 
 	struct Images;
@@ -107,6 +108,7 @@ class AtomSky {
 	Basis orientation;
 	float energy = 1.0;
 	uint32_t dirty_faces = ALL_FACES;
+	int hidden_tile = 0; // The next one to draw while the sky keeps changing.
 	Vector<uint8_t> light_settings; // Of the light images.
 	bool light_drawn = false;
 	bool background_ready = false; // Atom may use the image.
@@ -125,7 +127,7 @@ class AtomSky {
 	bool _create_atmosphere_image();
 	bool _set_atmosphere(const SpeedAtomSceneAtmosphere &p_description); // Returns whether it changed.
 	void _update_atmosphere(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, RendererRD::SkyRD::Sky *p_source);
-	void _draw_background(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time);
+	bool _draw_background(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time, bool p_changed); // Returns whether it drew something.
 	bool _draw_light(RendererRD::SkyRD &p_sky, const AtomEnvironment &p_environment, bool p_radiance_changed);
 
 public:

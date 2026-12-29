@@ -112,17 +112,54 @@ static const Basis FACE_BASES[6] = {
 	Basis(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)),
 };
 
-// Whether all directions to the corners of one view lie outside one side of the other.
-static bool _is_outside(const Basis &p_view, const Vector2 &p_view_size, const Basis &p_other, const Vector2 &p_other_size) {
-	bool outside[4] = { true, true, true, true };
-	for (int i = 0; i < 4; i++) {
-		const Vector3 corner = p_view.xform_inv(p_other.xform(Vector3((i & 1) ? p_other_size.x : -p_other_size.x, (i & 2) ? p_other_size.y : -p_other_size.y, -1.0)));
-		outside[0] &= corner.x > -corner.z * p_view_size.x;
-		outside[1] &= -corner.x > -corner.z * p_view_size.x;
-		outside[2] &= corner.y > -corner.z * p_view_size.y;
-		outside[3] &= -corner.y > -corner.z * p_view_size.y;
+// The part of a cubemap face that a view sees, in pixels. Empty when it sees nothing of it.
+static Rect2i _get_visible_region(const Basis &p_view, const Vector2 &p_view_size, const Basis &p_face, int p_face_pixels) {
+	// The directions to the corners of the view, seen from the face. Cutting off what is outside each side of the face leaves a polygon.
+	constexpr int MAX_POINTS = 8; // Every cut adds at most one to the four corners.
+	Vector3 points[MAX_POINTS];
+	const Vector2 corners[4] = { Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1) };
+	int count = 4;
+	for (int i = 0; i < count; i++) {
+		points[i] = p_face.xform_inv(p_view.xform(Vector3(corners[i].x * p_view_size.x, corners[i].y * p_view_size.y, -1.0)));
 	}
-	return outside[0] || outside[1] || outside[2] || outside[3];
+	const Vector3 sides[4] = { Vector3(1, 0, -1), Vector3(-1, 0, -1), Vector3(0, 1, -1), Vector3(0, -1, -1) };
+	for (const Vector3 &side : sides) {
+		Vector3 cut[MAX_POINTS];
+		int cut_count = 0;
+		for (int i = 0; i < count; i++) {
+			const Vector3 &from = points[i];
+			const Vector3 &to = points[(i + 1) % count];
+			const real_t from_inside = from.dot(side);
+			const real_t to_inside = to.dot(side);
+			if (from_inside >= 0.0 && cut_count < MAX_POINTS) {
+				cut[cut_count++] = from;
+			}
+			if ((from_inside >= 0.0) != (to_inside >= 0.0) && cut_count < MAX_POINTS) {
+				cut[cut_count++] = from.lerp(to, from_inside / (from_inside - to_inside));
+			}
+		}
+		count = cut_count;
+		for (int i = 0; i < count; i++) {
+			points[i] = cut[i];
+		}
+	}
+
+	Vector2 low(1, 1);
+	Vector2 high(-1, -1);
+	for (int i = 0; i < count; i++) {
+		if (points[i].z < -CMP_EPSILON) {
+			const Vector2 point = Vector2(points[i].x, -points[i].y) / -points[i].z; // The first row of the image is up.
+			low = low.min(point);
+			high = high.max(point);
+		}
+	}
+	if (low.x >= high.x || low.y >= high.y) {
+		return Rect2i();
+	}
+	// Whole blocks of 4 pixels, because a sky shader can draw a part of the sky at a quarter of the size.
+	const Vector2i first = Vector2i(((low + Vector2(1, 1)) * 0.5 * p_face_pixels / 4.0).floor()) * 4;
+	const Vector2i last = Vector2i(((high + Vector2(1, 1)) * 0.5 * p_face_pixels / 4.0).ceil()) * 4;
+	return Rect2i(first, last - first).intersection(Rect2i(0, 0, p_face_pixels, p_face_pixels));
 }
 
 bool AtomSky::_create_images(int p_specular_size) {
@@ -333,7 +370,8 @@ void AtomSky::draw(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEn
 		energy = p_environment.sky_energy;
 		source->reflection.dirty = true;
 	}
-	if (sky != p_environment.sky || orientation != p_environment.sky_orientation || source->reflection.dirty) {
+	const bool sky_changed = sky != p_environment.sky || orientation != p_environment.sky_orientation || source->reflection.dirty;
+	if (sky_changed) {
 		sky = p_environment.sky;
 		orientation = p_environment.sky_orientation;
 		dirty_faces = ALL_FACES;
@@ -345,20 +383,17 @@ void AtomSky::draw(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEn
 	p_sky.update_radiance_buffers(p_render_data->render_buffers, p_render_data->environment, p_render_data->scene_data->cam_transform.origin, p_time, 1.0, energy);
 	const bool radiance_changed = was_dirty || source->processing_layer != previous_layer;
 
-	const uint32_t previous_faces = dirty_faces;
-	if (p_environment.sky_background && dirty_faces) {
-		_draw_background(p_sky, p_render_data, p_environment, p_time);
-	}
+	const bool background_changed = p_environment.sky_background && dirty_faces && _draw_background(p_sky, p_render_data, p_environment, p_time, sky_changed);
 	const bool light_changed = p_environment.has_sky_light() && _draw_light(p_sky, p_environment, radiance_changed);
 	RD::get_singleton()->draw_command_end_label();
-	if (light_changed || dirty_faces != previous_faces) {
+	if (light_changed || background_changed) {
 		written = true;
 		written_frame = p_frame;
 		bridge->textures_written(p_frame);
 	}
 }
 
-void AtomSky::_draw_background(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time) {
+bool AtomSky::_draw_background(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time, bool p_changed) {
 	const RenderSceneDataRD *scene_data = p_render_data->scene_data;
 	// Somewhat larger than the view, because Atom shows the images one frame later.
 	const Vector2 view_size = Vector2(1.0 / Math::abs(scene_data->cam_projection.columns[0][0]), 1.0 / Math::abs(scene_data->cam_projection.columns[1][1])) * 1.2;
@@ -370,27 +405,60 @@ void AtomSky::_draw_background(SkyRD &p_sky, const RenderDataRD *p_render_data, 
 	projection.set_perspective(90.0, 1.0, 0.01, 10.0);
 	p_sky.sky_scene_state.cam_projection = correction * projection;
 
-	RenderingDevice *rd = RD::get_singleton();
+	const int size = images->background_size;
+	const auto draw_face = [&](int p_face, const Rect2i &p_region) {
+		RenderingDevice *rd = RD::get_singleton();
+		const bool whole = p_region.size == Size2i(size, size);
+		p_sky.sky_scene_state.cam_transform.basis = FACE_BASES[p_face];
+		p_sky.update_res_buffers(p_render_data->render_buffers, p_render_data->environment, p_time, 1.0, energy, whole ? Rect2i() : p_region);
+		const RD::DrawListID draw_list = rd->draw_list_begin(images->framebuffers[p_face], whole ? RD::DRAW_IGNORE_COLOR_ALL : RD::DRAW_DEFAULT_ALL);
+		if (!whole) {
+			rd->draw_list_enable_scissor(draw_list, p_region);
+		}
+		p_sky.draw_sky(draw_list, p_render_data->render_buffers, p_render_data->environment, images->framebuffers[p_face], p_time, 1.0, energy);
+		rd->draw_list_end();
+	};
+
+	const Rect2i whole_face(0, 0, size, size);
+	bool drew = false;
 	bool drew_hidden = !background_ready; // The first time all of them are needed.
 	for (int i = 0; i < FACES; i++) {
 		if (!(dirty_faces & (1 << i))) {
 			continue;
 		}
-		const Vector2 face_size(1.0, 1.0);
-		if (background_ready && (_is_outside(view, view_size, FACE_BASES[i], face_size) || _is_outside(FACE_BASES[i], face_size, view, view_size))) {
-			// A sky that changes all the time costs less when only one hidden face is drawn per frame.
+		const Rect2i visible = background_ready ? _get_visible_region(view, view_size, FACE_BASES[i], size) : whole_face;
+		if (p_changed && background_ready) {
+			// The sky probably changes in the next frame too, so the rest of the face waits until it stops.
+			if (visible.has_area()) {
+				draw_face(i, visible);
+				drew = true;
+			}
+			continue;
+		}
+		if (!visible.has_area()) {
 			if (drew_hidden) {
 				continue;
 			}
 			drew_hidden = true;
 		}
-		p_sky.sky_scene_state.cam_transform.basis = FACE_BASES[i];
-		p_sky.update_res_buffers(p_render_data->render_buffers, p_render_data->environment, p_time, 1.0, energy);
-		RD::DrawListID draw_list = rd->draw_list_begin(images->framebuffers[i], RD::DRAW_IGNORE_COLOR_ALL);
-		p_sky.draw_sky(draw_list, p_render_data->render_buffers, p_render_data->environment, images->framebuffers[i], p_time, 1.0, energy);
-		rd->draw_list_end();
+		draw_face(i, whole_face);
 		dirty_faces &= ~(1u << i);
+		drew = true;
 	}
+
+	if (p_changed && background_ready) {
+		// Keeps the parts that are out of view recent, for a camera that suddenly looks elsewhere.
+		const int tile_size = Math::division_round_up(size, HIDDEN_TILES * 4) * 4;
+		const int column = hidden_tile % HIDDEN_TILES;
+		const int row = hidden_tile / HIDDEN_TILES % HIDDEN_TILES;
+		const Rect2i tile = Rect2i(column * tile_size, row * tile_size, tile_size, tile_size).intersection(whole_face);
+		if (tile.has_area()) {
+			draw_face(hidden_tile / (HIDDEN_TILES * HIDDEN_TILES), tile);
+			drew = true;
+		}
+		hidden_tile = (hidden_tile + 1) % (FACES * HIDDEN_TILES * HIDDEN_TILES);
+	}
+	return drew;
 }
 
 bool AtomSky::_draw_light(SkyRD &p_sky, const AtomEnvironment &p_environment, bool p_radiance_changed) {
