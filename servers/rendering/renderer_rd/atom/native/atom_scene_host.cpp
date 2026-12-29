@@ -653,7 +653,7 @@ namespace
     }
 } // namespace
 
-bool SceneHost::Init(RPI::Scene& scene, std::string& error)
+bool SceneHost::Init(RPI::Scene& scene, const AZStd::shared_ptr<Assets>& assets, std::string& error)
 {
     m_scene = &scene;
     m_meshFp = scene.GetFeatureProcessor<MeshFp>();
@@ -679,35 +679,51 @@ bool SceneHost::Init(RPI::Scene& scene, std::string& error)
         error = "a feature processor needed by the host scene is not available";
         return false;
     }
-    m_baseMaterial = RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialAsset>(kBaseMaterialPath, RPI::AssetUtils::TraceLevel::Error);
-    if (!m_baseMaterial.IsReady())
+    m_assets = assets;
+    m_assets->hosts.push_back(this);
+    if (!m_assets->defaultMaterial)
+    {
+        m_assets->defaultMaterial = RPI::Material::Create(m_assets->baseMaterial);
+        if (!m_assets->defaultMaterial)
+        {
+            error = "cannot create the default material";
+            return false;
+        }
+        // Matches the material Godot uses for surfaces without one.
+        SpeedAtomSceneMaterial desc = {};
+        desc.base_color[0] = desc.base_color[1] = desc.base_color[2] = 0.6f;
+        desc.base_color[3] = 1.0f;
+        desc.metallic = 0.2f;
+        desc.roughness = 0.8f;
+        desc.specular = 0.5f;
+        desc.uv_scale[0] = desc.uv_scale[1] = 1.0f;
+        ApplyMaterialProperties(*m_assets->defaultMaterial, desc);
+        m_assets->pendingCompile.push_back(m_assets->defaultMaterial);
+    }
+    return true;
+}
+
+AZStd::shared_ptr<SceneHost::Assets> SceneHost::CreateAssets(std::string& error)
+{
+    auto assets = AZStd::make_shared<Assets>();
+    assets->baseMaterial = RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialAsset>(kBaseMaterialPath, RPI::AssetUtils::TraceLevel::Error);
+    if (!assets->baseMaterial.IsReady())
     {
         error = std::string("base material not found or not loadable: ") + kBaseMaterialPath;
-        return false;
+        return nullptr;
     }
-    m_hostShaderMaterial = RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialAsset>(kHostShaderMaterialPath, RPI::AssetUtils::TraceLevel::Error);
-    if (!m_hostShaderMaterial.IsReady())
+    assets->hostShaderMaterial = RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialAsset>(kHostShaderMaterialPath, RPI::AssetUtils::TraceLevel::Error);
+    if (!assets->hostShaderMaterial.IsReady())
     {
         error = std::string("material not found or not loadable: ") + kHostShaderMaterialPath;
-        return false;
+        return nullptr;
     }
-    m_defaultMaterial = RPI::Material::Create(m_baseMaterial);
-    if (!m_defaultMaterial)
-    {
-        error = "cannot create the default material";
-        return false;
-    }
-    // Matches the material Godot uses for surfaces without one.
-    SpeedAtomSceneMaterial desc = {};
-    desc.base_color[0] = desc.base_color[1] = desc.base_color[2] = 0.6f;
-    desc.base_color[3] = 1.0f;
-    desc.metallic = 0.2f;
-    desc.roughness = 0.8f;
-    desc.specular = 0.5f;
-    desc.uv_scale[0] = desc.uv_scale[1] = 1.0f;
-    ApplyMaterialProperties(*m_defaultMaterial, desc);
-    m_pendingCompile.push_back(m_defaultMaterial);
-    return true;
+    return assets;
+}
+
+bool SceneHost::ReadsScreen() const
+{
+    return m_assets && m_assets->screenReaders > 0;
 }
 
 template<typename Function>
@@ -748,13 +764,17 @@ void SceneHost::Shutdown()
             m_probeFp->RemoveReflectionProbe(entry.handle);
         }
     }
+    if (m_assets)
+    {
+        AZStd::erase(m_assets->hosts, this);
+    }
     *this = SceneHost();
 }
 
 void SceneHost::CompileMaterials()
 {
     // A material can be compiled once per frame; whatever is refused now is retried for the next frame.
-    AZStd::erase_if(m_pendingCompile, [](const Data::Instance<RPI::Material>& material)
+    AZStd::erase_if(m_assets->pendingCompile, [](const Data::Instance<RPI::Material>& material)
     {
         return !material->NeedsCompile() || material->Compile();
     });
@@ -762,15 +782,16 @@ void SceneHost::CompileMaterials()
 
 void SceneHost::UpdateAutoExposure()
 {
+    EnvironmentEntry& environment = m_environments[m_environment];
     // Without auto exposure Atom moves back to no correction, which must not take time either.
     constexpr float immediately = 1.0e6f;
-    const bool jump = m_autoExposureJumpFrames > 0 || m_autoExposureSpeed == 0.0f;
-    if (m_autoExposureJumpFrames > 0)
+    const bool jump = environment.autoExposureJumpFrames > 0 || environment.autoExposureSpeed == 0.0f;
+    if (environment.autoExposureJumpFrames > 0)
     {
-        --m_autoExposureJumpFrames;
+        --environment.autoExposureJumpFrames;
     }
     auto* exposureControl = m_postSettings->GetOrCreateExposureControlSettingsInterface();
-    const float speed = jump ? immediately : m_autoExposureSpeed;
+    const float speed = jump ? immediately : environment.autoExposureSpeed;
     if (exposureControl->GetEyeAdaptationSpeedUp() != speed)
     {
         exposureControl->SetEyeAdaptationSpeedUp(speed);
@@ -872,7 +893,7 @@ SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& 
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "cannot create a %ux%u texture of format %u from %llu bytes", texture.width, texture.height,
             texture.format, static_cast<unsigned long long>(texture.data_size));
     }
-    m_textures[id] = image;
+    m_assets->textures[id] = image;
     return SPEED_ATOM_OK;
 }
 
@@ -892,29 +913,29 @@ SpeedAtomStatus SceneHost::CreateSharedTexture(uint64_t id, uint32_t format, uin
         return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create a shared texture of %ux%u", width, height);
     }
     handle = image.handle.ForHost();
-    m_textures[id] = image.image;
-    m_newTextureHandle = AZStd::move(image.handle);
+    m_assets->textures[id] = image.image;
+    m_assets->newTextureHandle = AZStd::move(image.handle);
     return SPEED_ATOM_OK;
 }
 
 void SceneHost::RemoveTexture(uint64_t id)
 {
-    m_textures.erase(id);
+    m_assets->textures.erase(id);
 }
 
 Data::Instance<RPI::Image> SceneHost::FindTexture(uint64_t id) const
 {
-    const auto found = m_textures.find(id);
-    return found != m_textures.end() ? found->second : nullptr;
+    const auto found = m_assets->textures.find(id);
+    return found != m_assets->textures.end() ? found->second : nullptr;
 }
 
 Data::Instance<RPI::Material> SceneHost::FindMaterial(uint64_t id) const
 {
-    const auto found = m_materials.find(id);
-    if (found == m_materials.end())
+    const auto found = m_assets->materials.find(id);
+    if (found == m_assets->materials.end())
     {
-        m_missingMaterials.insert(id);
-        return m_defaultMaterial;
+        m_assets->missingMaterials.insert(id);
+        return m_assets->defaultMaterial;
     }
     return found->second.material;
 }
@@ -927,9 +948,9 @@ static uint64_t GetSimilarityKey(const SpeedAtomSceneMaterial& desc)
 // Creating a material from its asset runs all scripts of Atom's material type. A copy only has to handle what is different.
 Data::Instance<RPI::Material> SceneHost::CopySimilarMaterial(const SpeedAtomSceneMaterial& desc) const
 {
-    const auto similar = desc.shader == 0 ? m_similarMaterials.find(GetSimilarityKey(desc)) : m_similarMaterials.end();
-    const auto source = similar != m_similarMaterials.end() ? m_materials.find(similar->second) : m_materials.end();
-    if (source == m_materials.end() || source->second.shader != 0 || source->second.flags != desc.flags ||
+    const auto similar = desc.shader == 0 ? m_assets->similarMaterials.find(GetSimilarityKey(desc)) : m_assets->similarMaterials.end();
+    const auto source = similar != m_assets->similarMaterials.end() ? m_assets->materials.find(similar->second) : m_assets->materials.end();
+    if (source == m_assets->materials.end() || source->second.shader != 0 || source->second.flags != desc.flags ||
         source->second.opacityMode != desc.opacity_mode)
     {
         return nullptr;
@@ -1128,7 +1149,7 @@ SpeedAtomStatus SceneHost::SetShader(uint64_t id, const SpeedAtomSceneShader* sh
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "a shader without code");
     }
-    const Data::Instance<RPI::Material> material = RPI::Material::Create(m_hostShaderMaterial);
+    const Data::Instance<RPI::Material> material = RPI::Material::Create(m_assets->hostShaderMaterial);
     if (!material)
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
@@ -1172,13 +1193,13 @@ SpeedAtomStatus SceneHost::SetShader(uint64_t id, const SpeedAtomSceneShader* sh
         }
         result[source.name] = shader;
     }
-    m_shaders[id] = AZStd::move(result);
+    m_assets->shaders[id] = AZStd::move(result);
     return SPEED_ATOM_OK;
 }
 
 void SceneHost::RemoveShader(uint64_t id)
 {
-    m_shaders.erase(id);
+    m_assets->shaders.erase(id);
 }
 
 SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint32_t valuesSize)
@@ -1188,7 +1209,7 @@ SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid values for shaders");
     }
     const auto* bytes = static_cast<const uint8_t*>(values);
-    if (!m_shaderGlobals.Set(AZStd::vector<uint8_t>(bytes, bytes + valuesSize)))
+    if (!m_assets->shaderGlobals.Set(AZStd::vector<uint8_t>(bytes, bytes + valuesSize)))
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot create a buffer for the values of shaders");
     }
@@ -1197,7 +1218,7 @@ SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint
     RHI::ShaderInputNameIndex timeIndex(timeName);
     RHI::ShaderInputNameIndex globalsIndex(globalsName);
     const Data::Instance<RPI::ShaderResourceGroup> srg = m_scene->GetShaderResourceGroup();
-    if (!srg || !srg->SetConstant(timeIndex, Vector2(time, m_shaderTime)) || !srg->SetConstant(globalsIndex, m_shaderGlobals.GetIndex()))
+    if (!srg || !srg->SetConstant(timeIndex, Vector2(time, m_shaderTime)) || !srg->SetConstant(globalsIndex, m_assets->shaderGlobals.GetIndex()))
     {
         return Fail(SPEED_ATOM_INTERNAL, "the shaders have no place for the values of the host");
     }
@@ -1241,9 +1262,9 @@ bool SceneHost::ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMateri
 
 SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& desc)
 {
-    const auto hostShaders = m_shaders.find(desc.shader);
+    const auto hostShaders = m_assets->shaders.find(desc.shader);
     if (desc.shader != 0 &&
-        (hostShaders == m_shaders.end() || desc.values_size > kMaxHostValues || desc.values_size % 16 != 0 || desc.texture_count > kMaxHostTextures ||
+        (hostShaders == m_assets->shaders.end() || desc.values_size > kMaxHostValues || desc.values_size % 16 != 0 || desc.texture_count > kMaxHostTextures ||
             (desc.values_size != 0 && !desc.values) || (desc.texture_count != 0 && !desc.textures)))
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid description of a material with a shader");
@@ -1255,7 +1276,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid material description");
     }
-    MaterialEntry& entry = m_materials[id];
+    MaterialEntry& entry = m_assets->materials[id];
     const bool isNew = !entry.material;
     const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode || entry.shader != desc.shader ||
         entry.material->GetSortKeyOffset() != desc.render_priority;
@@ -1264,7 +1285,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     {
         Data::Instance<RPI::Material> copy = CopySimilarMaterial(desc);
         isCopy = copy != nullptr;
-        entry.material = isCopy ? copy : RPI::Material::Create(desc.shader != 0 ? m_hostShaderMaterial : m_baseMaterial);
+        entry.material = isCopy ? copy : RPI::Material::Create(desc.shader != 0 ? m_assets->hostShaderMaterial : m_assets->baseMaterial);
         if (!entry.material)
         {
             RemoveMaterial(id);
@@ -1289,8 +1310,8 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
             SetBlending(*entry.material, desc.flags);
         }
         entry.material->SetSortKeyOffset(desc.render_priority);
-        m_screenReaders -= (entry.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
-        m_screenReaders += (desc.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+        m_assets->screenReaders -= (entry.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+        m_assets->screenReaders += (desc.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
         entry.shader = desc.shader;
@@ -1304,44 +1325,52 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
         {
             entry.material->Compile(); // so that the next material can be a copy
         }
-        m_similarMaterials[GetSimilarityKey(desc)] = id;
+        m_assets->similarMaterials[GetSimilarityKey(desc)] = id;
     }
     else if (!ApplyHostShader(entry, desc))
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot store the values of a material with a shader");
     }
     if (entry.material->NeedsCompile() &&
-        (replace || AZStd::find(m_pendingCompile.begin(), m_pendingCompile.end(), entry.material) == m_pendingCompile.end()))
+        (replace || AZStd::find(m_assets->pendingCompile.begin(), m_assets->pendingCompile.end(), entry.material) == m_assets->pendingCompile.end()))
     {
-        m_pendingCompile.push_back(entry.material);
+        m_assets->pendingCompile.push_back(entry.material);
     }
-    const bool isUsed = m_missingMaterials.erase(id) > 0 || !isNew;
+    const bool isUsed = m_assets->missingMaterials.erase(id) > 0 || !isNew;
     if (isUsed && (replace || desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT))
     {
-        ForEachInstance([&](InstanceEntry& instance)
+        for (SceneHost* host : m_assets->hosts)
         {
-            if (AZStd::find(instance.materials.begin(), instance.materials.end(), id) != instance.materials.end())
-            {
-                if (replace)
-                {
-                    m_meshFp->SetCustomMaterials(instance.handle, MakeMaterialMap(instance));
-                }
-                ApplyTransform(instance); // counts as moved, so that cached shadows show the new opacity
-            }
-        });
+            host->UpdateMaterialUsers(id, replace);
+        }
     }
     return SPEED_ATOM_OK;
 }
 
+void SceneHost::UpdateMaterialUsers(uint64_t material, bool replaced)
+{
+    ForEachInstance([&](InstanceEntry& instance)
+    {
+        if (AZStd::find(instance.materials.begin(), instance.materials.end(), material) != instance.materials.end())
+        {
+            if (replaced)
+            {
+                m_meshFp->SetCustomMaterials(instance.handle, MakeMaterialMap(instance));
+            }
+            ApplyTransform(instance); // counts as moved, so that cached shadows show the new opacity
+        }
+    });
+}
+
 void SceneHost::RemoveMaterial(uint64_t id)
 {
-    const auto found = m_materials.find(id);
-    if (found == m_materials.end())
+    const auto found = m_assets->materials.find(id);
+    if (found == m_assets->materials.end())
     {
         return;
     }
-    m_screenReaders -= (found->second.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
-    m_materials.erase(found);
+    m_assets->screenReaders -= (found->second.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+    m_assets->materials.erase(found);
 }
 
 SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* surfaces, uint32_t surfaceCount)
@@ -1467,24 +1496,36 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
         lods.push_back(AZStd::move(asset));
         entry.lodErrors[level] = error;
     }
-    entry.model = FinishModel(lods, surfaceCount, m_baseMaterial);
+    entry.model = FinishModel(lods, surfaceCount, m_assets->baseMaterial);
     if (!entry.model.IsReady())
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot create a mesh");
     }
     entry.surfaceCount = surfaceCount;
-    entry.version = m_nextMeshVersion++;
-    const bool isNew = m_meshes.find(id) == m_meshes.end();
-    m_meshes[id] = entry;
+    entry.version = m_assets->nextMeshVersion++;
+    const bool isNew = m_assets->meshes.find(id) == m_assets->meshes.end();
+    m_assets->meshes[id] = entry;
 
-    SpeedAtomStatus status = SPEED_ATOM_OK;
     if (isNew)
     {
-        return status; // no instance can use it yet
+        return SPEED_ATOM_OK; // no instance can use it yet
     }
+    for (SceneHost* host : m_assets->hosts)
+    {
+        if (const SpeedAtomStatus status = host->UpdateMeshUsers(id); status != SPEED_ATOM_OK)
+        {
+            return status;
+        }
+    }
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::UpdateMeshUsers(uint64_t mesh)
+{
+    SpeedAtomStatus status = SPEED_ATOM_OK;
     ForEachInstance([&](InstanceEntry& instance)
     {
-        if (instance.mesh == id && status == SPEED_ATOM_OK)
+        if (instance.mesh == mesh && status == SPEED_ATOM_OK)
         {
             status = RefreshInstance(instance);
         }
@@ -1494,13 +1535,13 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
 
 void SceneHost::RemoveMesh(uint64_t id)
 {
-    m_meshes.erase(id);
+    m_assets->meshes.erase(id);
 }
 
 Render::CustomMaterialMap SceneHost::MakeMaterialMap(const InstanceEntry& entry) const
 {
     Render::CustomMaterialMap map;
-    map[Render::DefaultCustomMaterialId] = Render::CustomMaterialInfo{ m_defaultMaterial, {} };
+    map[Render::DefaultCustomMaterialId] = Render::CustomMaterialInfo{ m_assets->defaultMaterial, {} };
     for (uint32_t i = 0; i < entry.materials.size(); ++i)
     {
         map[Render::CustomMaterialId(Render::DefaultCustomMaterialLodIndex, i)] = Render::CustomMaterialInfo{ FindMaterial(entry.materials[i]), {} };
@@ -1533,7 +1574,7 @@ Data::Asset<RPI::ModelAsset> SceneHost::CreateSkinnedModel(Skin& skin, MeshEntry
     AZStd::intrusive_ptr<Render::SkinnedMeshInputBuffers>& inputs = mirrored ? mesh.mirroredSkinInputs : mesh.skinInputs;
     if (!inputs)
     {
-        const Data::Asset<RPI::ModelAsset> full = FinishModel(LodAssets{ source->GetLodAssets()[0] }, mesh.surfaceCount, m_baseMaterial);
+        const Data::Asset<RPI::ModelAsset> full = FinishModel(LodAssets{ source->GetLodAssets()[0] }, mesh.surfaceCount, m_assets->baseMaterial);
         if (!full.IsReady())
         {
             return {};
@@ -1573,7 +1614,7 @@ Data::Asset<RPI::ModelAsset> SceneHost::CreateSkinnedModel(Skin& skin, MeshEntry
         }
         lods.push_back(AZStd::move(asset));
     }
-    return FinishModel(lods, mesh.surfaceCount, m_baseMaterial);
+    return FinishModel(lods, mesh.surfaceCount, m_assets->baseMaterial);
 }
 
 bool SceneHost::HasSizeOf(const Skin& skin, const SpeedAtomScenePose& pose)
@@ -1655,8 +1696,8 @@ static bool NeedsMirroredMesh(const float transform[12], uint32_t flags)
 // True when RefreshInstance would only apply the transform.
 bool SceneHost::HasMatchingMesh(const InstanceEntry& entry) const
 {
-    const auto mesh = m_meshes.find(entry.mesh);
-    return entry.handle.IsValid() && mesh != m_meshes.end() && entry.meshVersion == mesh->second.version &&
+    const auto mesh = m_assets->meshes.find(entry.mesh);
+    return entry.handle.IsValid() && mesh != m_assets->meshes.end() && entry.meshVersion == mesh->second.version &&
         entry.mirrored == NeedsMirroredMesh(entry.transform, entry.flags);
 }
 
@@ -1666,12 +1707,12 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
     const bool gpuCopies = (entry.flags & SPEED_ATOM_INSTANCE_GPU_COPIES) != 0;
     const bool mirrored = NeedsMirroredMesh(entry.transform, entry.flags);
 
-    const auto mesh = m_meshes.find(entry.mesh);
-    if (mesh != m_meshes.end() && (!entry.handle.IsValid() || entry.meshVersion != mesh->second.version || entry.mirrored != mirrored))
+    const auto mesh = m_assets->meshes.find(entry.mesh);
+    if (mesh != m_assets->meshes.end() && (!entry.handle.IsValid() || entry.meshVersion != mesh->second.version || entry.mirrored != mirrored))
     {
         if (mirrored && !mesh->second.mirrored.IsReady())
         {
-            mesh->second.mirrored = MirrorModel(*mesh->second.model, m_baseMaterial);
+            mesh->second.mirrored = MirrorModel(*mesh->second.model, m_assets->baseMaterial);
             if (!mesh->second.mirrored.IsReady())
             {
                 return Fail(SPEED_ATOM_INTERNAL, "cannot create a mirrored mesh");
@@ -1785,7 +1826,7 @@ SpeedAtomStatus SceneHost::CheckInstance(const SpeedAtomSceneInstance& object) c
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid instance description");
     }
-    if (m_meshes.find(object.mesh) == m_meshes.end())
+    if (m_assets->meshes.find(object.mesh) == m_assets->meshes.end())
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "the instance uses an unknown mesh");
     }
@@ -1815,7 +1856,7 @@ SpeedAtomStatus SceneHost::UpdateInstance(
     }
     const bool materialsChanged = materials != entry.materials;
     const bool biasChanged = entry.lodBias != lodBias;
-    if (entry.handle.IsValid() && entry.mesh == mesh && entry.meshVersion == m_meshes[mesh].version && !materialsChanged && !biasChanged &&
+    if (entry.handle.IsValid() && entry.mesh == mesh && entry.meshVersion == m_assets->meshes[mesh].version && !materialsChanged && !biasChanged &&
         std::memcmp(entry.transform, transform, sizeof(entry.transform)) == 0)
     {
         return SPEED_ATOM_OK;
@@ -1844,7 +1885,7 @@ SpeedAtomStatus SceneHost::UpdateInstance(
     }
     if (biasChanged)
     {
-        ApplyLods(entry, m_meshes[entry.mesh]);
+        ApplyLods(entry, m_assets->meshes[entry.mesh]);
     }
     return SPEED_ATOM_OK;
 }
@@ -2474,7 +2515,7 @@ SpeedAtomStatus SceneHost::CreateSky(SpeedAtomSceneSkyImages& images)
     images.background_handle = sky->background.handle.ForHost();
     images.specular_handle = sky->specular.handle.ForHost();
     images.diffuse_handle = sky->diffuse.handle.ForHost();
-    m_sky = AZStd::move(sky);
+    m_environments[m_environment].sky = AZStd::move(sky);
     return SPEED_ATOM_OK;
 }
 
@@ -2596,7 +2637,7 @@ SpeedAtomStatus SceneHost::UseCopyImage()
 
 SpeedAtomStatus SceneHost::GetImageFence(uint64_t& handle)
 {
-    if (!m_imageFence)
+    if (!m_assets->imageFence)
     {
         auto& device = static_cast<DX12::Device&>(*RHI::RHISystemInterface::Get()->GetDevice());
         auto fence = AZStd::make_unique<ImageFence>();
@@ -2607,26 +2648,32 @@ SpeedAtomStatus SceneHost::GetImageFence(uint64_t& handle)
             return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create a shared fence for images");
         }
         fence->handle.value = shared;
-        m_imageFence = AZStd::move(fence);
+        m_assets->imageFence = AZStd::move(fence);
     }
-    handle = m_imageFence->handle.ForHost();
+    handle = m_assets->imageFence->handle.ForHost();
     return SPEED_ATOM_OK;
 }
 
 SpeedAtomStatus SceneHost::ImagesWritten(uint64_t fenceValue)
 {
-    if (!m_imageFence)
+    if (!m_assets->imageFence)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "the host has not opened the fence for images");
     }
     auto& device = static_cast<DX12::Device&>(*RHI::RHISystemInterface::Get()->GetDevice());
     // Atom has submitted its earlier frames by now, so only later ones wait.
     ID3D12CommandQueue* queue = device.GetCommandQueueContext().GetCommandQueue(RHI::HardwareQueueClass::Graphics).GetPlatformQueue();
-    if (!queue || FAILED(queue->Wait(m_imageFence->written.Get(), fenceValue)))
+    if (!queue || FAILED(queue->Wait(m_assets->imageFence->written.Get(), fenceValue)))
     {
         return Fail(SPEED_ATOM_DEVICE_REMOVED, "cannot wait for the images");
     }
     return SPEED_ATOM_OK;
+}
+
+void SceneHost::SelectEnvironment(uint32_t index)
+{
+    m_environment = index;
+    m_atmosphereFp->SetSkyViewImage(azrtti_cast<RPI::AttachmentImage*>(m_environments[index].atmosphere.image.get()));
 }
 
 SpeedAtomStatus SceneHost::SetEnvironment(const SpeedAtomSceneEnvironment& environment)
@@ -2636,24 +2683,31 @@ SpeedAtomStatus SceneHost::SetEnvironment(const SpeedAtomSceneEnvironment& envir
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid environment description");
     }
+    EnvironmentEntry& entry = m_environments[m_environment];
     const bool imageBackground = environment.background_source == SPEED_ATOM_SKY_IMAGES;
     const bool imageLight = environment.light_source == SPEED_ATOM_SKY_IMAGES;
-    if ((imageBackground || imageLight) && !m_sky)
+    if ((imageBackground || imageLight) && !entry.sky)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "there are no sky images");
     }
-    const auto colorImage = [](const float color[3]) -> Data::Instance<RPI::Image>
+    const auto colorImage = [&entry](int use, const float color[3]) -> Data::Instance<RPI::Image>
     {
-        const auto asset = CreateColorCube(color);
-        return asset.IsReady() ? RPI::StreamingImage::FindOrCreate(asset) : nullptr;
+        EnvironmentEntry::ColorImage& cached = entry.colors[use];
+        if (!cached.image || std::memcmp(cached.color, color, sizeof(cached.color)) != 0)
+        {
+            const auto asset = CreateColorCube(color);
+            cached.image = asset.IsReady() ? RPI::StreamingImage::FindOrCreate(asset) : nullptr;
+            std::memcpy(cached.color, color, sizeof(cached.color));
+        }
+        return cached.image;
     };
     float ambient[3];
     float reflection[3];
     ToLightColor(environment.ambient).StoreToFloat3(ambient);
     ToLightColor(environment.reflection).StoreToFloat3(reflection);
-    const Data::Instance<RPI::Image> background = imageBackground ? m_sky->background.image : colorImage(environment.background);
-    const Data::Instance<RPI::Image> diffuse = imageLight ? m_sky->diffuse.image : colorImage(ambient);
-    const Data::Instance<RPI::Image> specular = imageLight ? m_sky->specular.image : colorImage(reflection);
+    const Data::Instance<RPI::Image> background = imageBackground ? entry.sky->background.image : colorImage(0, environment.background);
+    const Data::Instance<RPI::Image> diffuse = imageLight ? entry.sky->diffuse.image : colorImage(1, ambient);
+    const Data::Instance<RPI::Image> specular = imageLight ? entry.sky->specular.image : colorImage(2, reflection);
     if (!background || !diffuse || !specular)
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot create the environment images");
@@ -2821,11 +2875,12 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
         exposureControl->SetEyeAdaptationExposureMin(std::log2(effects.auto_exposure_min / middleGray));
         exposureControl->SetEyeAdaptationExposureMax(std::log2(effects.auto_exposure_max / middleGray));
     }
-    if (autoExposure != (m_autoExposureSpeed > 0.0f))
+    EnvironmentEntry& entry = m_environments[m_environment];
+    if (autoExposure != (entry.autoExposureSpeed > 0.0f))
     {
-        m_autoExposureJumpFrames = 3; // start with the right exposure instead of moving there
+        entry.autoExposureJumpFrames = 3; // start with the right exposure instead of moving there
     }
-    m_autoExposureSpeed = autoExposure ? effects.auto_exposure_speed : 0.0f;
+    entry.autoExposureSpeed = autoExposure ? effects.auto_exposure_speed : 0.0f;
 
     Render::BloomSettingsInterface* bloom = m_postSettings->GetOrCreateBloomSettingsInterface();
     if (glow && (effects.flags & SPEED_ATOM_POST_ATOM_GLOW) != 0)
@@ -2952,7 +3007,7 @@ SpeedAtomStatus SceneHost::CreateAtmosphereImage(uint64_t& handle)
     }
     handle = image.handle.ForHost();
     m_atmosphereFp->SetSkyViewImage(azrtti_cast<RPI::AttachmentImage*>(image.image.get()));
-    m_atmosphereImage = AZStd::move(image);
+    m_environments[m_environment].atmosphere = AZStd::move(image);
     return SPEED_ATOM_OK;
 }
 

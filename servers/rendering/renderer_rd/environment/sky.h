@@ -295,6 +295,9 @@ public:
 		ReflectionData reflection;
 		bool dirty = false;
 		int processing_layer = 0;
+		// Only counted by AtomSky, which can show one sky in several worlds.
+		uint32_t content_version = 0;
+		uint32_t radiance_version = 0;
 		Sky *dirty_list = nullptr;
 		float baked_exposure = 1.0;
 

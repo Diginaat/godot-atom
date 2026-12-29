@@ -35,26 +35,40 @@ namespace AZ
         void SpecularReflectionsFeatureProcessor::Deactivate()
         {
             DisableSceneNotification();
+            m_appliedVersions.clear();
         }
 
         void SpecularReflectionsFeatureProcessor::SetSSROptions(const SSROptions& ssrOptions)
         {
             m_ssrOptions = ssrOptions;
-
-            UpdatePasses();
+            ++m_optionsVersion;
         }
 
-        void SpecularReflectionsFeatureProcessor::OnRenderPipelineChanged([[maybe_unused]] RPI::RenderPipeline* renderPipeline,
-            RPI::SceneNotification::RenderPipelineChangeType changeType)
+        void SpecularReflectionsFeatureProcessor::OnBeginPrepareRender()
         {
-            if (changeType == RPI::SceneNotification::RenderPipelineChangeType::Added
-                || changeType == RPI::SceneNotification::RenderPipelineChangeType::PassChanged)
+            for (const RPI::RenderPipelinePtr& pipeline : GetParentScene()->GetRenderPipelines())
             {
-                UpdatePasses();
+                uint32_t& applied = m_appliedVersions[pipeline.get()];
+                if (pipeline->NeedsRender() && applied != m_optionsVersion)
+                {
+                    applied = m_optionsVersion;
+                    UpdatePasses(*pipeline);
+                }
             }
         }
 
-        void SpecularReflectionsFeatureProcessor::UpdatePasses()
+        void SpecularReflectionsFeatureProcessor::OnRenderPipelineChanged(RPI::RenderPipeline* renderPipeline,
+            RPI::SceneNotification::RenderPipelineChangeType changeType)
+        {
+            m_appliedVersions.erase(renderPipeline);
+            if (changeType == RPI::SceneNotification::RenderPipelineChangeType::Added
+                || changeType == RPI::SceneNotification::RenderPipelineChangeType::PassChanged)
+            {
+                UpdatePasses(*renderPipeline);
+            }
+        }
+
+        void SpecularReflectionsFeatureProcessor::UpdatePasses(const RPI::RenderPipeline& pipeline)
         {
             // disable raytracing if the platform does not support it
             if (RHI::RHISystemInterface::Get()->GetRayTracingSupport() == RHI::MultiDevice::NoDevices)
@@ -67,7 +81,7 @@ namespace AZ
 
             // parent SSR pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpacePass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpacePass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [this, sizeMultiplier](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // enable/disable
@@ -105,7 +119,7 @@ namespace AZ
 
             // copy framebuffer pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionCopyFrameBufferPass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionCopyFrameBufferPass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [this](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // enable/disable
@@ -116,7 +130,7 @@ namespace AZ
 
             // raytracing pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceRayTracingPass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceRayTracingPass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [this, sizeMultiplier](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // enable/disable
@@ -161,7 +175,7 @@ namespace AZ
 
             // trace pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceTracePass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceTracePass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [sizeMultiplier](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // size multiplier
@@ -189,7 +203,7 @@ namespace AZ
 
             // downsample depth linear pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceDownsampleDepthLinearPass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceDownsampleDepthLinearPass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [sizeMultiplier](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // size multiplier
@@ -213,7 +227,7 @@ namespace AZ
 
             // filter pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceFilterPass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceFilterPass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [sizeMultiplier](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // size multiplier
@@ -241,7 +255,7 @@ namespace AZ
 
             // copy history pass
             {
-                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceCopyHistoryPass"), (AZ::RPI::Scene*) nullptr);
+                AZ::RPI::PassFilter passFilter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name("ReflectionScreenSpaceCopyHistoryPass"), &pipeline);
                 AZ::RPI::PassSystemInterface::Get()->ForEachPass(passFilter, [this](AZ::RPI::Pass* pass) -> AZ::RPI::PassFilterExecutionFlow
                     {
                         // enable/disable

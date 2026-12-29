@@ -52,10 +52,10 @@ bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, 
 		if (!render_in_editor) {
 			return false;
 		}
-		// Atom draws one world: that of the 3D editor, not that of the first thumbnail. Only the cameras of the 3D editor
+		// Atom draws the world of the 3D editor, not those of thumbnails and previews. Only the cameras of the 3D editor
 		// show some of the layers above 20. Other cameras show none or all of them.
 		const uint32_t editor_layers = p_visible_layers >> 20;
-		if ((!atom_scene || !atom_scene->has_scenario()) && (editor_layers == 0 || editor_layers == 0xFFF)) {
+		if ((!atom_scene || !atom_scene->mirrors(scenario)) && (editor_layers == 0 || editor_layers == 0xFFF)) {
 			return false;
 		}
 	}
@@ -380,10 +380,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		if (bridge.is_valid()) {
 			// A fixed model comes with its own lights and sky.
 			const bool mirror_lighting = String(GLOBAL_GET("rendering/atom/model")).is_empty();
-			atom_scene = AtomScene::create(bridge, mirror_lighting);
-			if (atom_scene && mirror_lighting) {
-				atom_sky = memnew(AtomSky(bridge, is_using_radiance_octmap_array()));
-			}
+			atom_scene = AtomScene::create(bridge, mirror_lighting, is_using_radiance_octmap_array());
 		}
 		if (!atom_scene) {
 			bridge.unref();
@@ -396,16 +393,14 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	const uint64_t frame = RSG::rasterizer->get_frame_number();
 	const float exposure = p_render_data->camera_attributes.is_valid() ? RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes) : 1.0f;
 	const AtomEnvironment environment = _get_environment(p_render_data->environment, p_default_bg_color, exposure);
-	if (bridge->publish_textures(frame) && atom_sky) {
-		atom_sky->begin_frame(frame);
-	}
 	atom_scene->set_viewport_size(rb->get_internal_size());
-	if (!atom_scene->sync(scenario, p_render_data->scene_data->cam_transform, environment, atom_sky, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
-		WARN_PRINT_ONCE("Atom draws one 3D world at a time. Viewports with another world are rendered with Forward+.");
+	if (!atom_scene->sync(scenario, rb->get_instance_id(), p_render_data->scene_data->cam_transform, p_render_data->environment, environment, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
+		WARN_PRINT_ONCE(vformat("Atom draws at most %d 3D worlds at a time. Viewports with another world are rendered with Forward+.", SPEED_ATOM_SCENE_MAX_WORLDS));
 		return false;
 	}
 	atom_scene->set_post_effects(_get_post_effects(p_render_data->environment, p_render_data->camera_attributes, rb->get_use_debanding(), camera.z_far));
 	atom_scene->set_volumetric_fog(_get_volumetric_fog(p_render_data, environment));
+	AtomSky *atom_sky = atom_scene->get_sky();
 	if (atom_sky && environment.sky.is_valid()) {
 		atom_sky->draw(sky, p_render_data, environment, time, frame);
 	} else if (atom_sky) {
@@ -420,6 +415,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		viewport->set_bridge(bridge);
 		rb->set_custom_data(RB_SCOPE_ATOM, viewport);
 	}
+	viewport->set_world(atom_scene->get_world_index());
 
 	RENDER_TIMESTAMP("Atom");
 	AtomAntialiasing antialiasing;
@@ -525,9 +521,6 @@ RenderAtom::~RenderAtom() {
 	overlay_instances.reset();
 	if (overlay) {
 		memdelete(overlay);
-	}
-	if (atom_sky) {
-		memdelete(atom_sky);
 	}
 	if (atom_scene) {
 		memdelete(atom_scene);

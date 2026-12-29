@@ -50,7 +50,11 @@ public:
     using QuadFp = AZ::Render::QuadLightFeatureProcessorInterface;
     using ProbeFp = AZ::Render::ReflectionProbeFeatureProcessorInterface;
 
-    bool Init(AZ::RPI::Scene& scene, std::string& error);
+    // What all worlds share. Lives as long as one of them.
+    struct Assets;
+    static AZStd::shared_ptr<Assets> CreateAssets(std::string& error); // null after an error
+
+    bool Init(AZ::RPI::Scene& scene, const AZStd::shared_ptr<Assets>& assets, std::string& error);
     void Shutdown();
 
     // Called right before a frame is rendered.
@@ -85,6 +89,7 @@ public:
     float GetLodThreshold() const { return m_lodThreshold; }
     SpeedAtomStatus SetLight(uint64_t id, const SpeedAtomSceneLight& light);
     void RemoveLight(uint64_t id);
+    void SelectEnvironment(uint32_t index);
     SpeedAtomStatus SetEnvironment(const SpeedAtomSceneEnvironment& environment);
     SpeedAtomStatus SetPostEffects(const SpeedAtomScenePostEffects& effects);
     SpeedAtomStatus SetVolumetricFog(const SpeedAtomSceneVolumetricFog& fog);
@@ -97,7 +102,7 @@ public:
     SpeedAtomStatus GetImageFence(uint64_t& handle);
     SpeedAtomStatus ImagesWritten(uint64_t fenceValue);
     // Whether a material has a shader that reads the image, depth or normals of the opaque objects.
-    bool ReadsScreen() const { return m_screenReaders > 0; }
+    bool ReadsScreen() const;
 
 private:
     // A buffer that shaders find by its bindless index.
@@ -232,6 +237,22 @@ private:
         SharedImage diffuse;
     };
 
+    // What belongs to one of the environments of the host.
+    struct EnvironmentEntry
+    {
+        struct ColorImage
+        {
+            float color[3] = {};
+            AZ::Data::Instance<AZ::RPI::Image> image; // null until it is needed
+        };
+
+        AZStd::unique_ptr<Sky> sky; // null until the host asks for the images
+        SharedImage atmosphere; // the same
+        ColorImage colors[3]; // background, ambient and reflection
+        float autoExposureSpeed = 0.0f; // 0 = off
+        uint32_t autoExposureJumpFrames = 0;
+    };
+
     struct ProbeEntry
     {
         SharedImage image;
@@ -256,6 +277,8 @@ private:
     SpeedAtomStatus UpdateInstance(InstanceEntry& entry, const SpeedAtomSceneInstance& object, const AZStd::vector<uint64_t>& materials, const float transform[12]);
     template<typename Function>
     void ForEachInstance(Function&& function);
+    void UpdateMaterialUsers(uint64_t material, bool replaced);
+    SpeedAtomStatus UpdateMeshUsers(uint64_t mesh);
     AZ::Data::Asset<AZ::RPI::ModelAsset> CreateSkinnedModel(Skin& skin, MeshEntry& mesh, bool mirrored);
     void SetPose(Skin& skin, const SpeedAtomScenePose& pose);
     static bool HasSizeOf(const Skin& skin, const SpeedAtomScenePose& pose);
@@ -285,28 +308,13 @@ private:
     AZ::Render::VolumetricFogFeatureProcessorInterface* m_fogFp = nullptr;
     AZ::Render::SkyAtmosphereFeatureProcessorInterface* m_atmosphereFp = nullptr;
     AZ::Render::PostProcessSettingsInterface* m_postSettings = nullptr;
-    float m_autoExposureSpeed = 0.0f; // 0 = off
-    uint32_t m_autoExposureJumpFrames = 0;
-    AZStd::unique_ptr<Sky> m_sky; // null until the host asks for the images
-    SharedImage m_atmosphereImage; // the same
-    AZStd::unique_ptr<ImageFence> m_imageFence; // the same
+    AZStd::array<EnvironmentEntry, SPEED_ATOM_SCENE_MAX_ENVIRONMENTS> m_environments;
+    uint32_t m_environment = 0; // the selected one
     SharedImage m_newCopyImage; // until the host has written it
-    SharedHandle m_newTextureHandle; // until the host has opened it
     SharedImage m_copyImage;
 
-    AZ::Data::Asset<AZ::RPI::MaterialAsset> m_baseMaterial;
-    AZ::Data::Asset<AZ::RPI::MaterialAsset> m_hostShaderMaterial;
-    uint32_t m_screenReaders = 0; // materials with SPEED_ATOM_MATERIAL_READS_SCREEN
-    AZStd::unordered_map<uint64_t, HostShaders> m_shaders;
-    HostBuffer m_shaderGlobals;
-    float m_shaderTime = 0.0f;
-    AZ::Data::Instance<AZ::RPI::Material> m_defaultMaterial;
-    AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> m_textures;
-    AZStd::unordered_map<uint64_t, MaterialEntry> m_materials;
-    // The last standard material for each combination of flags and opacity mode, see CopySimilarMaterial.
-    AZStd::unordered_map<uint64_t, uint64_t> m_similarMaterials;
-    mutable AZStd::unordered_set<uint64_t> m_missingMaterials; // used by an instance before they exist
-    AZStd::unordered_map<uint64_t, MeshEntry> m_meshes;
+    AZStd::shared_ptr<Assets> m_assets;
+    float m_shaderTime = 0.0f; // of the last frame of this world
     AZStd::unordered_map<uint64_t, InstanceEntry> m_instances;
     AZStd::unordered_map<uint64_t, CopiesEntry> m_copies;
     AZStd::unordered_map<uint64_t, LightEntry> m_lights;
@@ -316,9 +324,29 @@ private:
     // scene, so these are kept for the next light that needs one.
     AZStd::vector<PointFp::LightHandle> m_freeShadowedPoints;
     AZStd::vector<DiskFp::LightHandle> m_freeShadowedDisks;
-    AZStd::vector<AZ::Data::Instance<AZ::RPI::Material>> m_pendingCompile;
-    uint64_t m_nextMeshVersion = 1;
     float m_lodThreshold = 1.0f / 1920.0f;
+};
+
+struct SceneHost::Assets
+{
+    AZStd::vector<SceneHost*> hosts; // that use this
+
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> baseMaterial;
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> hostShaderMaterial;
+    AZ::Data::Instance<AZ::RPI::Material> defaultMaterial;
+    uint32_t screenReaders = 0; // materials with SPEED_ATOM_MATERIAL_READS_SCREEN
+    AZStd::unordered_map<uint64_t, HostShaders> shaders;
+    HostBuffer shaderGlobals;
+    AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> textures;
+    AZStd::unordered_map<uint64_t, MaterialEntry> materials;
+    // The last standard material for each combination of flags and opacity mode, see CopySimilarMaterial.
+    AZStd::unordered_map<uint64_t, uint64_t> similarMaterials;
+    AZStd::unordered_set<uint64_t> missingMaterials; // used by an instance before they exist
+    AZStd::unordered_map<uint64_t, MeshEntry> meshes;
+    uint64_t nextMeshVersion = 1;
+    AZStd::vector<AZ::Data::Instance<AZ::RPI::Material>> pendingCompile;
+    AZStd::unique_ptr<ImageFence> imageFence; // null until the host asks for it
+    SharedHandle newTextureHandle; // until the host has opened it
 };
 
 // Implemented by the producer: the scene of a valid instance on its owner thread, else null.

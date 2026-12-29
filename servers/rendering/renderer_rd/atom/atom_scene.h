@@ -151,7 +151,7 @@ struct AtomVolumetricFog {
 	LocalVector<AtomFogVolume> volumes;
 };
 
-// Mirrors one Godot scenario into Atom's scene: meshes, materials, textures, lights and the environment.
+// Mirrors Godot scenarios into the worlds of Atom: meshes, materials, textures, lights and the environment.
 // Only what changed is sent. Everything here must be called on the rendering thread.
 class AtomScene {
 	enum TextureUse {
@@ -265,34 +265,56 @@ class AtomScene {
 	Ref<AtomBridge> bridge;
 	AtomSceneApi *api = nullptr;
 	bool sync_lighting = true;
-	AtomProbes *probes = nullptr; // Null without sync_lighting.
+	bool radiance_arrays = false;
 
-	RID scenario;
-	HashSet<RID> changed_instances;
-	HashSet<RID> moved_instances; // Only their transform changed.
+	// What the views with one Environment need. Two of these can be in use in the same frame.
+	struct EnvironmentSlot {
+		uint32_t index = 0; // For Atom.
+		uint64_t last_frame = 0; // In which it was used.
+		uint64_t last_viewer = 0; // The view that used it.
+		RID environment;
+		AtomSky *sky = nullptr; // Null without sync_lighting: a fixed model comes with its own sky.
+		RID color_correction;
+		uint64_t color_correction_id = 0; // 0 = none, or it could not be converted.
+	};
+
+	// Everything of one scenario. A world stays when its scenario is gone, for the next one.
+	struct World {
+		uint32_t index = 0; // For Atom.
+		uint64_t last_frame = 0; // In which it was drawn.
+		AtomProbes *probes = nullptr; // Null without sync_lighting.
+		LocalVector<EnvironmentSlot *> slots;
+		EnvironmentSlot *slot = nullptr; // Of the view that was drawn last, and selected in Atom.
+
+		RID scenario; // Null when it is free.
+		HashSet<RID> changed_instances;
+		HashSet<RID> moved_instances; // Only their transform changed.
+		HashMap<RID, InstanceEntry> instances;
+		HashMap<RID, MultiMeshState> multimesh_instances;
+		HashMap<RID, CopiedInstance> copied_instances; // Particles and some MultiMeshes. These are not in `instances`.
+		HashMap<RID, BillboardEntry> billboards; // Single meshes that turn with the camera.
+		AtomCopies *copies = nullptr; // Null until something needs it.
+		Transform3D camera;
+		uint64_t last_copies_frame = UINT64_MAX;
+		HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
+		HashMap<RID, LightEntry> lights;
+		Vector<uint8_t> environment;
+		Vector<uint8_t> post_effects;
+		Vector<uint8_t> volumetric_fog;
+	};
+
+	LocalVector<World *> worlds;
+	World *world = nullptr; // Of the view that is drawn, and selected in Atom.
+
 	Moves moves;
-	HashMap<RID, InstanceEntry> instances;
 	LocalVector<RID> read_meshes; // In this frame.
-	HashMap<RID, MultiMeshState> multimesh_instances;
-	HashMap<RID, CopiedInstance> copied_instances; // Particles and some MultiMeshes. These are not in `instances`.
-	HashMap<RID, BillboardEntry> billboards; // Single meshes that turn with the camera.
-	AtomCopies *copies = nullptr; // Null until something needs it.
 	uint64_t next_copied_id = uint64_t(1) << 63; // RIDs do not have this bit.
-	Transform3D camera;
 	uint64_t frame = 0;
-	uint64_t last_copies_frame = UINT64_MAX;
-	HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
 	HashMap<RID, MeshEntry *> meshes;
 	HashMap<RID, MaterialEntry> materials;
 	HashMap<TextureKey, uint64_t> textures; // 0 = could not be converted.
 	HashMap<TextureKey, LiveTexture> live_textures; // Of some of `textures`.
 	uint64_t last_live_textures_frame = UINT64_MAX;
-	HashMap<RID, LightEntry> lights;
-	Vector<uint8_t> environment;
-	Vector<uint8_t> post_effects;
-	Vector<uint8_t> volumetric_fog;
-	RID color_correction;
-	uint64_t color_correction_id = 0; // 0 = none, or it could not be converted.
 	uint64_t next_texture_id = 1;
 	bool has_unused = false;
 	uint64_t last_cleanup_frame = 0;
@@ -334,11 +356,14 @@ class AtomScene {
 	void _update_visibility_ranges(const Vector3 &p_camera_position);
 	void _update_users(RID p_material);
 	void _update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, float p_exposure);
-	void _update_environment(const AtomEnvironment &p_environment, const AtomSky *p_sky);
+	void _update_environment(const AtomEnvironment &p_environment);
 	void _update_color_correction(RID p_texture, bool p_1d);
 	void _remove_changed_textures();
 	void _remove_unused();
-	void _clear();
+	bool _select_world(World *p_world);
+	bool _find_world(RID p_scenario);
+	bool _find_slot(RID p_environment, uint64_t p_viewer);
+	void _clear_world(World *p_world);
 
 public:
 	// Returns null after printing the reason when the library has no matching scene interface.
@@ -346,19 +371,21 @@ public:
 	// Atom's image.
 	static bool is_overlay(uint32_t p_layers) { return p_layers != 0 && (p_layers & ((1 << 20) - 1)) == 0; }
 
-	static AtomScene *create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighting);
+	static AtomScene *create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighting, bool p_radiance_arrays);
 
 	void instance_changed(RID p_instance);
 	void instance_moved(RID p_instance);
-	bool mirrors(RID p_scenario) const { return scenario == p_scenario; }
-	bool has_scenario() const { return scenario.is_valid(); }
+	bool mirrors(RID p_scenario) const;
 
-	// Brings Atom up to date with the scenario. Returns false for any scenario but the mirrored one.
 	// Of the view that is drawn next.
 	void set_viewport_size(const Size2i &p_size) { viewport_size = p_size; }
-	bool sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame);
+	// Brings Atom up to date with the scenario, and selects its world. Returns false when there are too many worlds.
+	// p_viewer is the same number for every frame of one view.
+	bool sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame);
 
-	// Call after sync.
+	// Call these after sync, for the same scenario.
+	uint32_t get_world_index() const { return world->index; }
+	AtomSky *get_sky() const { return world->slot->sky; } // Null with a fixed model.
 	void set_post_effects(const AtomPostEffects &p_effects);
 	void set_volumetric_fog(const AtomVolumetricFog &p_fog);
 

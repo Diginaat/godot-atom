@@ -236,6 +236,20 @@ void AtomSky::remove_atmosphere() {
 	_set_atmosphere(description);
 }
 
+void AtomSky::send_atmosphere() {
+	Vector<uint8_t> settings = atmosphere_settings;
+	atmosphere_settings.clear();
+	SpeedAtomSceneAtmosphere description = {};
+	description.struct_size = sizeof(description);
+	if (settings.size() == sizeof(description)) {
+		memcpy(&description, settings.ptr(), sizeof(description));
+	}
+	decltype(&speed_atom_scene_atmosphere_set) atmosphere_set = reinterpret_cast<decltype(&speed_atom_scene_atmosphere_set)>(bridge->get_symbol("speed_atom_scene_atmosphere_set"));
+	ERR_FAIL_NULL(atmosphere_set);
+	ERR_FAIL_COND(atmosphere_set(bridge->get_instance(), &description) != SPEED_ATOM_OK);
+	atmosphere_settings = settings;
+}
+
 // The part of the light that is left after the way from the camera to the sun.
 static Color _get_sun_transmittance(const SpeedAtomSceneAtmosphere &p_atmosphere, float p_altitude) {
 	constexpr int STEPS = 40;
@@ -370,7 +384,9 @@ void AtomSky::draw(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEn
 		energy = p_environment.sky_energy;
 		source->reflection.dirty = true;
 	}
-	const bool sky_changed = sky != p_environment.sky || orientation != p_environment.sky_orientation || source->reflection.dirty;
+	source->content_version += source->reflection.dirty;
+	const bool sky_changed = sky != p_environment.sky || orientation != p_environment.sky_orientation || source->content_version != content_version;
+	content_version = source->content_version;
 	if (sky_changed) {
 		sky = p_environment.sky;
 		orientation = p_environment.sky_orientation;
@@ -381,7 +397,9 @@ void AtomSky::draw(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEn
 	const bool was_dirty = source->reflection.dirty;
 	const int previous_layer = source->processing_layer;
 	p_sky.update_radiance_buffers(p_render_data->render_buffers, p_render_data->environment, p_render_data->scene_data->cam_transform.origin, p_time, 1.0, energy);
-	const bool radiance_changed = was_dirty || source->processing_layer != previous_layer;
+	source->radiance_version += was_dirty || source->processing_layer != previous_layer;
+	const bool radiance_changed = source->radiance_version != radiance_version;
+	radiance_version = source->radiance_version;
 
 	const bool background_changed = p_environment.sky_background && dirty_faces && _draw_background(p_sky, p_render_data, p_environment, p_time, sky_changed);
 	const bool light_changed = p_environment.has_sky_light() && _draw_light(p_sky, p_environment, radiance_changed);

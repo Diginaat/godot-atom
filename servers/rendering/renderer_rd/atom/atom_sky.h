@@ -107,6 +107,8 @@ class AtomSky {
 	RID sky; // That the images show.
 	Basis orientation;
 	float energy = 1.0;
+	uint32_t content_version = 0; // Of the sky, when it was drawn last.
+	uint32_t radiance_version = 0;
 	uint32_t dirty_faces = ALL_FACES;
 	int hidden_tile = 0; // The next one to draw while the sky keeps changing.
 	Vector<uint8_t> light_settings; // Of the light images.
@@ -136,6 +138,7 @@ public:
 	void draw(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time, uint64_t p_frame);
 
 	void remove_atmosphere(); // For an environment without a sky.
+	void send_atmosphere(); // Again, after Atom had that of another sky.
 
 	bool is_background_ready() const { return background_ready; }
 	bool is_light_ready() const { return light_ready; }

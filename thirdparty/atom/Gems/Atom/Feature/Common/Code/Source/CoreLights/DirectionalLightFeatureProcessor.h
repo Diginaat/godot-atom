@@ -413,6 +413,11 @@ namespace AZ
             Name m_directionalShadowFilteringSamplecountName = Name("o_directional_shadow_filtering_sample_count");
             Name m_directionalShadowReceiverPlaneBiasEnableName = Name("o_directional_shadow_receiver_plane_bias_enable");
             Name m_BlendBetweenCascadesEnableName = Name("o_blend_between_cascades_enable");
+
+            // That option is the same for all scenes, and changing it rebuilds all draw packets. So it stays on while any scene wants it.
+            void RequestCascadeBlending(bool enable);
+            bool m_requestsCascadeBlending = false;
+            static inline AZStd::atomic<int> s_cascadeBlendingRequests{ 0 };
             static constexpr const char* FeatureProcessorName = "DirectionalLightFeatureProcessor";
         };
     } // namespace Render

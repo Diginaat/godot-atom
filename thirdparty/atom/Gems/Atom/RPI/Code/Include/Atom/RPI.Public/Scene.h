@@ -298,6 +298,9 @@ namespace AZ
             RHI::ShaderInputNameIndex m_prevTimeInputIndex = "m_prevTime";
             float m_prevSimulationTime = 0.0;
             uint16_t m_numActiveRenderPipelines = 0;
+
+            // Whether a pipeline had to be rendered when the current tick started. Nothing is done for the other scenes.
+            bool m_isDrawnThisTick = false;
         };
 
         // --- Template functions ---

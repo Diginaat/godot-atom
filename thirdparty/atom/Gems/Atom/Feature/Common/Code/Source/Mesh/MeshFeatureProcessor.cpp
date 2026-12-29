@@ -215,7 +215,7 @@ namespace AZ
             else
             {
                 // Looking at every object is slow in a large world, where most of them do not change.
-                const uint32_t updateRequests = ModelDataInstance::s_updateRequests;
+                const uint32_t updateRequests = m_updateRequests;
                 const bool initAll = updateRequests != m_handledUpdateRequests;
                 m_handledUpdateRequests = updateRequests;
                 if (initAll)
@@ -230,7 +230,7 @@ namespace AZ
                 // Updating the culling scene must happen after the per-instance group work is done
                 // because the per-instance group work will update the draw packets.
                 // That work can also request more updates; then the next frame looks at all objects again.
-                if (initAll || ModelDataInstance::s_updateRequests != updateRequests)
+                if (initAll || m_updateRequests != updateRequests)
                 {
                     AZStd::vector<Job*> updateCullingJobQueue = CreateUpdateCullingJobQueue();
                     ExecuteSimulateJobQueue(updateCullingJobQueue, parentJob);
@@ -1100,7 +1100,7 @@ namespace AZ
                             }
 
                             modelHandle.m_flags.m_cullableNeedsRebuild = true;
-                            ModelDataInstance::RequestUpdate();
+                            modelHandle.RequestUpdate();
                             // [GHI-13619]
                             // Update the draw packets on the cullable, since we just set a shader item.
                             // BuildCullable is a bit overkill here, this could be reduced to just updating the drawPacket specific info
@@ -1275,6 +1275,7 @@ namespace AZ
             meshDataHandle->m_descriptor.m_modelChangedEventHandler.Connect(meshDataHandle->m_modelChangedEvent);
             meshDataHandle->m_descriptor.m_objectSrgCreatedHandler.Connect(meshDataHandle->m_objectSrgCreatedEvent);
             meshDataHandle->m_scene = GetParentScene();
+            meshDataHandle->m_updateRequests = &m_updateRequests;
             meshDataHandle->m_objectId = m_transformService->ReserveObjectId();
             meshDataHandle->m_rayTracingUuid = AZ::Uuid::CreateRandom();
             meshDataHandle->m_originalModelAsset = descriptor.m_modelAsset;
@@ -1282,7 +1283,7 @@ namespace AZ
             meshDataHandle->m_meshLoader = AZStd::make_shared<ModelDataInstance::MeshLoader>(descriptor.m_modelAsset, &*meshDataHandle);
             meshDataHandle->m_flags.m_isAlwaysDynamic = descriptor.m_isAlwaysDynamic;
             meshDataHandle->m_flags.m_isDrawMotion = descriptor.m_isAlwaysDynamic;
-            ModelDataInstance::RequestUpdate();
+            meshDataHandle->RequestUpdate();
 
             meshDataHandle->m_cullable.m_cullData.m_hideFlags |= descriptor.m_hiddenViewUsages;
             if (descriptor.m_excludeFromReflectionCubeMaps)
@@ -1430,7 +1431,7 @@ namespace AZ
             if (meshHandle.IsValid())
             {
                 ToModelDataInstance(meshHandle).m_flags.m_objectSrgNeedsUpdate = true;
-                ModelDataInstance::RequestUpdate();
+                ToModelDataInstance(meshHandle).RequestUpdate();
             }
         }
 
@@ -1453,7 +1454,7 @@ namespace AZ
                 }
 
                 modelData.m_flags.m_objectSrgNeedsUpdate = true;
-                ModelDataInstance::RequestUpdate();
+                modelData.RequestUpdate();
             }
         }
 
@@ -1628,7 +1629,7 @@ namespace AZ
                 modelData.m_aabb = localAabb;
                 modelData.m_flags.m_cullBoundsNeedsUpdate = true;
                 modelData.m_flags.m_objectSrgNeedsUpdate = true;
-                ModelDataInstance::RequestUpdate();
+                modelData.RequestUpdate();
             }
         };
 
@@ -1761,7 +1762,7 @@ namespace AZ
             if (meshHandle.IsValid())
             {
                 ToModelDataInstance(meshHandle).m_flags.m_isAlwaysDynamic = isAlwaysDynamic;
-                ModelDataInstance::RequestUpdate();
+                ToModelDataInstance(meshHandle).RequestUpdate();
             }
         }
 
@@ -1811,7 +1812,7 @@ namespace AZ
                 {
                     // add to ray tracing
                     modelData.m_flags.m_needsSetRayTracingData = true;
-                    ModelDataInstance::RequestUpdate();
+                    modelData.RequestUpdate();
                 }
                 else if (!enabled && modelData.m_descriptor.m_isRayTracingEnabled)
                 {
@@ -1866,7 +1867,7 @@ namespace AZ
                     if (visible)
                     {
                         modelData.m_flags.m_needsSetRayTracingData = true;
-                        ModelDataInstance::RequestUpdate();
+                        modelData.RequestUpdate();
                     }
                 }
             }
@@ -1879,7 +1880,7 @@ namespace AZ
                 auto& modelData = ToModelDataInstance(meshHandle);
                 modelData.m_descriptor.m_useForwardPassIblSpecular = useForwardPassIblSpecular;
                 modelData.m_flags.m_objectSrgNeedsUpdate = true;
-                ModelDataInstance::RequestUpdate();
+                modelData.RequestUpdate();
 
                 if (modelData.m_model)
                 {
@@ -1897,7 +1898,7 @@ namespace AZ
             if (meshHandle.IsValid())
             {
                 ToModelDataInstance(meshHandle).m_flags.m_needsSetRayTracingData = true;
-                ModelDataInstance::RequestUpdate();
+                ToModelDataInstance(meshHandle).RequestUpdate();
             }
         }
 
@@ -1929,7 +1930,7 @@ namespace AZ
                 if (meshInstance.m_descriptor.m_useForwardPassIblSpecular)
                 {
                     meshInstance.m_flags.m_objectSrgNeedsUpdate = true;
-                    ModelDataInstance::RequestUpdate();
+                    meshInstance.RequestUpdate();
                 }
 
                 if (!m_fallbackMaterialManager.IsEnabled())
@@ -2184,7 +2185,7 @@ namespace AZ
                 Data::Asset<RPI::ModelAsset> clonedAsset;
                 // Assume cloned models will involve some kind of geometry deformation
                 m_parent->m_flags.m_isAlwaysDynamic = true;
-                ModelDataInstance::RequestUpdate();
+                m_parent->RequestUpdate();
                 if (AZ::RPI::ModelAssetCreator::Clone(m_modelAsset, clonedAsset, newId))
                 {
                     model = RPI::Model::FindOrCreate(clonedAsset);

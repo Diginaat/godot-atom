@@ -659,6 +659,13 @@ void AtomViewport::end_light(uint64_t p_frame) {
 	state->light_written = true;
 }
 
+void AtomViewport::set_world(uint32_t p_world) {
+	if (world != p_world) {
+		_destroy_state();
+		world = p_world;
+	}
+}
+
 RID AtomViewport::get_depth_texture() const {
 	return state && state->held_slot >= 0 ? state->depth_textures[state->held_slot] : RID();
 }
@@ -808,6 +815,8 @@ bool AtomBridge::publish_textures(uint64_t p_frame) {
 }
 
 AtomBridge::~AtomBridge() {}
+
+void AtomViewport::set_world(uint32_t p_world) {}
 
 RID AtomViewport::get_depth_texture() const {
 	return RID();

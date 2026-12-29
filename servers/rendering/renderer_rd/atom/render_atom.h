@@ -41,7 +41,6 @@ namespace RendererSceneRenderImplementation {
 class RenderAtom : public RenderForwardClustered {
 	Ref<AtomBridge> bridge;
 	AtomScene *atom_scene = nullptr;
-	AtomSky *atom_sky = nullptr; // Null with a fixed model, which comes with its own sky.
 	AtomOverlay *overlay = nullptr; // Created when something is drawn over Atom's image.
 	PagedArrayPool<RenderGeometryInstance *> overlay_pool;
 	PagedArray<RenderGeometryInstance *> overlay_instances; // Of the viewport being rendered.

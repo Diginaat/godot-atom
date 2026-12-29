@@ -171,9 +171,19 @@ namespace AZ
             EnableSceneNotification();
         }
 
+        void DirectionalLightFeatureProcessor::RequestCascadeBlending(bool enable)
+        {
+            if (enable != m_requestsCascadeBlending)
+            {
+                m_requestsCascadeBlending = enable;
+                s_cascadeBlendingRequests += enable ? 1 : -1;
+            }
+        }
+
         void DirectionalLightFeatureProcessor::Deactivate()
         {
             DisableSceneNotification();
+            RequestCascadeBlending(false);
 
             m_lightBufferHandler.Release();
             m_lightData.Clear();
@@ -232,7 +242,9 @@ namespace AZ
 
                 const uint32_t cascadeCount = shadowData.m_cascadeCount;
 
-                RPI::ShaderSystemInterface::Get()->SetGlobalShaderOption(m_BlendBetweenCascadesEnableName, AZ::RPI::ShaderOptionValue{cascadeCount > 1 && m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex()).m_blendBetweenCascades });
+                RequestCascadeBlending(cascadeCount > 1 && m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex()).m_blendBetweenCascades);
+                RPI::ShaderSystemInterface::Get()->SetGlobalShaderOption(
+                    m_BlendBetweenCascadesEnableName, AZ::RPI::ShaderOptionValue{ s_cascadeBlendingRequests > 0 });
 
                 ShadowProperty& property = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
                 bool segmentsNeedUpdate = property.m_segments.empty();

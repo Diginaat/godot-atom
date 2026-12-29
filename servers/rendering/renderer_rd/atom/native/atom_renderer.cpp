@@ -271,6 +271,37 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         std::string mapPath;      // empty = none (NULL)
     };
 
+    // A scene of Atom with what the host put into it. Atom does no work for a scene without a viewport that renders.
+    struct World
+    {
+        AZ::RPI::ScenePtr scene;
+        bool sceneActivated = false;
+        bool sceneRegistered = false;
+        AZ::RPI::ViewPtr view; // of the viewport that was drawn last, which the shadows follow
+        SceneHost host;
+        bool hostReady = false;
+
+        ~World()
+        {
+            if (hostReady)
+            {
+                host.Shutdown();
+            }
+            view = nullptr;
+            if (sceneRegistered)
+            {
+                if (AZ::RPI::RPISystemInterface* rpi = AZ::RPI::RPISystemInterface::Get(); rpi != nullptr)
+                {
+                    rpi->UnregisterScene(scene);
+                }
+            }
+            if (sceneActivated)
+            {
+                scene->Deactivate();
+            }
+        }
+    };
+
     // All AzCore/RPI objects live in LoadedState, allocated only after AzFramework::Application::Start().
     struct LoadedState
     {
@@ -284,11 +315,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             bool hasHandle = false;
         };
 
-        AZ::RPI::ScenePtr scene;
+        AZStd::array<AZStd::unique_ptr<World>, SPEED_ATOM_SCENE_MAX_WORLDS> worlds; // the first always exists
+        World* world = nullptr; // that the calls of the host apply to
+        AZStd::shared_ptr<SceneHost::Assets> assets;
         AZ::Data::Instance<AZ::RPI::AttachmentImage> brdfTexture; // kept alive between viewports; rendered only once
-        bool sceneActivated = false;
-        bool sceneRegistered = false;
-        AZ::RPI::ViewPtr view;
         AZ::RHI::Device* rhiDevice = nullptr;
         AZ::DX12::Device* dx12Device = nullptr;
         ID3D12DeviceX* d3dDevice = nullptr;
@@ -300,8 +330,6 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         AZ::Render::PointLightFeatureProcessorInterface* pointLightFp = nullptr;
         AZStd::vector<AZ::Render::PointLightFeatureProcessorInterface::LightHandle> lampLights;
         float sceneRadius = 1.0f;
-        SceneHost host;
-        bool hostReady = false;
     };
 
     struct Instance
@@ -392,6 +420,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
     {
         uint32_t magic = 0; // kViewportMagic
         Instance* instance = nullptr;
+        World* world = nullptr; // that it shows
         Viewport* next = nullptr;
         uint32_t width = 0;
         uint32_t height = 0;
@@ -954,10 +983,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
     // Sets the current viewport's camera/projection from the v2 camera description (Z-up RH world, +Y forward camera
     // matrix, reverse-Z RH projection). Near/far are used when valid (>0 and far>near), otherwise derived from the
     // loaded scene radius.
-    bool ApplyCamera(LoadedState& loaded, const SpeedAtomProbeCamera& camera, uint32_t width, uint32_t height)
+    bool ApplyCamera(LoadedState& loaded, World& world, const SpeedAtomProbeCamera& camera, uint32_t width, uint32_t height)
     {
         using namespace AZ;
-        if (loaded.view == nullptr)
+        if (world.view == nullptr)
         {
             return false;
         }
@@ -970,7 +999,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         }
         const Vector3 up = right.Cross(forward).GetNormalized();
         const Vector3 position(camera.position[0], camera.position[1], camera.position[2]);
-        loaded.view->SetCameraTransform(Matrix3x4::CreateFromColumns(right, forward, up, position));
+        world.view->SetCameraTransform(Matrix3x4::CreateFromColumns(right, forward, up, position));
 
         float nearPlane = camera.near_z;
         float farPlane = camera.far_z;
@@ -983,13 +1012,13 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
         Matrix4x4 viewToClip;
         MakePerspectiveFovMatrixRH(viewToClip, DegToRad(camera.fov_y_deg), aspect, nearPlane, farPlane, true /*reverseDepth*/);
-        loaded.view->SetViewToClipMatrix(viewToClip);
-        if (loaded.hostReady)
+        world.view->SetViewToClipMatrix(viewToClip);
+        if (world.hostReady)
         {
-            loaded.view->SetMaxLodError(loaded.host.GetLodThreshold());
+            world.view->SetMaxLodError(world.host.GetLodThreshold());
         }
 
-        if (loaded.hasLight || loaded.hostReady)
+        if (loaded.hasLight || world.hostReady)
         {
             Camera::Configuration shadowCamera;
             shadowCamera.m_fovRadians = DegToRad(camera.fov_y_deg);
@@ -1000,11 +1029,11 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             if (loaded.hasLight)
             {
                 loaded.lightFp->SetCameraConfiguration(loaded.lightHandle, shadowCamera);
-                loaded.lightFp->SetCameraTransform(loaded.lightHandle, loaded.view->GetCameraTransform());
+                loaded.lightFp->SetCameraTransform(loaded.lightHandle, world.view->GetCameraTransform());
             }
-            if (loaded.hostReady)
+            if (world.hostReady)
             {
-                loaded.host.SetShadowCamera(shadowCamera, loaded.view->GetCameraTransform());
+                world.host.SetShadowCamera(shadowCamera, world.view->GetCameraTransform());
             }
         }
         return true;
@@ -1073,7 +1102,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
     bool AddLampLights(LoadedState& loaded, std::string& error)
     {
         using namespace AZ;
-        loaded.pointLightFp = loaded.scene->GetFeatureProcessor<Render::PointLightFeatureProcessorInterface>();
+        loaded.pointLightFp = loaded.world->scene->GetFeatureProcessor<Render::PointLightFeatureProcessorInterface>();
         if (loaded.pointLightFp == nullptr)
         {
             error = "PointLightFeatureProcessor not available";
@@ -1168,17 +1197,17 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             error = "cannot create the BRDF texture";
             return false;
         }
-        loaded.scene->AddRenderPipeline(pipeline);
+        loaded.world->scene->AddRenderPipeline(pipeline);
         return true;
     }
 
     // Image based ambient light, sky, ambient occlusion and the lamps. The sun is created by BuildScene.
-    bool AddEnvironment(LoadedState& loaded, bool hostScene, std::string& error)
+    bool AddEnvironment(LoadedState& loaded, World& world, bool hostScene, std::string& error)
     {
         using namespace AZ;
-        auto* iblFp = loaded.scene->GetFeatureProcessor<Render::ImageBasedLightFeatureProcessorInterface>();
-        auto* skyFp = loaded.scene->GetFeatureProcessor<Render::SkyBoxFeatureProcessorInterface>();
-        auto* postFp = loaded.scene->GetFeatureProcessor<Render::PostProcessFeatureProcessorInterface>();
+        auto* iblFp = world.scene->GetFeatureProcessor<Render::ImageBasedLightFeatureProcessorInterface>();
+        auto* skyFp = world.scene->GetFeatureProcessor<Render::SkyBoxFeatureProcessorInterface>();
+        auto* postFp = world.scene->GetFeatureProcessor<Render::PostProcessFeatureProcessorInterface>();
         if (iblFp == nullptr || skyFp == nullptr || postFp == nullptr)
         {
             error = "image based light, sky box or post process feature processor not available";
@@ -1224,6 +1253,53 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         skyFp->Enable(true);
 
         return AddLampLights(loaded, error);
+    }
+
+    // Returns null with the reason in error.
+    AZStd::unique_ptr<World> CreateWorld(uint32_t index, std::string& error)
+    {
+        using namespace AZ;
+        auto world = AZStd::make_unique<World>();
+        RPI::SceneDescriptor description;
+        description.m_nameId = Name(AZStd::string::format("SpeedAtomWorld%u", index));
+        world->scene = RPI::Scene::CreateScene(description);
+        if (world->scene == nullptr)
+        {
+            error = "Scene::CreateScene failed";
+            return nullptr;
+        }
+        for (const char* name : kRequiredFeatureProcessors)
+        {
+            if (world->scene->EnableFeatureProcessor(RPI::FeatureProcessorId{ name }) == nullptr)
+            {
+                error = std::string("feature processor not available: ") + name;
+                return nullptr;
+            }
+        }
+        world->scene->Activate();
+        world->sceneActivated = true;
+        RPI::RPISystemInterface::Get()->RegisterScene(world->scene);
+        world->sceneRegistered = true;
+        return world;
+    }
+
+    // Prepares a world for the host.
+    bool FillWorld(LoadedState& loaded, World& world, bool hostScene, std::string& error)
+    {
+        if (!AddEnvironment(loaded, world, hostScene, error))
+        {
+            return false;
+        }
+        if (loaded.assets == nullptr)
+        {
+            loaded.assets = SceneHost::CreateAssets(error);
+            if (loaded.assets == nullptr)
+            {
+                return false;
+            }
+        }
+        world.hostReady = true; // also when it fails halfway, for the destructor
+        return world.host.Init(*world.scene, loaded.assets, error);
     }
 
     // Diagnostics, enabled with the environment variable SPEED_ATOM_PROFILE: prints the CPU time per stage and the
@@ -1754,9 +1830,9 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         if (viewport->pipeline)
         {
             viewport->pipeline->RemoveFromRenderTick();
-            if (loaded != nullptr && loaded->scene)
+            if (viewport->world != nullptr)
             {
-                loaded->scene->RemoveRenderPipeline(viewport->pipeline->GetId());
+                viewport->world->scene->RemoveRenderPipeline(viewport->pipeline->GetId());
             }
             viewport->pipeline = nullptr;
         }
@@ -1835,9 +1911,9 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         {
             LoadedState* loaded = instance->loaded;
             instance->loaded = nullptr;
-            if (loaded->scene && loaded->meshes.size() > 0)
+            if (loaded->world != nullptr && loaded->meshes.size() > 0)
             {
-                auto* meshFp = loaded->scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>();
+                auto* meshFp = loaded->world->scene->GetFeatureProcessor<AZ::Render::MeshFeatureProcessorInterface>();
                 if (meshFp != nullptr)
                 {
                     for (LoadedState::Mesh& mesh : loaded->meshes)
@@ -1849,11 +1925,6 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                         }
                     }
                 }
-            }
-            if (loaded->hostReady)
-            {
-                loaded->host.Shutdown();
-                loaded->hostReady = false;
             }
             if (loaded->pointLightFp != nullptr)
             {
@@ -1869,25 +1940,13 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                 loaded->hasLight = false;
             }
             loaded->meshes.clear();
-            loaded->view = nullptr;
-            if (loaded->scene)
+            loaded->brdfTexture = nullptr;
+            loaded->world = nullptr;
+            for (auto& world : loaded->worlds)
             {
-                if (loaded->sceneRegistered)
-                {
-                    if (AZ::RPI::RPISystemInterface* rpi = AZ::RPI::RPISystemInterface::Get(); rpi != nullptr)
-                    {
-                        rpi->UnregisterScene(loaded->scene);
-                    }
-                    loaded->sceneRegistered = false;
-                }
-                if (loaded->sceneActivated)
-                {
-                    loaded->scene->Deactivate();
-                    loaded->sceneActivated = false;
-                }
-                loaded->brdfTexture = nullptr;
-        loaded->scene = nullptr;
+                world.reset();
             }
+            loaded->assets = nullptr;
             delete loaded;
         }
         if (instance->app != nullptr)
@@ -2011,28 +2070,14 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             RPI::PassSystemInterface::Get()->AddPassCreator(Name("SpeedHostEffect"), &HostEffectPass::Create);
         }
 
-        RPI::SceneDescriptor sceneDesc;
-        sceneDesc.m_nameId = Name("SpeedAtomProbe");
-        loaded->scene = RPI::Scene::CreateScene(sceneDesc);
-        if (loaded->scene == nullptr)
+        loaded->worlds[0] = CreateWorld(0, error);
+        if (loaded->worlds[0] == nullptr)
         {
-            error = "Scene::CreateScene failed";
             return false;
         }
-        for (const char* fpName : kRequiredFeatureProcessors)
-        {
-            if (loaded->scene->EnableFeatureProcessor(RPI::FeatureProcessorId{ fpName }) == nullptr)
-            {
-                error = std::string("feature processor not available: ") + fpName;
-                return false;
-            }
-        }
-        loaded->scene->Activate();
-        loaded->sceneActivated = true;
-        rpi->RegisterScene(loaded->scene);
-        loaded->sceneRegistered = true;
+        loaded->world = loaded->worlds[0].get();
 
-        auto* meshFp = loaded->scene->GetFeatureProcessor<Render::MeshFeatureProcessorInterface>();
+        auto* meshFp = loaded->world->scene->GetFeatureProcessor<Render::MeshFeatureProcessorInterface>();
         if (meshFp == nullptr)
         {
             error = "MeshFeatureProcessor not available";
@@ -2138,14 +2183,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             }
         }
 
-        loaded->view = RPI::View::CreateView(Name("SpeedAtomView"), RPI::View::UsageFlags::UsageCamera);
-        if (!loaded->view)
-        {
-            error = "View::CreateView failed";
-            return false;
-        }
-
-        loaded->lightFp = loaded->scene->GetFeatureProcessor<Render::DirectionalLightFeatureProcessorInterface>();
+        loaded->lightFp = loaded->world->scene->GetFeatureProcessor<Render::DirectionalLightFeatureProcessorInterface>();
         if (loaded->lightFp == nullptr)
         {
             error = "DirectionalLightFeatureProcessor not available";
@@ -2176,20 +2214,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             loaded->lightFp->SetShadowEnabled(loaded->lightHandle, true);
         }
 
-        if (!AddBrdfTexture(*loaded, error) || !AddEnvironment(*loaded, instance->hostScene, error))
-        {
-            return false;
-        }
-
-        if (!loaded->host.Init(*loaded->scene, error))
-        {
-            return false;
-        }
-        loaded->hostReady = true;
-
-        // Install the initial camera projection with default aspect; viewport_create re-applies per viewport aspect.
-        ApplyCamera(*loaded, instance->initialCamera, instance->defaultWidth, instance->defaultHeight);
-        return true;
+        return AddBrdfTexture(*loaded, error) && FillWorld(*loaded, *loaded->world, instance->hostScene, error);
     }
 
     void SetVerifiedErr(char* err, uint32_t errCap, const std::string& error)
@@ -2206,8 +2231,8 @@ SceneHost* GetSceneHost(void* instance)
         return nullptr;
     }
     const auto* inst = static_cast<const Instance*>(instance);
-    const bool usable = inst->MayCall() && inst->loaded != nullptr && inst->loaded->hostReady;
-    return usable ? &inst->loaded->host : nullptr;
+    const bool usable = inst->MayCall() && inst->loaded != nullptr && inst->loaded->world != nullptr && inst->loaded->world->hostReady;
+    return usable ? &inst->loaded->world->host : nullptr;
 }
 
 extern "C"
@@ -2434,7 +2459,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         return SPEED_ATOM_INVALID_ARGUMENT;
     }
     LoadedState* loaded = inst->loaded;
-    if (loaded == nullptr || loaded->scene == nullptr || loaded->dx12Device == nullptr)
+    if (loaded == nullptr || loaded->world == nullptr || loaded->dx12Device == nullptr)
     {
         SetErr(err, err_cap, "producer instance is not fully initialized");
         return SPEED_ATOM_INTERNAL;
@@ -2475,6 +2500,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             return SPEED_ATOM_OUT_OF_MEMORY;
         }
         viewport->instance = inst;
+        viewport->world = loaded->world;
         viewport->width = width;
         viewport->height = height;
         viewport->slotCount = slot_count;
@@ -2507,11 +2533,11 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         {
             return FailViewportCreate(viewport, inst, SPEED_ATOM_INTERNAL, "CreateRenderPipelineForImage(MainPipeline) failed", err, err_cap);
         }
-        loaded->scene->AddRenderPipeline(viewport->pipeline);
+        viewport->world->scene->AddRenderPipeline(viewport->pipeline);
         viewport->pipeline->RemoveFromRenderTick(); // default RenderEveryTick; it renders when a frame is requested
         viewport->view = RPI::View::CreateView(Name("SpeedAtomView"), RPI::View::UsageFlags::UsageCamera);
         viewport->pipeline->SetDefaultView(viewport->view);
-        loaded->view = viewport->view;
+        viewport->world->view = viewport->view;
 
         if (viewport->readyFence.InitShared(loaded->d3dDevice, RHI::FenceState::Reset) != RHI::ResultCode::Success ||
             viewport->recycleFence.InitShared(loaded->d3dDevice, RHI::FenceState::Reset) != RHI::ResultCode::Success)
@@ -2530,7 +2556,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         }
 
         // Apply the camera for this viewport's aspect ratio.
-        if (!ApplyCamera(*loaded, viewport->camera, viewport->width, viewport->height))
+        if (!ApplyCamera(*loaded, *viewport->world, viewport->camera, viewport->width, viewport->height))
         {
             return FailViewportCreate(viewport, inst, SPEED_ATOM_INTERNAL, "camera application failed", err, err_cap);
         }
@@ -2793,6 +2819,44 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
     return SPEED_ATOM_OK;
 }
 
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_world_select(void* instance, uint32_t world)
+{
+    if (!IsValidInstance(instance) || world >= SPEED_ATOM_SCENE_MAX_WORLDS)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto* inst = static_cast<Instance*>(instance);
+    if (!inst->MayCall() || inst->loaded == nullptr || !inst->hostScene)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto& selected = inst->loaded->worlds[world];
+    if (selected == nullptr)
+    {
+        std::string error;
+        auto created = CreateWorld(world, error);
+        if (created == nullptr || !FillWorld(*inst->loaded, *created, true, error))
+        {
+            std::printf("SPEED_ATOM_SCENE cannot create world %u: %s\n", world, error.c_str());
+            return SPEED_ATOM_INTERNAL;
+        }
+        selected = AZStd::move(created);
+    }
+    inst->loaded->world = selected.get();
+    return SPEED_ATOM_OK;
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_select(void* instance, uint32_t environment)
+{
+    SceneHost* host = GetSceneHost(instance);
+    if (host == nullptr || environment >= SPEED_ATOM_SCENE_MAX_ENVIRONMENTS)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    host->SelectEnvironment(environment);
+    return SPEED_ATOM_OK;
+}
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_viewport_request_frame(void* instance, void* viewport)
 {
     if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport))
@@ -2855,14 +2919,15 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             return SPEED_ATOM_NO_FRAME;
         }
 
-        if (loaded->view != vp->view)
+        World& world = *vp->world;
+        if (world.view != vp->view)
         {
-            loaded->view = vp->view;
+            world.view = vp->view;
             vp->cameraDirty = true; // shadows follow the camera of the viewport that is drawn
         }
         if (vp->cameraDirty)
         {
-            if (!ApplyCamera(*loaded, vp->camera, vp->width, vp->height))
+            if (!ApplyCamera(*loaded, world, vp->camera, vp->width, vp->height))
             {
                 RecordViewportError(vp, SPEED_ATOM_INTERNAL, "camera application failed");
                 return SPEED_ATOM_INTERNAL;
@@ -2875,10 +2940,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         g_timeline.mark(loaded->d3dDevice, atomQueue, "atom_begin");
         ApplyMultisampling(*inst);
         const double start = g_profile.enabled ? NowMs() : 0.0;
-        loaded->host.CompileMaterials();
-        loaded->host.StartPendingSkins();
-        loaded->host.UpdateAutoExposure();
-        loaded->host.SelectShadowedLights(loaded->view->GetCameraTransform().GetTranslation());
+        world.host.CompileMaterials();
+        world.host.StartPendingSkins();
+        world.host.UpdateAutoExposure();
+        world.host.SelectShadowedLights(world.view->GetCameraTransform().GetTranslation());
         const double beforeTick = g_profile.enabled ? NowMs() : 0.0;
         double beforeSystemTick = beforeTick;
         // When Atom rebuilds the pipeline during a frame, it goes back to the first image. Then the frame is drawn again.
@@ -2891,7 +2956,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             // The last attempt does without effects, so that the frame is not lost.
             const uint32_t effects = attempt < 2 ? vp->usedEffects : 0;
             SetHostEffects(*vp, effects);
-            ApplyPassSettings(*vp, loaded->hostReady && loaded->host.ReadsScreen()); // a rebuilt pipeline starts without it
+            ApplyPassSettings(*vp, world.hostReady && world.host.ReadsScreen()); // a rebuilt pipeline starts without it
             vp->pipeline->AddToRenderTickOnce();
             // Pump TickBus (queued functions / streamer) and SystemTickBus (RPISystemComponent -> SimulationTick +
             // RenderTick -> FrameUpdate submit; RPISystem -> ImageSystem::Update).

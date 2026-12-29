@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 23u
+#define SPEED_ATOM_SCENE_VERSION 24u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -511,6 +511,18 @@ typedef struct SpeedAtomSceneReflectionProbe {
 
 SPEED_ATOM_PROBE_API uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(void);
 
+#define SPEED_ATOM_SCENE_MAX_WORLDS 4u
+/* Selects the world, below SPEED_ATOM_SCENE_MAX_WORLDS, that the following calls apply to; it is created when it does not exist yet.
+ * World 0 is selected at the start. A new viewport shows the selected world, and keeps it. Instances, lights, probes, copies, the sky and
+ * all settings belong to one world. Textures, shaders, materials and meshes are shared by all of them. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_world_select(void* instance, uint32_t world);
+
+#define SPEED_ATOM_SCENE_MAX_ENVIRONMENTS 4u
+/* Views of one world can have different environments. Each of these, below SPEED_ATOM_SCENE_MAX_ENVIRONMENTS, has its own images of
+ * speed_atom_scene_sky_create and speed_atom_scene_atmosphere_create_image, and its own auto exposure. This selects the one of the
+ * selected world for the next frame and the following calls. All settings have to be made again after it. 0 is selected at the start. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_select(void* instance, uint32_t environment);
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(
     void* instance, uint64_t id, const SpeedAtomSceneTexture* texture);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id);
@@ -566,7 +578,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_inst
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_remove(void* instance, uint64_t id);
 
 /* How large the error of a lod may be on screen, as a part of the viewport width: 1 / width allows one pixel.
- * 0 always draws the full mesh. Applies to the camera of the following frames of every viewport. */
+ * 0 always draws the full mesh. Applies to the camera of the following frames of every viewport of the world. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_set_lod_threshold(void* instance, float threshold);
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_set(
@@ -575,10 +587,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_ligh
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_set(
     void* instance, const SpeedAtomSceneEnvironment* environment);
-/* Applies to all viewports. Until the first call Atom's ACES is used with an exposure of 1. */
+/* Applies to all viewports of the world. Until the first call Atom's ACES is used with an exposure of 1. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post_effects_set(
     void* instance, const SpeedAtomScenePostEffects* effects);
-/* Applies to all viewports. There is no volumetric fog until the first call. */
+/* Applies to all viewports of the world. There is no volumetric fog until the first call. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_volumetric_fog_set(
     void* instance, const SpeedAtomSceneVolumetricFog* fog);
 /* There is no atmosphere until the first call. */

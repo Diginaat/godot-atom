@@ -227,12 +227,11 @@ namespace AZ
             bool m_gpuGroupsChanged = false;
 
             // Has to be called after changing a flag above that Simulate or OnEndPrepareRender looks at, except for a new transform.
-            // The feature processors only look at all objects when this number changed.
-            static void RequestUpdate()
+            void RequestUpdate()
             {
-                s_updateRequests.fetch_add(1, AZStd::memory_order_relaxed);
+                m_updateRequests->fetch_add(1, AZStd::memory_order_relaxed);
             }
-            static inline AZStd::atomic<uint32_t> s_updateRequests{ 1 };
+            AZStd::atomic<uint32_t>* m_updateRequests = nullptr; // of the feature processor that owns this object
 
             static inline AZStd::atomic<bool> s_hasDrawPacketHandlers{ false };
         }; //class ModelDataInstance
@@ -401,7 +400,9 @@ namespace AZ
             // Objects that got a new transform since the end of the last frame
             AZStd::vector<ModelDataInstance*> m_movedModels;
             AZStd::mutex m_movedModelsMutex;
-            uint32_t m_handledUpdateRequests = 0; // see ModelDataInstance::RequestUpdate
+            // All objects are only looked at when the first number changed; see ModelDataInstance::RequestUpdate.
+            AZStd::atomic<uint32_t> m_updateRequests{ 1 };
+            uint32_t m_handledUpdateRequests = 0;
             bool m_resetAllFlags = true;
 
             MeshInstanceManager m_meshInstanceManager;

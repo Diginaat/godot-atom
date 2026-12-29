@@ -117,6 +117,7 @@ class AtomViewport : public RenderBufferCustomDataRD {
 	Size2i wanted_size;
 	int wanted_size_frames = 0;
 	bool failed = false;
+	uint32_t world = 0;
 	AtomCamera image_camera;
 	AtomCamera started_camera; // Of the frame that is rendered in the background.
 
@@ -157,6 +158,8 @@ public:
 	void end_light(uint64_t p_frame);
 
 	void set_bridge(const Ref<AtomBridge> &p_bridge) { bridge = p_bridge; }
+	// The world of the scene that render() shows. It has to be selected in Atom.
+	void set_world(uint32_t p_world);
 
 	~AtomViewport();
 };

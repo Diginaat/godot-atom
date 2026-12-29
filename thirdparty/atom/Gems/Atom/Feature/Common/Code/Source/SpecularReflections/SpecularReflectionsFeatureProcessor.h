@@ -40,9 +40,14 @@ namespace AZ
             // RPI::SceneNotificationBus::Handler overrides
             void OnRenderPipelineChanged(AZ::RPI::RenderPipeline* pipeline, AZ::RPI::SceneNotification::RenderPipelineChangeType changeType) override;
 
-            void UpdatePasses();
+            void OnBeginPrepareRender() override;
+
+            void UpdatePasses(const RPI::RenderPipeline& pipeline);
 
             SSROptions m_ssrOptions;
+            // The options can differ for every pipeline: they are applied to one right before it renders.
+            uint32_t m_optionsVersion = 1;
+            AZStd::unordered_map<const RPI::RenderPipeline*, uint32_t> m_appliedVersions;
 
             RHI::ShaderInputNameIndex m_invOutputScaleNameIndex = "m_invOutputScale";
             RHI::ShaderInputNameIndex m_maxRoughnessNameIndex = "m_maxRoughness";

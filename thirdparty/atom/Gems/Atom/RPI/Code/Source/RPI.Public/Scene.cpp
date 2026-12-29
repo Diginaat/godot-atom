@@ -486,7 +486,10 @@ namespace AZ
         {
             AZ_PROFILE_SCOPE(RPI, "Scene: Simulate");
 
-            if (!m_activated)
+            // The rest of the frame has to make the same choice: the feature processors expect Simulate, Render and OnRenderEnd in turn.
+            m_isDrawnThisTick = m_activated && AZStd::any_of(m_pipelines.begin(), m_pipelines.end(),
+                [](const RenderPipelinePtr& pipeline) { return pipeline->NeedsRender(); });
+            if (!m_isDrawnThisTick)
             {
                 return;
             }
@@ -725,8 +728,9 @@ namespace AZ
         {
             AZ_PROFILE_SCOPE(RPI, "Scene: PrepareRender");
 
-            if (!m_activated)
+            if (!m_activated || !m_isDrawnThisTick)
             {
+                m_numActiveRenderPipelines = 0;
                 return;
             }
 
@@ -888,6 +892,10 @@ namespace AZ
         void Scene::OnFrameEnd()
         {
             AZ_PROFILE_SCOPE(RPI, "Scene: OnFrameEnd");
+            if (!m_isDrawnThisTick)
+            {
+                return;
+            }
             for (auto& pipeline : m_pipelines)
             {
                 if (pipeline->NeedsRender())
@@ -933,7 +941,7 @@ namespace AZ
 
         void Scene::UpdateSrgs()
         {
-            if (!m_activated)
+            if (!m_activated || !m_isDrawnThisTick)
             {
                 return;
             }
