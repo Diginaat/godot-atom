@@ -780,6 +780,11 @@ void SceneHost::CompileMaterials()
     });
 }
 
+bool SceneHost::UsesAutoExposure() const
+{
+    return m_environments[m_environment].autoExposureSpeed > 0.0f;
+}
+
 void SceneHost::UpdateAutoExposure()
 {
     EnvironmentEntry& environment = m_environments[m_environment];

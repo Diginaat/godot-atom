@@ -103,6 +103,9 @@ public:
     SpeedAtomStatus ImagesWritten(uint64_t fenceValue);
     // Whether a material has a shader that reads the image, depth or normals of the opaque objects.
     bool ReadsScreen() const;
+    // For the selected environment.
+    bool UsesAutoExposure() const;
+    bool HasProbes() const { return !m_probes.empty(); }
 
 private:
     // A buffer that shaders find by its bindless index.

@@ -10116,7 +10116,7 @@ index fb06c82f5b..c431b886d4 100644
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
-index ed4f006353..7a9cfe6f79 100644
+index ed4f006353..349c9fd349 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
 @@ -50,7 +50,7 @@ namespace AZ
@@ -10177,7 +10177,15 @@ index ed4f006353..7a9cfe6f79 100644
  
              m_lightBufferHandler.Release();
              m_lightData.Clear();
-@@ -232,7 +255,9 @@ namespace AZ
+@@ -206,6 +229,7 @@ namespace AZ
+         {
+             AZ_PROFILE_SCOPE(RPI, "DirectionalLightFeatureProcessor: Simulate");
+ 
++            SetFullscreenPassesEnabled(m_shadowingLightHandle.IsValid());
+             if (m_shadowingLightHandle.IsValid())
+             {
+                 SetFullscreenPassSettings();
+@@ -232,7 +256,9 @@ namespace AZ
  
                  const uint32_t cascadeCount = shadowData.m_cascadeCount;
  
@@ -10188,7 +10196,18 @@ index ed4f006353..7a9cfe6f79 100644
  
                  ShadowProperty& property = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
                  bool segmentsNeedUpdate = property.m_segments.empty();
-@@ -761,35 +786,33 @@ namespace AZ
+@@ -338,7 +364,9 @@ namespace AZ
+                 {
+                     RPI::ShaderResourceGroup* viewSrg = view->GetShaderResourceGroup().get();
+ 
+-                    uint32_t rawShadowIndex = 0; // The shader recoginizable index of the shadowing light.
++                    // The shader recognizable index of the shadowing light. Without one it must not be that of any light, as
++                    // the first light would read shadows that nothing has drawn.
++                    uint32_t rawShadowIndex = ~0u;
+                     if (m_shadowingLightHandle.IsValid())
+                     {
+                         rawShadowIndex = aznumeric_cast<uint32_t>(m_shadowData.at(view.get()).GetRawIndex(m_shadowingLightHandle.GetIndex()));
+@@ -761,35 +789,33 @@ namespace AZ
  
          void DirectionalLightFeatureProcessor::CacheFullscreenPass()
          {
@@ -10230,7 +10249,7 @@ index ed4f006353..7a9cfe6f79 100644
                  });
          }
  
-@@ -1094,7 +1117,7 @@ namespace AZ
+@@ -1094,7 +1120,7 @@ namespace AZ
                      // where dF is depthFar, fov is FoVY, ar is aspectRatio,
                      // and depthCenterRatio is CameraConfiguration::m_depthCenterRatio.
                      const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
@@ -10239,7 +10258,7 @@ index ed4f006353..7a9cfe6f79 100644
                      property.m_entireFrustumRadius = sqrtf(r2);
                      property.m_entireFrustumCenterLocal = Vector3::CreateAxisY(depthCenter);
                  }
-@@ -1354,6 +1377,17 @@ namespace AZ
+@@ -1354,6 +1380,17 @@ namespace AZ
                          farDepth = GetMax(farDepth, property.m_defaultFarDepths[index]);
                          segmentIt.second[index].m_borderFarDepth = farDepth;
                      }
@@ -10257,7 +10276,7 @@ index ed4f006353..7a9cfe6f79 100644
                  }
              }
  
-@@ -1600,7 +1634,7 @@ namespace AZ
+@@ -1600,7 +1637,7 @@ namespace AZ
                  // Then the local position of the center is (0, depthCenter, 0).
                  // The distance between the center and any vertex is the radius.
                  const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
@@ -10266,7 +10285,7 @@ index ed4f006353..7a9cfe6f79 100644
                  return sqrtf(r2);
              }
              else
-@@ -1642,6 +1676,10 @@ namespace AZ
+@@ -1642,6 +1679,10 @@ namespace AZ
              const Vector3& cameraUp = cameraTransform.GetBasis(2);
              const Vector3 cameraToBoundaryCenter = boundaryCenter - cameraTransform.GetTranslation();
              const float cameraDepthNear = cameraConfiguration.GetDepthNear();
@@ -10277,7 +10296,29 @@ index ed4f006353..7a9cfe6f79 100644
  
              // 1. Calculation of cameraDiffVecFromCamera,
              // which is the vector on XY plane
-@@ -1801,28 +1839,28 @@ namespace AZ
+@@ -1797,32 +1838,50 @@ namespace AZ
+             }
+         }
+ 
++        void DirectionalLightFeatureProcessor::SetFullscreenPassesEnabled(bool enabled)
++        {
++            for (FullscreenShadowPass* shadowPass : m_fullscreenShadowPasses)
++            {
++                if (shadowPass->IsEnabled() != enabled)
++                {
++                    shadowPass->SetEnabled(enabled);
++                }
++            }
++            if (!enabled) // otherwise it depends on the light, see SetFullscreenPassSettings
++            {
++                for (RPI::ParentPass* blurPass : m_fullscreenShadowBlurPasses)
++                {
++                    blurPass->SetEnabled(false);
++                }
++            }
++        }
++
+         void DirectionalLightFeatureProcessor::SetFullscreenPassSettings()
          {
              ShadowProperty& shadowProperty = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
  
@@ -10317,7 +10358,7 @@ index ed4f006353..7a9cfe6f79 100644
                      FastDepthAwareBlurVerPass* verBlurPass = azrtti_cast<FastDepthAwareBlurVerPass*>(child_0);
                      FastDepthAwareBlurHorPass* horBlurPass = azrtti_cast<FastDepthAwareBlurHorPass*>(child_1);
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
-index b270f1192d..e7e04e5d45 100644
+index b270f1192d..ea018b0819 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
 @@ -40,6 +40,7 @@ namespace AZ
@@ -10338,7 +10379,16 @@ index b270f1192d..e7e04e5d45 100644
  
              bool HasSameConfiguration(const Camera::Configuration& config) const;
  
-@@ -398,9 +402,9 @@ namespace AZ
+@@ -325,6 +329,8 @@ namespace AZ
+ 
+             void UpdateViewsOfCascadeSegments();
+             void SetFullscreenPassSettings();
++            //! Without a light with a shadow nothing reads the image of these passes.
++            void SetFullscreenPassesEnabled(bool enabled);
+ 
+             //! This calculate shadow view AABB.
+             Aabb CalculateShadowViewAabb(
+@@ -398,9 +404,9 @@ namespace AZ
  
              RPI::AuxGeomFeatureProcessorInterface* m_auxGeomFeatureProcessor = nullptr;
              AZStd::vector<const RPI::View*> m_viewsRetainingAuxGeomDraw;
@@ -10350,7 +10400,7 @@ index b270f1192d..e7e04e5d45 100644
  
              bool m_lightBufferNeedsUpdate = false;
              bool m_shadowBufferNeedsUpdate = false;
-@@ -413,6 +417,11 @@ namespace AZ
+@@ -413,6 +419,11 @@ namespace AZ
              Name m_directionalShadowFilteringSamplecountName = Name("o_directional_shadow_filtering_sample_count");
              Name m_directionalShadowReceiverPlaneBiasEnableName = Name("o_directional_shadow_receiver_plane_bias_enable");
              Name m_BlendBetweenCascadesEnableName = Name("o_blend_between_cascades_enable");
@@ -15848,7 +15898,7 @@ index 92ec36409f..8673327c69 100644
          {
              Image* image = imageAttachment->GetImage();
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp b/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp
-index 17f295b947..eea0fb0f67 100644
+index 17f295b947..12790a2eed 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp
 +++ b/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp
 @@ -29,6 +29,7 @@
@@ -15859,7 +15909,25 @@ index 17f295b947..eea0fb0f67 100644
  #include <AzCore/Task/TaskGraph.h>
  #include <AzCore/std/time.h>
  
-@@ -663,7 +664,14 @@ namespace AZ::RHI
+@@ -526,16 +527,12 @@ namespace AZ::RHI
+ 
+                 device->EndFrame();
+ 
++                // Only on request: this visits all pools of the device, in every frame.
+                 if (CheckBitsAny(m_compileRequest.m_statisticsFlags, FrameSchedulerStatisticsFlags::GatherMemoryStatistics))
+                 {
+                     device->CompileMemoryStatistics(m_memoryStatistics, MemoryStatisticsReportFlags::Detail);
+                     m_memoryStatistics.m_detailedCapture = true;
+                 }
+-                else
+-                {
+-                    device->CompileMemoryStatistics(m_memoryStatistics, MemoryStatisticsReportFlags::Basic);
+-                    m_memoryStatistics.m_detailedCapture = false;
+-                }
+ 
+                 device->UpdateCpuTimingStatistics();
+ 
+@@ -663,7 +660,14 @@ namespace AZ::RHI
                  executeGroupJob->Start();
              }
  

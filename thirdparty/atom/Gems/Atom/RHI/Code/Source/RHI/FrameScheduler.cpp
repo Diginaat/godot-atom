@@ -527,15 +527,11 @@ namespace AZ::RHI
 
                 device->EndFrame();
 
+                // Only on request: this visits all pools of the device, in every frame.
                 if (CheckBitsAny(m_compileRequest.m_statisticsFlags, FrameSchedulerStatisticsFlags::GatherMemoryStatistics))
                 {
                     device->CompileMemoryStatistics(m_memoryStatistics, MemoryStatisticsReportFlags::Detail);
                     m_memoryStatistics.m_detailedCapture = true;
-                }
-                else
-                {
-                    device->CompileMemoryStatistics(m_memoryStatistics, MemoryStatisticsReportFlags::Basic);
-                    m_memoryStatistics.m_detailedCapture = false;
                 }
 
                 device->UpdateCpuTimingStatistics();

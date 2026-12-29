@@ -329,6 +329,8 @@ namespace AZ
 
             void UpdateViewsOfCascadeSegments();
             void SetFullscreenPassSettings();
+            //! Without a light with a shadow nothing reads the image of these passes.
+            void SetFullscreenPassesEnabled(bool enabled);
 
             //! This calculate shadow view AABB.
             Aabb CalculateShadowViewAabb(

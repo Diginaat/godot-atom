@@ -962,7 +962,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
     }
 
     // Switches the passes on that the settings and the scene need.
-    void ApplyPassSettings(const Viewport& viewport, bool readsScreen)
+    void ApplyPassSettings(const Viewport& viewport, const SceneHost* host)
     {
         // RenderPipeline::SetActiveAAMethod allows one method at a time; Godot can combine them.
         const auto setEnabled = [&viewport](const char* passName, bool enabled)
@@ -993,7 +993,20 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         }
         for (const char* passName : { "HostScreenPass", "HostScreenMipsPass" })
         {
-            setEnabled(passName, readsScreen);
+            setEnabled(passName, host != nullptr && host->ReadsScreen());
+        }
+        // Nothing uses the images of the following passes in these situations. Every pass also takes time on the CPU, for each view.
+        setEnabled("MotionVectorPass", taa);
+        setEnabled("DownsampleSinglePassLuminance", host == nullptr || host->UsesAutoExposure());
+        for (const char* passName : { "ReflectionProbeRenderOuterPass", "ReflectionProbeRenderInnerPass" })
+        {
+            setEnabled(passName, host == nullptr || host->HasProbes());
+        }
+        // A host has its own motion blur, user interface and debug drawing, or none.
+        for (const char* passName : { "VelocityTileMaxHor", "VelocityTileMaxVer", "VelocityTileFilter", "AuxGeomPass", "2DPass", "ImGuiPass",
+                 "RayTracingAccelerationStructurePass" })
+        {
+            setEnabled(passName, false);
         }
         // The materials of a host never scatter light below their surface. Without them these passes only clear, resolve and
         // copy images of the full size, which their fallback connections skip.
@@ -3047,7 +3060,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             // The last attempt does without effects, so that the frame is not lost.
             const uint32_t effects = attempt < 2 ? vp->usedEffects : 0;
             SetHostEffects(*vp, effects);
-            ApplyPassSettings(*vp, world.hostReady && world.host.ReadsScreen()); // a rebuilt pipeline starts without it
+            ApplyPassSettings(*vp, world.hostReady ? &world.host : nullptr); // a rebuilt pipeline starts with the settings of its template
             vp->pipeline->AddToRenderTickOnce();
             // Pump TickBus (queued functions / streamer) and SystemTickBus (RPISystemComponent -> SimulationTick +
             // RenderTick -> FrameUpdate submit; RPISystem -> ImageSystem::Update).

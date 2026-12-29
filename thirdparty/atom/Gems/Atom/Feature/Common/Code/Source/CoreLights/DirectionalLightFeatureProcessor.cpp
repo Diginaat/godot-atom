@@ -229,6 +229,7 @@ namespace AZ
         {
             AZ_PROFILE_SCOPE(RPI, "DirectionalLightFeatureProcessor: Simulate");
 
+            SetFullscreenPassesEnabled(m_shadowingLightHandle.IsValid());
             if (m_shadowingLightHandle.IsValid())
             {
                 SetFullscreenPassSettings();
@@ -363,7 +364,9 @@ namespace AZ
                 {
                     RPI::ShaderResourceGroup* viewSrg = view->GetShaderResourceGroup().get();
 
-                    uint32_t rawShadowIndex = 0; // The shader recoginizable index of the shadowing light.
+                    // The shader recognizable index of the shadowing light. Without one it must not be that of any light, as
+                    // the first light would read shadows that nothing has drawn.
+                    uint32_t rawShadowIndex = ~0u;
                     if (m_shadowingLightHandle.IsValid())
                     {
                         rawShadowIndex = aznumeric_cast<uint32_t>(m_shadowData.at(view.get()).GetRawIndex(m_shadowingLightHandle.GetIndex()));
@@ -1831,6 +1834,24 @@ namespace AZ
                     const auto obb = Obb::CreateFromPositionRotationAndHalfLengths(
                         center, rotation, aabb.GetExtents() / 2.0f);
                     auxGeom->DrawObb(obb, Vector3::CreateZero(), colors[cascadeIndex], RPI::AuxGeomDraw::DrawStyle::Line);
+                }
+            }
+        }
+
+        void DirectionalLightFeatureProcessor::SetFullscreenPassesEnabled(bool enabled)
+        {
+            for (FullscreenShadowPass* shadowPass : m_fullscreenShadowPasses)
+            {
+                if (shadowPass->IsEnabled() != enabled)
+                {
+                    shadowPass->SetEnabled(enabled);
+                }
+            }
+            if (!enabled) // otherwise it depends on the light, see SetFullscreenPassSettings
+            {
+                for (RPI::ParentPass* blurPass : m_fullscreenShadowBlurPasses)
+                {
+                    blurPass->SetEnabled(false);
                 }
             }
         }
