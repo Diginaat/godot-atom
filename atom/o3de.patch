@@ -1,3 +1,43 @@
+diff --git a/Code/Framework/AzCore/AzCore/Asset/AssetManager.cpp b/Code/Framework/AzCore/AzCore/Asset/AssetManager.cpp
+index 15b8fadd16..0695b3aff7 100644
+--- a/Code/Framework/AzCore/AzCore/Asset/AssetManager.cpp
++++ b/Code/Framework/AzCore/AzCore/Asset/AssetManager.cpp
+@@ -848,7 +848,7 @@ namespace AZ::Data
+         {
+             // If this is the main thread we'll need to call DispatchEvents to make sure the events we're waiting on actually fire
+             // since the main thread is typically responsible for calling DispatchEvents elsewhere
+-            const bool shouldDispatch = AZStd::this_thread::get_id() == m_mainThreadId;
++            const bool shouldDispatch = AZStd::this_thread::get_id() == m_mainThreadId.load();
+ 
+             // Wait for the asset and all queued dependencies to finish loading.
+             WaitForAsset blockingWait(asset, shouldDispatch);
+diff --git a/Code/Framework/AzCore/AzCore/Asset/AssetManager.h b/Code/Framework/AzCore/AzCore/Asset/AssetManager.h
+index 7e5c86123d..e984a82ef7 100644
+--- a/Code/Framework/AzCore/AzCore/Asset/AssetManager.h
++++ b/Code/Framework/AzCore/AzCore/Asset/AssetManager.h
+@@ -161,6 +161,13 @@ namespace AZ
+             static bool Create(const Descriptor& desc);
+             static void Destroy();
+             static bool IsReady();
++
++            //! Has to be called when another thread takes over calling DispatchEvents. That thread also dispatches events while it
++            //! waits for an asset; waiting on any other thread relies on it.
++            void SetMainThread(AZStd::thread::id threadId)
++            {
++                m_mainThreadId = threadId;
++            }
+             static AssetManager& Instance();
+             // Takes ownership
+             static bool SetInstance(AssetManager* assetManager);
+@@ -417,7 +424,7 @@ namespace AZ
+             AZStd::unordered_multimap<AssetId, AssetContainer*> m_ownedAssetContainerLookup;
+             AZStd::recursive_mutex  m_assetContainerMutex;       // lock when accessing the assetContainers map
+ 
+-            AZStd::thread::id m_mainThreadId;
++            AZStd::atomic<AZStd::thread::id> m_mainThreadId;
+             IDebugAssetEvent* m_debugAssetEvents{ nullptr };
+ 
+             int m_creationTokenGenerator = 0; // this is used to generate unique identifiers for assets
 diff --git a/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp b/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp
 index 1638f951b1..8894d78e7a 100644
 --- a/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp

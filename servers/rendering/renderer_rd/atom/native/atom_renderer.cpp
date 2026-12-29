@@ -304,9 +304,16 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         DWORD ownerThreadId = 0;
         bool hostSynchronized = false; // SPEED_ATOM_CONFIG_HOST_SYNCHRONIZED
 
+        // Every call from the host starts with this.
         bool MayCall() const
         {
-            return hostSynchronized || ownerThreadId == GetCurrentThreadId();
+            if (hostSynchronized)
+            {
+                // Only one thread at a time is inside Atom, but not always the same one. Assets finish loading on this one.
+                AZ::Data::AssetManager::Instance().SetMainThread(AZStd::this_thread::get_id());
+                return true;
+            }
+            return ownerThreadId == GetCurrentThreadId();
         }
         uint32_t ringDepth = kDefaultRingDepth;
         uint32_t defaultWidth = kDefaultWidth;

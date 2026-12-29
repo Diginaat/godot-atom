@@ -161,6 +161,13 @@ namespace AZ
             static bool Create(const Descriptor& desc);
             static void Destroy();
             static bool IsReady();
+
+            //! Has to be called when another thread takes over calling DispatchEvents. That thread also dispatches events while it
+            //! waits for an asset; waiting on any other thread relies on it.
+            void SetMainThread(AZStd::thread::id threadId)
+            {
+                m_mainThreadId = threadId;
+            }
             static AssetManager& Instance();
             // Takes ownership
             static bool SetInstance(AssetManager* assetManager);
@@ -417,7 +424,7 @@ namespace AZ
             AZStd::unordered_multimap<AssetId, AssetContainer*> m_ownedAssetContainerLookup;
             AZStd::recursive_mutex  m_assetContainerMutex;       // lock when accessing the assetContainers map
 
-            AZStd::thread::id m_mainThreadId;
+            AZStd::atomic<AZStd::thread::id> m_mainThreadId;
             IDebugAssetEvent* m_debugAssetEvents{ nullptr };
 
             int m_creationTokenGenerator = 0; // this is used to generate unique identifiers for assets

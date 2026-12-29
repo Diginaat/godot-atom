@@ -848,7 +848,7 @@ namespace AZ::Data
         {
             // If this is the main thread we'll need to call DispatchEvents to make sure the events we're waiting on actually fire
             // since the main thread is typically responsible for calling DispatchEvents elsewhere
-            const bool shouldDispatch = AZStd::this_thread::get_id() == m_mainThreadId;
+            const bool shouldDispatch = AZStd::this_thread::get_id() == m_mainThreadId.load();
 
             // Wait for the asset and all queued dependencies to finish loading.
             WaitForAsset blockingWait(asset, shouldDispatch);
