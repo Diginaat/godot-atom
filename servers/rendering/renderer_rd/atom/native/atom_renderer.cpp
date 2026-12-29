@@ -878,6 +878,12 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         setEnabled("TaaPass", taa);
         setEnabled("ContrastAdaptiveSharpeningPass", taa);
         setEnabled("SMAA1xApplyLinearHDRColorPass", (viewport.antialiasing & SPEED_ATOM_AA_SMAA) != 0);
+        // The materials of a host never scatter light below their surface. Without them these passes only clear, resolve and
+        // copy images of the full size, which their fallback connections skip.
+        for (const char* passName : { "ForwardSubsurface", "MSAAResolveScatterDistancePass", "SubsurfaceScatteringPass" })
+        {
+            setEnabled(passName, false);
+        }
     }
 
     // Sets the current viewport's camera/projection from the v2 camera description (Z-up RH world, +Y forward camera
