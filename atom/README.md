@@ -50,7 +50,8 @@ it compiles in the background; after that it comes from the shader cache of the 
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
 - Custom shaders with a `light()` function, that read the screen, depth or normals, write `DEPTH`, or use instance uniforms, texture
   arrays or 3D textures. These stay gray, and the output says why.
-- SSIL, `CompositorEffect` and volumetric fog.
+- SSIL and `CompositorEffect`.
+- In volumetric fog: fog shaders, the density texture of `FogMaterial`, and light from SDFGI or PXTGI.
 - One 3D world with one environment at a time. Orthogonal views, debug views, thumbnails and viewports with a transparent
   background are drawn by Forward+.
 

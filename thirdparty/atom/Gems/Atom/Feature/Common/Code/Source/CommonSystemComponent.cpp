@@ -90,6 +90,8 @@
 #include <SkyBox/SkyBoxFeatureProcessor.h>
 #include <SplashScreen/SplashScreenFeatureProcessor.h>
 #include <SplashScreen/SplashScreenPass.h>
+#include <VolumetricFog/VolumetricFogFeatureProcessor.h>
+#include <VolumetricFog/VolumetricFogPass.h>
 
 #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
 
@@ -129,6 +131,7 @@ namespace AZ
             TransformServiceFeatureProcessor::Reflect(context);
             ProjectedShadowFeatureProcessor::Reflect(context);
             SkyBoxFeatureProcessor::Reflect(context);
+            VolumetricFogFeatureProcessor::Reflect(context);
             SkyBoxFogSettings::Reflect(context);
             UseTextureFunctor::Reflect(context);
             SubsurfaceTransmissionParameterFunctor::Reflect(context);
@@ -209,6 +212,7 @@ namespace AZ
             if (!appType.IsHeadless())
             {
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyBoxFeatureProcessor, SkyBoxFeatureProcessorInterface>();
+                AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<VolumetricFogFeatureProcessor, VolumetricFogFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<ImageBasedLightFeatureProcessor, ImageBasedLightFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()
                     ->RegisterFeatureProcessorWithInterface<GradientGlobalIlluminationFeatureProcessor, GradientGlobalIlluminationFeatureProcessorInterface>();
@@ -330,6 +334,12 @@ namespace AZ
             // Deferred Fog
             passSystem->AddPassCreator(Name("DeferredFogPass"), &DeferredFogPass::Create);
 
+            // Volumetric fog
+            passSystem->AddPassCreator(Name("VolumetricFogDensityPass"), &VolumetricFogDensityPass::Create);
+            passSystem->AddPassCreator(Name("VolumetricFogFilterPass"), &VolumetricFogFilterPass::Create);
+            passSystem->AddPassCreator(Name("VolumetricFogIntegratePass"), &VolumetricFogIntegratePass::Create);
+            passSystem->AddPassCreator(Name("VolumetricFogApplyPass"), &VolumetricFogApplyPass::Create);
+
             // Add SilhouetteComposite pass
             passSystem->AddPassCreator(Name("SilhouetteCompositePass"), &SilhouetteCompositePass::Create);
 
@@ -379,6 +389,7 @@ namespace AZ
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<DecalTextureArrayFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<ImageBasedLightFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<GradientGlobalIlluminationFeatureProcessor>();
+                AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<VolumetricFogFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyBoxFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();

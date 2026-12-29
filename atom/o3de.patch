@@ -315,6 +315,28 @@ index 0000000000..b8f0e26eb0
 +    "materialType": "Materials/Types/HostShader.materialtype",
 +    "materialTypeVersion": 1
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
+index 9df27befe3..e5fd313f8d 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
+@@ -8,6 +8,8 @@
+  
+ #pragma once
+ 
++#include <Atom/Features/VolumetricFog/TransparentFog.azsli>
++
+ struct ForwardPassOutput
+ {
+     [[vk::location(0), vk::index(0)]]
+@@ -97,5 +99,8 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+         OUT.m_color1.a = 0;
+     }
+ 
++    const float3 covered = o_opacity_mode == OpacityMode::TintedTransparent ? saturate(1.0 - OUT.m_color2.rgb) : float3(alpha, alpha, alpha);
++    ApplyFogToTransparent(OUT.m_color1.rgb, covered, surface.position);
++
+     return OUT;
+ }
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
 new file mode 100644
 index 0000000000..2fb01c85df
@@ -716,7 +738,7 @@ index 0000000000..f499cc5671
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
-index e883eded7d..45c86f0ec2 100644
+index e883eded7d..5c83d31229 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 @@ -22,6 +22,10 @@
@@ -751,6 +773,143 @@ index e883eded7d..45c86f0ec2 100644
                  {
                      "Name": "MotionVectorPass",
                      "TemplateName": "MotionVectorParentTemplate",
+@@ -213,10 +231,65 @@
+                         }
+                     ]
+                 },
++                {
++                    "Name": "VolumetricFogPass",
++                    "TemplateName": "VolumetricFogParentTemplate",
++                    "Connections": [
++                        { "LocalSlot": "DirectionalShadowmap", "AttachmentRef": { "Pass": "Shadows", "Attachment": "DirectionalShadowmap" } },
++                        { "LocalSlot": "DirectionalESM", "AttachmentRef": { "Pass": "Shadows", "Attachment": "DirectionalESM" } },
++                        { "LocalSlot": "ProjectedShadowmap", "AttachmentRef": { "Pass": "Shadows", "Attachment": "ProjectedShadowmap" } },
++                        { "LocalSlot": "ProjectedESM", "AttachmentRef": { "Pass": "Shadows", "Attachment": "ProjectedESM" } }
++                    ]
++                },
++                {
++                    "Name": "DeferredFogPass",
++                    "TemplateName": "DeferredFogPassTemplate",
++                    "Enabled": false,
++                    "Connections": [
++                        {
++                            "LocalSlot": "InputLinearDepth",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "InputDepthStencil",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "Depth"
++                            }
++                        },
++                        {
++                            "LocalSlot": "RenderTargetInputOutput",
++                            "AttachmentRef": {
++                                "Pass": "OpaquePass",
++                                "Attachment": "Output"
++                            }
++                        }
++                    ],
++                    "PassData": {
++                        "$type": "FullscreenTrianglePassData",
++                        "ShaderAsset": {
++                            "FilePath": "Shaders/ScreenSpace/DeferredFog.shader"
++                        },
++                        "BindViewSrg": true
++                    }
++                },
++                {
++                    "Name": "VolumetricFogApplyPass",
++                    "TemplateName": "VolumetricFogApplyPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "FogMap", "AttachmentRef": { "Pass": "VolumetricFogPass", "Attachment": "FogMap" } },
++                        { "LocalSlot": "Depth", "AttachmentRef": { "Pass": "DepthPrePass", "Attachment": "Depth" } },
++                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "DeferredFogPass", "Attachment": "RenderTargetInputOutput" } }
++                    ]
++                },
+                 {
+                     "Name": "TransparentPass",
+                     "TemplateName": "TransparentParentTemplate",
+                     "Connections": [
++                        { "LocalSlot": "VolumetricFogMap", "AttachmentRef": { "Pass": "VolumetricFogPass", "Attachment": "FogMap" } },
+                         {
+                             "LocalSlot": "DirectionalShadowmap",
+                             "AttachmentRef": {
+@@ -276,46 +349,11 @@
+                         {
+                             "LocalSlot": "InputOutput",
+                             "AttachmentRef": {
+-                                "Pass": "OpaquePass",
+-                                "Attachment": "Output"
+-                            }
+-                        }
+-                    ]
+-                },
+-                {
+-                    "Name": "DeferredFogPass",
+-                    "TemplateName": "DeferredFogPassTemplate",
+-                    "Enabled": false,
+-                    "Connections": [
+-                        {
+-                            "LocalSlot": "InputLinearDepth",
+-                            "AttachmentRef": {
+-                                "Pass": "DepthPrePass",
+-                                "Attachment": "DepthLinear"
+-                            }
+-                        },
+-                        {
+-                            "LocalSlot": "InputDepthStencil",
+-                            "AttachmentRef": {
+-                                "Pass": "DepthPrePass",
+-                                "Attachment": "Depth"
+-                            }
+-                        },
+-                        {
+-                            "LocalSlot": "RenderTargetInputOutput",
+-                            "AttachmentRef": {
+-                                "Pass": "TransparentPass",
++                                "Pass": "VolumetricFogApplyPass",
+                                 "Attachment": "InputOutput"
+                             }
+                         }
+-                    ],
+-                    "PassData": {
+-                        "$type": "FullscreenTrianglePassData",
+-                        "ShaderAsset": {
+-                            "FilePath": "Shaders/ScreenSpace/DeferredFog.shader"
+-                        },
+-                        "BindViewSrg": true
+-                    }
++                    ]
+                 },
+                 {
+                     "Name": "ReflectionCopyFrameBufferPass",
+@@ -325,8 +363,8 @@
+                         {
+                             "LocalSlot": "Input",
+                             "AttachmentRef": {
+-                                "Pass": "DeferredFogPass",
+-                                "Attachment": "RenderTargetInputOutput"
++                                "Pass": "TransparentPass",
++                                "Attachment": "InputOutput"
+                             }
+                         }
+                     ]
+@@ -338,8 +376,8 @@
+                         {
+                             "LocalSlot": "LightingInput",
+                             "AttachmentRef": {
+-                                "Pass": "DeferredFogPass",
+-                                "Attachment": "RenderTargetInputOutput"
++                                "Pass": "TransparentPass",
++                                "Attachment": "InputOutput"
+                             }
+                         },
+                         {
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MeshGpuCulling.pass b/Gems/Atom/Feature/Common/Assets/Passes/MeshGpuCulling.pass
 new file mode 100644
 index 0000000000..e3a49c06e7
@@ -1020,7 +1179,7 @@ index 4340cbc72b..20f2353906 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..041e150a73 100644
+index d482cd402b..a5c496b74f 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 @@ -60,6 +60,14 @@
@@ -1049,7 +1208,34 @@ index d482cd402b..041e150a73 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -332,6 +344,14 @@
+@@ -252,6 +264,26 @@
+                 "Name": "DepthToLinearTemplate",
+                 "Path": "Passes/DepthToLinearDepth.pass"
+             },
++            {
++                "Name": "VolumetricFogDensityPassTemplate",
++                "Path": "Passes/VolumetricFogDensity.pass"
++            },
++            {
++                "Name": "VolumetricFogFilterPassTemplate",
++                "Path": "Passes/VolumetricFogFilter.pass"
++            },
++            {
++                "Name": "VolumetricFogIntegratePassTemplate",
++                "Path": "Passes/VolumetricFogIntegrate.pass"
++            },
++            {
++                "Name": "VolumetricFogApplyPassTemplate",
++                "Path": "Passes/VolumetricFogApply.pass"
++            },
++            {
++                "Name": "VolumetricFogParentTemplate",
++                "Path": "Passes/VolumetricFogParent.pass"
++            },
+             {
+                 "Name": "DeferredFogPassTemplate",
+                 "Path": "Passes/DeferredFog.pass"
+@@ -332,6 +364,14 @@
                  "Name": "ReflectionGlobalFullscreenPassTemplate",
                  "Path": "Passes/ReflectionGlobalFullscreen.pass"
              },
@@ -1064,7 +1250,7 @@ index d482cd402b..041e150a73 100644
              {
                  "Name": "ReflectionProbeRenderOuterPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderOuter.pass"
-@@ -340,6 +360,10 @@
+@@ -340,6 +380,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -1351,6 +1537,233 @@ index ece263ae9d..6300703f0c 100644
      "EdgeDetectionMode": 2,
      "OutputMode": 0,
      "Quality": 3
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass b/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
+index c62cb8a1a2..82fc32c9fe 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
+@@ -74,6 +74,7 @@
+                     "ScopeAttachmentUsage": "Shader",
+                     "ScopeAttachmentStage": "FragmentShader"
+                 },
++                { "Name": "VolumetricFogMap", "SlotType": "Input", "ShaderInputName": "m_volumetricFogMap", "ScopeAttachmentUsage": "Shader", "ScopeAttachmentStage": "FragmentShader" },
+                 {
+                     "Name": "InputLinearDepth",
+                     "SlotType": "Input",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass
+index a1c8b7962c..e246d162b4 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass
+@@ -32,6 +32,7 @@
+                     "Name": "LightListRemapped",
+                     "SlotType": "Input"
+                 },
++                { "Name": "VolumetricFogMap", "SlotType": "Input" },
+                 {
+                     "Name": "InputLinearDepth",
+                     "SlotType": "Input"
+@@ -53,6 +54,7 @@
+                     "Enabled": true,
+                     "Connections": [
+                         // Inputs...
++                        { "LocalSlot": "VolumetricFogMap", "AttachmentRef": { "Pass": "Parent", "Attachment": "VolumetricFogMap" } },
+                         {
+                             "LocalSlot": "DirectionalLightShadowmap",
+                             "AttachmentRef": {
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogApply.pass b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogApply.pass
+new file mode 100644
+index 0000000000..33e450c29f
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogApply.pass
+@@ -0,0 +1,21 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "VolumetricFogApplyPassTemplate",
++            "PassClass": "VolumetricFogApplyPass",
++            "Slots": [
++                { "Name": "FogMap", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_fogMap" },
++                { "Name": "Depth", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_depth", "ImageViewDesc": { "AspectFlags": [ "Depth" ] } },
++                { "Name": "InputOutput", "SlotType": "InputOutput", "ScopeAttachmentUsage": "RenderTarget", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogApply.shader" },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogDensity.pass b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogDensity.pass
+new file mode 100644
+index 0000000000..d1cf590b68
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogDensity.pass
+@@ -0,0 +1,29 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "VolumetricFogDensityPassTemplate",
++            "PassClass": "VolumetricFogDensityPass",
++            "Slots": [
++                { "Name": "DirectionalShadowmap", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_directionalLightShadowmap", "ImageViewDesc": { "IsArray": 1 } },
++                { "Name": "DirectionalESM", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_directionalLightExponentialShadowmap", "ImageViewDesc": { "IsArray": 1 } },
++                { "Name": "ProjectedShadowmap", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_projectedShadowmaps", "ImageViewDesc": { "IsArray": 1 } },
++                { "Name": "ProjectedESM", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_projectedExponentialShadowmap", "ImageViewDesc": { "IsArray": 1 } },
++                { "Name": "History", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_history" },
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_output" }
++            ],
++            // Written in turns, so that the other one still has the last frame. The pass connects them.
++            "ImageAttachments": [
++                { "Name": "Fog1", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } },
++                { "Name": "Fog2", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogDensityCS.shader" },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogFilter.pass b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogFilter.pass
+new file mode 100644
+index 0000000000..db3739b787
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogFilter.pass
+@@ -0,0 +1,29 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "VolumetricFogFilterPassTemplate",
++            "PassClass": "VolumetricFogFilterPass",
++            "Slots": [
++                { "Name": "Input", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_input" },
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_output" }
++            ],
++            "ImageAttachments": [
++                { "Name": "Result", "Lifetime": "Transient", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
++            ],
++            "Connections": [
++                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
++            ],
++            "FallbackConnections": [
++                { "Input": "Input", "Output": "Output" }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogFilterCS.shader" },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogIntegrate.pass b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogIntegrate.pass
+new file mode 100644
+index 0000000000..4467785b6f
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogIntegrate.pass
+@@ -0,0 +1,26 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "VolumetricFogIntegratePassTemplate",
++            "PassClass": "VolumetricFogIntegratePass",
++            "Slots": [
++                { "Name": "Input", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_input" },
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_output" }
++            ],
++            "ImageAttachments": [
++                { "Name": "Result", "Lifetime": "Transient", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
++            ],
++            "Connections": [
++                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader" },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogParent.pass
+new file mode 100644
+index 0000000000..68a1380e34
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogParent.pass
+@@ -0,0 +1,60 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "VolumetricFogParentTemplate",
++            "PassClass": "ParentPass",
++            "Slots": [
++                { "Name": "DirectionalShadowmap", "SlotType": "Input" },
++                { "Name": "DirectionalESM", "SlotType": "Input" },
++                { "Name": "ProjectedShadowmap", "SlotType": "Input" },
++                { "Name": "ProjectedESM", "SlotType": "Input" },
++                { "Name": "FogMap", "SlotType": "Output" }
++            ],
++            "Connections": [
++                { "LocalSlot": "FogMap", "AttachmentRef": { "Pass": "VolumetricFogIntegratePass", "Attachment": "Output" } }
++            ],
++            "PassRequests": [
++                {
++                    "Name": "VolumetricFogDensityPass",
++                    "TemplateName": "VolumetricFogDensityPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "DirectionalShadowmap", "AttachmentRef": { "Pass": "Parent", "Attachment": "DirectionalShadowmap" } },
++                        { "LocalSlot": "DirectionalESM", "AttachmentRef": { "Pass": "Parent", "Attachment": "DirectionalESM" } },
++                        { "LocalSlot": "ProjectedShadowmap", "AttachmentRef": { "Pass": "Parent", "Attachment": "ProjectedShadowmap" } },
++                        { "LocalSlot": "ProjectedESM", "AttachmentRef": { "Pass": "Parent", "Attachment": "ProjectedESM" } }
++                    ]
++                },
++                {
++                    "Name": "VolumetricFogFilterXPass",
++                    "TemplateName": "VolumetricFogFilterPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "Input", "AttachmentRef": { "Pass": "VolumetricFogDensityPass", "Attachment": "Output" } }
++                    ]
++                },
++                {
++                    "Name": "VolumetricFogFilterYPass",
++                    "TemplateName": "VolumetricFogFilterPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "Input", "AttachmentRef": { "Pass": "VolumetricFogFilterXPass", "Attachment": "Output" } }
++                    ],
++                    "PassData": {
++                        "$type": "ComputePassData",
++                        "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogFilterCS.shader" },
++                        "BindViewSrg": true,
++                        "ShaderDataMappings": { "UintMappings": [ { "Name": "m_isVertical", "Value": 1 } ] }
++                    }
++                },
++                {
++                    "Name": "VolumetricFogIntegratePass",
++                    "TemplateName": "VolumetricFogIntegratePassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "Input", "AttachmentRef": { "Pass": "VolumetricFogFilterYPass", "Attachment": "Output" } }
++                    ]
++                }
++            ]
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli
 index 220df82566..9d7039d7ae 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli
@@ -1571,13 +1984,16 @@ index 5e95eb7e24..b9c4fb740e 100644
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
-index 41355ce27c..be1b2967ab 100644
+index 41355ce27c..26119c6bcd 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
-@@ -44,6 +44,11 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+@@ -44,6 +44,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass
      StructuredBuffer<uint> m_lightListRemapped;
      Texture2D<float> m_linearDepthTexture;
  
++    // For transparent surfaces, see TransparentFog.azsli
++    Texture3D<float4> m_volumetricFogMap;
++
 +    // Indirect light for transparent surfaces, see HostLight.azsli
 +    Texture2DArray<float4> m_hostLight;
 +    row_major float4x4 m_hostLightWorldToClip;
@@ -1800,6 +2216,100 @@ index 0000000000..dd72be28d5
 +    const float3 dither = frac(dot(float2(171.0, 231.0), pixel) / float3(103.0, 71.0, 97.0));
 +    return (dither - 0.5) / 255.0;
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/ScreenSpace/GodotFog.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/ScreenSpace/GodotFog.azsli
+new file mode 100644
+index 0000000000..3a4776ab1d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/ScreenSpace/GodotFog.azsli
+@@ -0,0 +1,88 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++// The fog of Godot's Environment, see fog_process in its scene_forward_clustered.glsl. Colors are in ACEScg.
++
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++#include <Atom/RPI/Math.azsli>
++#include <Atom/Features/PBR/LightingUtils.azsli>
++
++#define GODOT_FOG_OFF 0
++#define GODOT_FOG_DEPTH 1
++#define GODOT_FOG_EXPONENTIAL 2
++
++struct GodotFogParameters
++{
++    float3 m_color;
++    uint m_mode;
++    float m_startDistance;
++    float m_endDistance;
++    float m_density;
++    float m_depthCurve;
++    float m_height;
++    float m_heightDensity;
++    float m_sunScatter;
++    float m_aerialPerspective;
++};
++
++// The glow around the suns
++float3 GetGodotFogSunLight(float3 direction, float sunScatter)
++{
++    float3 light = float3(0.0, 0.0, 0.0);
++    if (sunScatter > 0.001)
++    {
++        for (uint index = 0; index < SceneSrg::m_directionalLightCount; ++index)
++        {
++            const DirectionalLight sun = SceneSrg::m_directionalLights[index];
++            light += sun.m_rgbIntensityLux * (pow(saturate(dot(direction, -sun.m_direction)), 8.0) * sunScatter);
++        }
++    }
++    return light;
++}
++
++// The color of the fog in front of a position (rgb) and how much it covers (a)
++float4 GetGodotFog(GodotFogParameters fog, float3 position)
++{
++    const float3 toSurface = position - ViewSrg::m_worldPosition;
++    const float distance = length(toSurface);
++    const float3 direction = toSurface / max(distance, EPSILON);
++
++    float3 color = fog.m_color;
++    if (fog.m_aerialPerspective > 0.0)
++    {
++        // Godot blurs the sky more nearby: its roughness goes from (1/7)^2 at the far plane to 1 at the near plane.
++        const float viewDepth = abs(mul(ViewSrg::m_viewMatrix, float4(position, 1.0)).z);
++        // With reversed depth Atom's near and far are swapped.
++        const float nearPlane = min(ViewSrg::GetNearZ(), ViewSrg::GetFarZ());
++        const float farPlane = max(ViewSrg::GetNearZ(), ViewSrg::GetFarZ());
++        const float relativeDepth = (viewDepth - nearPlane) / (farPlane - nearPlane);
++        const float level = lerp(1.0 / 7.0, 1.0, saturate(1.0 - relativeDepth));
++        const float roughestMip = 5.0;
++        const float3 skyColor = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv,
++            GetCubemapCoords(MultiplyVectorQuaternion(direction, SceneSrg::m_iblOrientation)), level * level * roughestMip).rgb;
++        color = lerp(color, skyColor, fog.m_aerialPerspective);
++    }
++
++    float amount;
++    if (fog.m_mode == GODOT_FOG_DEPTH)
++    {
++        amount = pow(smoothstep(fog.m_startDistance, fog.m_endDistance, distance), fog.m_depthCurve) * fog.m_density;
++    }
++    else
++    {
++        amount = 1.0 - exp(min(0.0, -distance * fog.m_density));
++    }
++    if (abs(fog.m_heightDensity) >= 0.0001)
++    {
++        amount = max(amount, 1.0 - exp(min(0.0, (position.z - fog.m_height) * fog.m_heightDensity)));
++    }
++    return float4(color + GetGodotFogSunLight(direction, fog.m_sunScatter), saturate(amount));
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli
 index ec60bc117b..4f9c1011bb 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli
@@ -1814,6 +2324,130 @@ index ec60bc117b..4f9c1011bb 100644
      {
          return float2(0.0,0.0);
      }
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/VolumetricFog/TransparentFog.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/VolumetricFog/TransparentFog.azsli
+new file mode 100644
+index 0000000000..76b39e1c09
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/VolumetricFog/TransparentFog.azsli
+@@ -0,0 +1,60 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++// Fog in front of transparent surfaces. What is behind them already has its fog when they are drawn.
++
++#include <Atom/Features/ScreenSpace/GodotFog.azsli>
++#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
++
++// How the pipeline state blends the surface with the image. Whoever changes that state has to set this too.
++option enum class TransparentBlending { Mix, Add, Multiply } o_transparentBlending = TransparentBlending::Mix;
++
++// covered is the part of the image that the surface replaces. Fog in front of that part has to be added again.
++void AddFogToTransparent(inout float3 color, float3 covered, float3 fogColor, float transmittance)
++{
++    switch (o_transparentBlending)
++    {
++    case TransparentBlending::Add:
++        color *= transmittance;
++        break;
++    case TransparentBlending::Multiply:
++        color = lerp(float3(1.0, 1.0, 1.0), color, transmittance);
++        break;
++    default:
++        color = color * transmittance + fogColor * covered;
++        break;
++    }
++}
++
++void ApplyFogToTransparent(inout float3 color, float3 covered, float3 position)
++{
++    if (ViewSrg::m_deferredFog.m_mode != GODOT_FOG_OFF)
++    {
++        GodotFogParameters parameters;
++        parameters.m_color = ViewSrg::m_deferredFog.m_color;
++        parameters.m_mode = ViewSrg::m_deferredFog.m_mode;
++        parameters.m_startDistance = ViewSrg::m_deferredFog.m_startDistance;
++        parameters.m_endDistance = ViewSrg::m_deferredFog.m_endDistance;
++        parameters.m_density = ViewSrg::m_deferredFog.m_density;
++        parameters.m_depthCurve = ViewSrg::m_deferredFog.m_depthCurve;
++        parameters.m_height = ViewSrg::m_deferredFog.m_height;
++        parameters.m_heightDensity = ViewSrg::m_deferredFog.m_heightDensity;
++        parameters.m_sunScatter = ViewSrg::m_deferredFog.m_sunScatter;
++        parameters.m_aerialPerspective = ViewSrg::m_deferredFog.m_aerialPerspective;
++        const float4 fog = GetGodotFog(parameters, position);
++        AddFogToTransparent(color, covered, fog.rgb * fog.a, 1.0 - fog.a);
++    }
++    if (ViewSrg::m_volumetricFog.m_enabled)
++    {
++        const float3 grid = saturate(VolumetricFogViewToGrid(mul(ViewSrg::m_viewMatrix, float4(position, 1.0)).xyz));
++        const float4 fog = PassSrg::m_volumetricFogMap.SampleLevel(PassSrg::LinearSampler, grid, 0.0);
++        AddFogToTransparent(color, covered, fog.rgb, fog.a);
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/VolumetricFog/VolumetricFog.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/VolumetricFog/VolumetricFog.azsli
+new file mode 100644
+index 0000000000..f24f88823a
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/VolumetricFog/VolumetricFog.azsli
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#pragma once
++
++// The grid of the volumetric fog. It is that of Godot, see volumetric_fog_process.glsl there.
++// Grid coordinates go from 0 to 1: x and y as on the screen, z from the camera to the end of the fog.
++// View space has Y up and looks along -Z.
++
++#include <viewsrg_all.srgi>
++
++// Match VolumetricFogShape in VolumetricFogFeatureProcessorInterface.h
++#define VOLUMETRIC_FOG_SHAPE_ELLIPSOID 0
++#define VOLUMETRIC_FOG_SHAPE_CONE 1
++#define VOLUMETRIC_FOG_SHAPE_CYLINDER 2
++#define VOLUMETRIC_FOG_SHAPE_BOX 3
++#define VOLUMETRIC_FOG_SHAPE_WORLD 4
++
++float VolumetricFogDepth(float gridZ)
++{
++    return ViewSrg::m_volumetricFog.m_length * pow(max(gridZ, 0.0), ViewSrg::m_volumetricFog.m_detailSpread);
++}
++
++float3 VolumetricFogGridToView(float3 grid)
++{
++    const float depth = VolumetricFogDepth(grid.z);
++    const float2 halfSize = lerp(ViewSrg::m_volumetricFog.m_halfSizeNear, ViewSrg::m_volumetricFog.m_halfSizeFar,
++        depth / ViewSrg::m_volumetricFog.m_length);
++    return float3((grid.x * 2.0 - 1.0) * halfSize.x, (1.0 - grid.y * 2.0) * halfSize.y, -depth);
++}
++
++// Positions behind the camera get a z of 0.
++float3 VolumetricFogViewToGrid(float3 viewPosition)
++{
++    const float relativeDepth = -viewPosition.z / ViewSrg::m_volumetricFog.m_length;
++    const float2 halfSize = max(lerp(ViewSrg::m_volumetricFog.m_halfSizeNear, ViewSrg::m_volumetricFog.m_halfSizeFar, relativeDepth), 1.0e-6);
++    return float3(viewPosition.x / halfSize.x * 0.5 + 0.5, 0.5 - viewPosition.y / halfSize.y * 0.5,
++        pow(max(relativeDepth, 0.0), 1.0 / ViewSrg::m_volumetricFog.m_detailSpread));
++}
++
++// The light that the fog adds in front of a surface (rgb), and the part of the light of the surface that gets through (a).
++float4 SampleVolumetricFog(Texture3D<float4> fogMap, SamplerState linearSampler, float2 screenUv, float viewDepth)
++{
++    const float relativeDepth = saturate(viewDepth / ViewSrg::m_volumetricFog.m_length);
++    const float gridZ = pow(relativeDepth, 1.0 / ViewSrg::m_volumetricFog.m_detailSpread);
++    return fogMap.SampleLevel(linearSampler, float3(screenUv, gridZ), 0.0);
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
 index 8cdc5bbfa2..1294cd5328 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
@@ -1995,6 +2629,99 @@ index 8cdc5bbfa2..1294cd5328 100644
  }
  
  
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli
+index 3e90e1a441..96a6c0515a 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrgAll.azsli
+@@ -12,4 +12,5 @@
+ 
+ #ifdef AZ_COLLECTING_PARTIAL_SRGS
+ #include <Atom/Feature/Common/Assets/ShaderResourceGroups/ViewSrg.azsli>
++#include <Atom/Feature/Common/Assets/ShaderResourceGroups/VolumetricFog/ViewSrg.azsli>
+ #endif
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/VolumetricFog/ViewSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/VolumetricFog/ViewSrg.azsli
+new file mode 100644
+index 0000000000..a5fbe6efa2
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/VolumetricFog/ViewSrg.azsli
+@@ -0,0 +1,77 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#ifndef AZ_COLLECTING_PARTIAL_SRGS
++#error Do not include this file directly. Include the main .srgi file instead.
++#endif
++
++partial ShaderResourceGroup ViewSrg
++{
++    // Matches VolumetricFogConstants in VolumetricFogFeatureProcessor.cpp. Colors are in ACEScg.
++    // The grid covers the view up to m_length. Its cells are deeper farther away, see VolumetricFog.azsli.
++    struct VolumetricFogData
++    {
++        float4 m_toPreviousView[3];  // rows of a 3x4 matrix: view space of this frame -> that of the last frame
++        float2 m_halfSizeNear;       // of the view at the camera and at m_length, in meters
++        float2 m_halfSizeFar;
++        uint3 m_gridSize;
++        uint m_enabled;
++        float m_length;
++        float m_detailSpread;
++        float m_temporalBlend;       // the part of the last frame that is kept
++        uint m_frame;                // selects the jitter
++        float3 m_scattering;
++        float m_density;
++        float3 m_emission;
++        float m_anisotropy;
++        float3 m_ambientColor;
++        float m_skyContribution;
++        float m_ambientInject;
++        float m_skyAffect;
++        float2 m_padding;
++    };
++
++    VolumetricFogData m_volumetricFog;
++
++    // Matches VolumetricFogVolume in VolumetricFogFeatureProcessorInterface.h
++    struct FogVolume
++    {
++        float4 m_worldToLocal[3];    // rows of a 3x4 matrix. Local space has Y up
++        float3 m_center;             // in world space
++        float m_radius;              // of the sphere around the volume
++        float3 m_size;
++        uint m_shape;
++        float3 m_albedo;
++        float m_density;
++        float3 m_emission;
++        float m_heightFalloff;
++        float m_edgeFade;
++        float3 m_padding;
++    };
++
++    StructuredBuffer<FogVolume> m_fogVolumes;
++    uint m_fogVolumeCount;
++
++    // The fog of Godot's Environment, for surfaces that are drawn after DeferredFogPass.
++    // Matches DeferredFogConstants in VolumetricFogFeatureProcessor.cpp and GodotFogParameters in GodotFog.azsli.
++    struct DeferredFogData
++    {
++        float3 m_color;              // in ACEScg
++        uint m_mode;                 // 0 = off, 1 = between two distances, 2 = exponential
++        float m_startDistance;
++        float m_endDistance;
++        float m_density;
++        float m_depthCurve;
++        float m_height;
++        float m_heightDensity;
++        float m_sunScatter;
++        float m_aerialPerspective;
++    };
++
++    DeferredFogData m_deferredFog;
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
 index 8211eedae1..31f011903b 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
@@ -4442,19 +5169,20 @@ index b930be622d..4cc0100873 100644
          // validate the current screenspace coordinates (stored in PQK.xy)
          hitCoords = permute ? PQK.yx : PQK.xy;
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/ScreenSpace/DeferredFog.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/ScreenSpace/DeferredFog.azsl
-index 5d28927e44..cf16667e5f 100644
+index 5d28927e44..fd3c7610cf 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/ScreenSpace/DeferredFog.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/ScreenSpace/DeferredFog.azsl
-@@ -10,6 +10,8 @@
+@@ -10,6 +10,9 @@
  #include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
  #include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
  #include <Atom/Features/ScreenSpace/ScreenSpaceUtil.azsli>
++#include <Atom/Features/ScreenSpace/GodotFog.azsli>
 +#include <Atom/Features/PBR/LightingUtils.azsli>
 +#include <Atom/Features/ColorManagement/TransformColor.azsli>
  
  #include <scenesrg_all.srgi>
  #include <viewsrg_all.srgi>
-@@ -34,6 +36,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
+@@ -34,6 +37,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
      float               m_fogDensity;
      float               m_fogDensityClamp;
  
@@ -4469,7 +5197,7 @@ index 5d28927e44..cf16667e5f 100644
  #if ENABLE_FOG_LAYER
      float               m_fogMinHeight;     // Minmum and Maximum fog layer heights
      float               m_fogMaxHeight;
-@@ -85,6 +95,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
+@@ -85,6 +96,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
  
  option bool o_useNoiseTexture = true;
  option bool o_enableFogLayer = true;
@@ -4477,72 +5205,38 @@ index 5d28927e44..cf16667e5f 100644
  // "Linear" is a reserved keyword, so we change it to "LinearMode"
  option enum class FogMode { LinearMode, ExponentialMode, ExponentialSquaredMode } o_fogMode = FogMode::LinearMode;
  
-@@ -116,12 +127,82 @@ float CalculateFogDensity(float3 surfacePosWS, float depthInLayer)
+@@ -116,12 +128,48 @@ float CalculateFogDensity(float3 surfacePosWS, float depthInLayer)
  }
  #endif //ENABLE_FOG_LAYER
  
-+// The fog of Godot's Environment, see fog_process in its scene_forward_clustered.glsl and sky.glsl.
-+// The fog color and the environment map are in linear sRGB; the lights and the result are in ACEScg.
++// The fog color of the pass is in linear sRGB; the lights and the result are in ACEScg.
 +float4 GodotFog(float2 uv, float zDepth)
 +{
 +    // The depth is reversed, so 0 is the far plane. The lower limit keeps the direction valid there.
 +    const float3 position = WorldPositionFromDepthBuffer(uv, max(zDepth, 1.0e-7)).xyz;
-+    const float3 toSurface = position - ViewSrg::m_worldPosition;
-+    const float distance = length(toSurface);
-+    const float3 direction = toSurface / max(distance, EPSILON);
-+
-+    float3 scatter = float3(0.0, 0.0, 0.0);
-+    if (PassSrg::m_godotSunScatter > 0.001)
-+    {
-+        for (uint index = 0; index < SceneSrg::m_directionalLightCount; ++index)
-+        {
-+            const DirectionalLight light = SceneSrg::m_directionalLights[index];
-+            const float amount = pow(saturate(dot(direction, -light.m_direction)), 8.0);
-+            scatter += light.m_rgbIntensityLux * amount * PassSrg::m_godotSunScatter;
-+        }
-+    }
-+
++    const float3 fogColor = TransformColor(PassSrg::m_fogColor, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
 +    if (zDepth <= 0.0)
 +    {
-+        // Godot mixes the fog color here with the background, which only the blending knows. The background keeps
-+        // 1 - affect * (1 - aerial) of its brightness.
++        // As in sky.glsl of Godot, which mixes the fog color here with the background. Only the blending knows that. The
++        // background keeps 1 - affect * (1 - aerial) of its brightness.
++        const float3 scatter = GetGodotFogSunLight(normalize(position - ViewSrg::m_worldPosition), PassSrg::m_godotSunScatter);
 +        const float amount = PassSrg::m_godotSkyAffect * (1.0 - PassSrg::m_godotAerialPerspective);
-+        const float3 added = TransformColor(PassSrg::m_fogColor, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg) * amount + scatter * PassSrg::m_godotSkyAffect;
++        const float3 added = fogColor * amount + scatter * PassSrg::m_godotSkyAffect;
 +        return float4(added / max(amount, 1.0e-4), amount);
 +    }
 +
-+    float3 color = TransformColor(PassSrg::m_fogColor, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
-+    if (PassSrg::m_godotAerialPerspective > 0.0)
-+    {
-+        // Godot blurs the sky more nearby: its roughness goes from (1/7)^2 at the far plane to 1 at the near plane.
-+        const float viewDepth = abs(mul(ViewSrg::m_viewMatrix, float4(position, 1.0)).z);
-+        // With reversed depth Atom's near and far are swapped.
-+        const float nearPlane = min(ViewSrg::GetNearZ(), ViewSrg::GetFarZ());
-+        const float farPlane = max(ViewSrg::GetNearZ(), ViewSrg::GetFarZ());
-+        const float relativeDepth = (viewDepth - nearPlane) / (farPlane - nearPlane);
-+        const float level = lerp(1.0 / 7.0, 1.0, saturate(1.0 - relativeDepth));
-+        const float roughestMip = 5.0;
-+        const float3 skyColor = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv,
-+            GetCubemapCoords(MultiplyVectorQuaternion(direction, SceneSrg::m_iblOrientation)), level * level * roughestMip).rgb;
-+        color = lerp(color, skyColor, PassSrg::m_godotAerialPerspective);
-+    }
-+
-+    float amount;
-+    if (o_fogMode == FogMode::LinearMode)
-+    {
-+        const float relativeDistance = smoothstep(PassSrg::m_fogStartDistance, PassSrg::m_fogEndDistance, distance);
-+        amount = pow(relativeDistance, PassSrg::m_godotDepthCurve) * PassSrg::m_fogDensity;
-+    }
-+    else
-+    {
-+        amount = 1.0 - exp(min(0.0, -distance * PassSrg::m_fogDensity));
-+    }
-+    if (abs(PassSrg::m_godotHeightDensity) >= 0.0001)
-+    {
-+        const float height = position.z - PassSrg::m_godotHeight;
-+        amount = max(amount, 1.0 - exp(min(0.0, height * PassSrg::m_godotHeightDensity)));
-+    }
-+    return float4(color + scatter, saturate(amount));
++    GodotFogParameters fog;
++    fog.m_color = fogColor;
++    fog.m_mode = o_fogMode == FogMode::LinearMode ? GODOT_FOG_DEPTH : GODOT_FOG_EXPONENTIAL;
++    fog.m_startDistance = PassSrg::m_fogStartDistance;
++    fog.m_endDistance = PassSrg::m_fogEndDistance;
++    fog.m_density = PassSrg::m_fogDensity;
++    fog.m_depthCurve = PassSrg::m_godotDepthCurve;
++    fog.m_height = PassSrg::m_godotHeight;
++    fog.m_heightDensity = PassSrg::m_godotHeightDensity;
++    fog.m_sunScatter = PassSrg::m_godotSunScatter;
++    fog.m_aerialPerspective = PassSrg::m_godotAerialPerspective;
++    return GetGodotFog(fog, position);
 +}
 +
  // An optimized version of deferred fog with ability to have height layer.
@@ -4625,8 +5319,797 @@ index 0a1d21e45a..e29814cbf0 100644
  
      float3 positionVS = ViewSrg::GetViewSpacePosition(screenUV, depthUpLeft.y);
  
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl
+new file mode 100644
+index 0000000000..00b51c709c
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl
+@@ -0,0 +1,51 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Draws the volumetric fog over the opaque objects and the sky. The blending is: result + image * alpha.
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
++#include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture3D<float4> m_fogMap;
++    Texture2D<float> m_depth;
++
++    Sampler LinearSampler
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++}
++
++PSOutput MainPS(VSOutput IN)
++{
++    PSOutput OUT;
++    const float depth = PassSrg::m_depth.Load(int3(IN.m_position.xy, 0)).r;
++    const bool isSky = depth <= 0.0; // The depth is reversed.
++
++    // The length of a view ray along the view axis; the sky is behind all fog.
++    float viewDepth = ViewSrg::m_volumetricFog.m_length;
++    if (!isSky)
++    {
++        const float4 viewPosition = mul(ViewSrg::m_projectionMatrixInverse, float4(0.0, 0.0, depth, 1.0));
++        viewDepth = abs(viewPosition.z / viewPosition.w);
++    }
++    const float4 fog = SampleVolumetricFog(PassSrg::m_fogMap, PassSrg::LinearSampler, IN.m_texCoord, viewDepth);
++    const float amount = isSky ? ViewSrg::m_volumetricFog.m_skyAffect : 1.0;
++    OUT.m_color = float4(fog.rgb * amount, lerp(1.0, fog.a, amount));
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.shader b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.shader
+new file mode 100644
+index 0000000000..e5e047b048
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.shader
+@@ -0,0 +1,34 @@
++{
++    "Source": "VolumetricFogApply.azsl",
++
++    "DepthStencilState":
++    {
++        "Depth": { "Enable": false },
++        "Stencil": { "Enable": false }
++    },
++
++    "GlobalTargetBlendState":
++    {
++        "Enable": true,
++        "BlendSource": "One",
++        "BlendDest": "AlphaSource",
++        "BlendOp": "Add"
++    },
++
++    "DrawList": "forward",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainVS",
++          "type": "Vertex"
++        },
++        {
++          "name": "MainPS",
++          "type": "Fragment"
++        }
++      ]
++    }
++}
+\ No newline at end of file
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogDensityCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogDensityCS.azsl
+new file mode 100644
+index 0000000000..04ca811ae3
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogDensityCS.azsl
+@@ -0,0 +1,530 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Calculates for every cell of the grid how much light it sends to the camera (rgb, per meter) and how dense it is (a).
++// The formulas are those of volumetric_fog.glsl and volumetric_fog_process.glsl of Godot, with the lights and shadows of Atom.
++
++#define ENABLE_SHADOWS 1
++#define USING_COMPUTE_SHADER_DIRECTIONAL_LIGHT 1
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++#include <Atom/RPI/Math.azsli>
++#include <Atom/Features/MatrixUtility.azsli>
++#include <Atom/Features/PBR/LightingUtils.azsli>
++#include <Atom/Features/Shadow/NormalOffsetShadows.azsli>
++#include <Atom/Features/Shadow/BicubicPcfFilters.azsli>
++#include <Atom/Features/Shadow/Shadow.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback // for the options of the shadow filters, which are not used here
++{
++    Texture2DArray<float> m_directionalLightShadowmap;
++    Texture2DArray<float> m_directionalLightExponentialShadowmap;
++    Texture2DArray<float> m_projectedShadowmaps;
++    Texture2DArray<float> m_projectedExponentialShadowmap;
++    Texture3D<float4> m_history;
++    RWTexture3D<float4> m_output;
++
++    uint m_hasHistory;
++
++    Sampler LinearSampler
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++
++    Sampler PointSampler
++    {
++        MinFilter = Point;
++        MagFilter = Point;
++        MipFilter = Point;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++}
++
++#include <Atom/Features/Shadow/DirectionalLightShadowCalculator.azsli>
++#include <Atom/Features/Shadow/ProjectedShadow.azsli>
++#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
++
++#define GROUP_SIZE_X 8
++#define GROUP_SIZE_Y 8
++#define GROUP_SIZE_Z 4
++#define GROUP_THREADS (GROUP_SIZE_X * GROUP_SIZE_Y * GROUP_SIZE_Z)
++
++// What can reach the cells of a thread group: an index with one of these types in the highest bits
++#define ITEM_POINT_LIGHT 0u
++#define ITEM_DISK_LIGHT 1u
++#define ITEM_QUAD_LIGHT 2u
++#define ITEM_VOLUME 3u
++#define ITEM_TYPE_SHIFT 30u
++#define ITEM_INDEX_MASK 0x3FFFFFFFu
++#define MAX_ITEMS 256u
++
++groupshared uint g_items[MAX_ITEMS];
++groupshared uint g_itemCount;
++
++static const float MinDensity = 0.00005;        // below this the fog does not reflect any light
++static const float MinFogEnergy = 0.001;
++static const float MinLightDistance2 = 0.01;    // keeps the cell that contains a lamp from becoming extremely bright
++
++static const uint JitterCount = 16;
++static const float3 Jitter[JitterCount] =
++{
++    float3(0.5, 0.33333333, 0.2),
++    float3(0.25, 0.66666667, 0.4),
++    float3(0.75, 0.11111111, 0.6),
++    float3(0.125, 0.44444444, 0.8),
++    float3(0.625, 0.77777778, 0.04),
++    float3(0.375, 0.22222222, 0.24),
++    float3(0.875, 0.55555556, 0.44),
++    float3(0.0625, 0.88888889, 0.64),
++    float3(0.5625, 0.03703704, 0.84),
++    float3(0.3125, 0.37037037, 0.08),
++    float3(0.8125, 0.7037037, 0.28),
++    float3(0.1875, 0.14814815, 0.48),
++    float3(0.6875, 0.48148148, 0.68),
++    float3(0.4375, 0.81481481, 0.88),
++    float3(0.9375, 0.25925926, 0.12),
++    float3(0.03125, 0.59259259, 0.32)
++};
++
++float3 TransformPoint(float4 rows[3], float3 position)
++{
++    const float4 homogeneous = float4(position, 1.0);
++    return float3(dot(rows[0], homogeneous), dot(rows[1], homogeneous), dot(rows[2], homogeneous));
++}
++
++// How much light goes on in a direction with this cosine to its old one
++float HenyeyGreenstein(float cosTheta, float g)
++{
++    const float isotropic = 0.0795774715459; // 1 / (4 * PI)
++    return isotropic * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1.0e-4), 1.5);
++}
++
++// --- Lists of a thread group ---
++
++void AddItem(uint type, uint index)
++{
++    uint place;
++    InterlockedAdd(g_itemCount, 1, place);
++    if (place < MAX_ITEMS)
++    {
++        g_items[place] = (type << ITEM_TYPE_SHIFT) | index;
++    }
++}
++
++bool SphereTouchesBox(float3 worldCenter, float radius2, float3 boxMin, float3 boxMax)
++{
++    const float3 center = mul(ViewSrg::m_viewMatrix, float4(worldCenter, 1.0)).xyz;
++    const float3 toBox = max(max(boxMin - center, center - boxMax), 0.0);
++    return dot(toBox, toBox) < radius2;
++}
++
++void GetGroupBounds(uint3 groupId, out float3 boxMin, out float3 boxMax)
++{
++    const float3 groupSize = float3(GROUP_SIZE_X, GROUP_SIZE_Y, GROUP_SIZE_Z) / float3(ViewSrg::m_volumetricFog.m_gridSize);
++    boxMin = float3(1.0e30, 1.0e30, 1.0e30);
++    boxMax = -boxMin;
++    for (uint corner = 0; corner < 8; ++corner)
++    {
++        const float3 offset = float3(corner & 1, (corner >> 1) & 1, corner >> 2);
++        const float3 position = VolumetricFogGridToView((float3(groupId) + offset) * groupSize);
++        boxMin = min(boxMin, position);
++        boxMax = max(boxMax, position);
++    }
++}
++
++// Every thread tests a part of the lights and volumes.
++void FindItems(uint thread, uint3 groupId)
++{
++    float3 boxMin;
++    float3 boxMax;
++    GetGroupBounds(groupId, boxMin, boxMax);
++
++    uint index;
++    for (index = thread; index < ViewSrg::m_pointLightCount; index += GROUP_THREADS)
++    {
++        const PointLight light = ViewSrg::m_pointLights[index];
++        if (light.m_affectsGIFactor > MinFogEnergy && SphereTouchesBox(light.m_position, rcp(light.m_invAttenuationRadiusSquared), boxMin, boxMax))
++        {
++            AddItem(ITEM_POINT_LIGHT, index);
++        }
++    }
++    for (index = thread; index < ViewSrg::m_diskLightCount; index += GROUP_THREADS)
++    {
++        const DiskLight light = ViewSrg::m_diskLights[index];
++        if (light.m_affectsGIFactor > MinFogEnergy && SphereTouchesBox(light.m_position, rcp(light.m_invAttenuationRadiusSquared), boxMin, boxMax))
++        {
++            AddItem(ITEM_DISK_LIGHT, index);
++        }
++    }
++    for (index = thread; index < ViewSrg::m_quadLightCount; index += GROUP_THREADS)
++    {
++        const QuadLight light = ViewSrg::m_quadLights[index];
++        if (light.m_affectsGIFactor > MinFogEnergy && SphereTouchesBox(light.m_position, rcp(light.m_invAttenuationRadiusSquared), boxMin, boxMax))
++        {
++            AddItem(ITEM_QUAD_LIGHT, index);
++        }
++    }
++    for (index = thread; index < ViewSrg::m_fogVolumeCount; index += GROUP_THREADS)
++    {
++        const ViewSrg::FogVolume volume = ViewSrg::m_fogVolumes[index];
++        if (volume.m_shape == VOLUMETRIC_FOG_SHAPE_WORLD || SphereTouchesBox(volume.m_center, volume.m_radius * volume.m_radius, boxMin, boxMax))
++        {
++            AddItem(ITEM_VOLUME, index);
++        }
++    }
++}
++
++// --- Fog volumes ---
++
++// The distance to the surface of the volume, negative inside. See https://iquilezles.org/articles/distfunctions
++float GetVolumeDistance(uint shape, float3 position, float3 halfSize)
++{
++    switch (shape)
++    {
++    case VOLUMETRIC_FOG_SHAPE_ELLIPSOID:
++        {
++            const float k0 = length(position / halfSize);
++            const float k1 = length(position / (halfSize * halfSize));
++            return k0 * (k0 - 1.0) / max(k1, 1.0e-6);
++        }
++    case VOLUMETRIC_FOG_SHAPE_CONE:
++        {
++            const float2 slope = normalize(float2(1.0 / max(0.001, min(halfSize.x, halfSize.z) * 0.5), 1.0 / max(0.001, halfSize.y)));
++            return max(dot(slope, float2(length(position.xz), position.y - halfSize.y)), -halfSize.y - position.y);
++        }
++    case VOLUMETRIC_FOG_SHAPE_CYLINDER:
++        {
++            const float2 d = abs(float2(length(position.xz), position.y)) - float2(min(halfSize.x, halfSize.z), halfSize.y);
++            return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
++        }
++    case VOLUMETRIC_FOG_SHAPE_BOX:
++        {
++            const float3 q = abs(position) - halfSize;
++            return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
++        }
++    default:
++        return -1.0; // everywhere
++    }
++}
++
++void AddVolume(uint index, float3 worldPosition, inout float density, inout float3 scattering, inout float3 emission)
++{
++    const ViewSrg::FogVolume volume = ViewSrg::m_fogVolumes[index];
++    const float distance = GetVolumeDistance(volume.m_shape, TransformPoint(volume.m_worldToLocal, worldPosition), volume.m_size * 0.5);
++    const float coverage = 1.0 - smoothstep(-0.1, 0.0, distance);
++    if (coverage <= 0.0)
++    {
++        return;
++    }
++    // FogMaterial
++    float amount = volume.m_density * saturate(exp2(-volume.m_heightFalloff * (worldPosition.z - volume.m_center.z)));
++    // Without a shape Godot uses the size of the grid here.
++    const float3 size = volume.m_shape == VOLUMETRIC_FOG_SHAPE_WORLD ? 2.0 * float3(ViewSrg::m_volumetricFog.m_gridSize) : volume.m_size;
++    const float smallestSize = min(min(size.x, size.y), size.z);
++    amount *= pow(saturate(-2.0 * distance / smallestSize), volume.m_edgeFade);
++    amount *= coverage;
++
++    density += amount;
++    scattering += saturate(volume.m_albedo * saturate(amount));
++    emission += clamp(volume.m_emission * saturate(amount), 0.0, 4.0);
++}
++
++// --- Shadows. One comparison is enough: the jitter and the history blur the result. ---
++
++float GetSunVisibility(uint shadowIndex, float3 position)
++{
++    DirectionalShadowCalculator shadow;
++    shadow.SetLightIndex(shadowIndex);
++    shadow.SetWorldPos(position);
++    shadow.SetWorldNormal(real3(0.0, 0.0, 0.0));
++    shadow.SetReceiverShadowPlaneBiasEnable(false);
++    shadow.ComputeShadowCoords();
++    if (shadow.m_maxCascade < 0)
++    {
++        return 1.0;
++    }
++    float visibility = 1.0;
++    const int lastCascade = min(shadow.m_maxCascade, shadow.m_cascadeCount - 1);
++    for (int cascade = shadow.m_minCascade; cascade <= lastCascade; ++cascade)
++    {
++        const float3 coord = shadow.m_shadowCoords[cascade];
++        visibility = min(visibility, PassSrg::m_directionalLightShadowmap.SampleCmpLevelZero(SceneSrg::m_hwPcfSampler, float3(coord.xy, cascade), coord.z));
++    }
++    return visibility;
++}
++
++float GetProjectedVisibility(uint shadowIndex, float3 position)
++{
++    if (shadowIndex == 0xFFFF)
++    {
++        return 1.0;
++    }
++    const uint size = ViewSrg::m_projectedFilterParams[shadowIndex].m_shadowmapSize;
++    if (size <= 1)
++    {
++        return 1.0;
++    }
++    ProjectedShadow shadow;
++    shadow.m_viewPosition = ViewSrg::m_worldPosition;
++    shadow.m_lightDirection = float3(0.0, 0.0, 0.0);
++    shadow.m_shadowIndex = shadowIndex;
++    shadow.m_worldPosition = position;
++    shadow.m_normalVector = float3(0.0, 0.0, 0.0);
++    shadow.SetShadowPosition();
++
++    // The other shadow maps of the atlas are beside this one.
++    const float margin = 0.5 / float(size);
++    const float2 coord = clamp(shadow.m_shadowPosition.xy, margin, 1.0 - margin);
++    const float3 atlasPosition = shadow.GetAtlasPosition(coord);
++    return PassSrg::m_projectedShadowmaps.SampleCmpLevelZero(SceneSrg::m_hwPcfSampler,
++        float3(atlasPosition.xy * ViewSrg::m_invShadowmapAtlasSize, atlasPosition.z), shadow.m_shadowPosition.z - shadow.m_bias);
++}
++
++uint GetPointShadowIndex(PointLight light, float3 position)
++{
++    const float3 toPosition = position - light.m_position;
++    const float3 size = abs(toPosition);
++    uint face;
++    if (size.x >= size.y && size.x >= size.z)
++    {
++        face = toPosition.x < 0.0 ? 0 : 1;
++    }
++    else if (size.y >= size.z)
++    {
++        face = toPosition.y < 0.0 ? 2 : 3;
++    }
++    else
++    {
++        face = toPosition.z < 0.0 ? 4 : 5;
++    }
++    return (light.m_shadowIndices[face >> 1] >> ((face & 1) * 16)) & 0xFFFF;
++}
++
++// --- Lights. The falloff is that of Atom's lights, see PointLight.azsli, DiskLight.azsli and QuadLight.azsli. ---
++
++float GetRadiusAttenuation(float distance2, float invRadius2)
++{
++    const float falloff = distance2 * invRadius2;
++    const float attenuation = saturate(1.0 - falloff * falloff);
++    return attenuation * attenuation;
++}
++
++float3 GetPointLight(uint index, float3 position, float3 viewDirection)
++{
++    const PointLight light = ViewSrg::m_pointLights[index];
++    const float3 toLight = light.m_position - position;
++    const float distance2 = dot(toLight, toLight);
++    const float attenuation = GetRadiusAttenuation(distance2, light.m_invAttenuationRadiusSquared) / max(distance2, MinLightDistance2);
++    if (attenuation <= 0.0)
++    {
++        return float3(0.0, 0.0, 0.0);
++    }
++    const float phase = HenyeyGreenstein(dot(toLight * rsqrt(max(distance2, 1.0e-6)), viewDirection), ViewSrg::m_volumetricFog.m_anisotropy);
++    return light.m_rgbIntensityCandelas * (attenuation * phase * light.m_affectsGIFactor * GetProjectedVisibility(GetPointShadowIndex(light, position), position));
++}
++
++float3 GetDiskLight(uint index, float3 position, float3 viewDirection)
++{
++    const DiskLight light = ViewSrg::m_diskLights[index];
++    const float3 toLight = light.m_position - position;
++    const float distance2 = dot(toLight, toLight);
++    const float3 lightDirection = toLight * rsqrt(max(distance2, 1.0e-6));
++    const float cosine = dot(lightDirection, -light.m_direction);
++    float attenuation = GetRadiusAttenuation(distance2, light.m_invAttenuationRadiusSquared) / max(distance2, MinLightDistance2) * cosine;
++    if (attenuation <= 0.0)
++    {
++        return float3(0.0, 0.0, 0.0);
++    }
++    const float distanceToPlane = max(dot(toLight, -light.m_direction), 1.0e-3);
++    attenuation /= light.m_diskRadius / distanceToPlane + 1.0;
++    if (light.m_flags & DiskLightFlag::UseConeAngle)
++    {
++        const float3 toConeTip = light.m_position - light.m_bulbPositionOffset * light.m_direction - position;
++        const float coneCosine = dot(normalize(toConeTip), -light.m_direction);
++        attenuation *= smoothstep(light.m_cosOuterConeAngle, max(light.m_cosInnerConeAngle, light.m_cosOuterConeAngle + 1.0e-4), coneCosine);
++        if (attenuation <= 0.0)
++        {
++            return float3(0.0, 0.0, 0.0);
++        }
++    }
++    const float phase = HenyeyGreenstein(dot(lightDirection, viewDirection), ViewSrg::m_volumetricFog.m_anisotropy);
++    return light.m_rgbIntensityCandelas * (attenuation * phase * light.m_affectsGIFactor * GetProjectedVisibility(light.m_shadowIndex, position));
++}
++
++float3 GetQuadLight(uint index, float3 position, float3 viewDirection)
++{
++    const QuadLight light = ViewSrg::m_quadLights[index];
++    const float3 toLight = light.m_position - position;
++    const float3 direction = cross(light.m_leftDir, light.m_upDir);
++    float distanceToPlane = dot(toLight, -direction);
++    if (light.m_flags & QuadLightFlag::EmitsBothDirections)
++    {
++        distanceToPlane = abs(distanceToPlane);
++    }
++    const float attenuation = GetRadiusAttenuation(dot(toLight, toLight), light.m_invAttenuationRadiusSquared);
++    if (distanceToPlane <= 0.0 || attenuation <= 0.0)
++    {
++        return float3(0.0, 0.0, 0.0);
++    }
++    // The solid angle of the quad seen from the closest point on it. It is limited to the half sphere that a quad can fill.
++    const float2 halfSize = float2(light.m_halfWidth, light.m_halfHeight);
++    const float2 onPlane = float2(dot(-toLight, light.m_leftDir), dot(-toLight, light.m_upDir));
++    const float2 closest = clamp(onPlane, -halfSize, halfSize);
++    const float3 toClosest = toLight + closest.x * light.m_leftDir + closest.y * light.m_upDir;
++    const float distance2 = max(dot(toClosest, toClosest), 1.0e-6);
++    const float area = 4.0 * halfSize.x * halfSize.y;
++    const float cosine = distanceToPlane * rsqrt(distance2);
++    const float solidAngle = TWO_PI * area * cosine / (TWO_PI * distance2 + area);
++
++    const float phase = HenyeyGreenstein(dot(toClosest * rsqrt(distance2), viewDirection), ViewSrg::m_volumetricFog.m_anisotropy);
++    return light.m_rgbIntensityNits * (solidAngle * attenuation * phase * light.m_affectsGIFactor);
++}
++
++float3 GetSunLight(float3 position, float3 viewDirection)
++{
++    float3 result = float3(0.0, 0.0, 0.0);
++    for (uint index = 0; index < SceneSrg::m_directionalLightCount; ++index)
++    {
++        const DirectionalLight light = SceneSrg::m_directionalLights[index];
++        if (light.m_affectsGIFactor <= MinFogEnergy)
++        {
++            continue;
++        }
++        const float visibility = index == ViewSrg::m_shadowIndexDirectionalLight ? GetSunVisibility(index, position) : 1.0;
++        const float phase = HenyeyGreenstein(dot(viewDirection, -light.m_direction), ViewSrg::m_volumetricFog.m_anisotropy);
++        result += light.m_rgbIntensityLux * (phase * light.m_affectsGIFactor * visibility);
++    }
++    return result;
++}
++
++float3 GetSkyLight(float3 direction, float mip)
++{
++    return SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv,
++        GetCubemapCoords(MultiplyVectorQuaternion(direction, SceneSrg::m_iblOrientation)), mip).rgb;
++}
++
++float3 GetAmbientLight(float density, float3 viewDirection)
++{
++    if (ViewSrg::m_volumetricFog.m_ambientInject <= 0.0)
++    {
++        return float3(0.0, 0.0, 0.0);
++    }
++    float3 light = ViewSrg::m_volumetricFog.m_ambientColor;
++    if (ViewSrg::m_volumetricFog.m_skyContribution > 0.0)
++    {
++        // Denser fog gets a more blurred sky. The roughness of a mip is quadratic in Godot and linear in Atom.
++        const float lastGodotMip = 7.0;
++        const float roughestMip = 5.0;
++        const float level = saturate((2.0 + density * (lastGodotMip - 2.0)) / lastGodotMip);
++        const float mip = level * level * roughestMip;
++        const float g = ViewSrg::m_volumetricFog.m_anisotropy;
++        const float3 fromAbove = GetSkyLight(float3(0.0, 0.0, 1.0), mip);
++        const float3 fromBehind = GetSkyLight(g < 0.0 ? -viewDirection : viewDirection, mip);
++        light = lerp(light, lerp(fromAbove, fromBehind, abs(g)), ViewSrg::m_volumetricFog.m_skyContribution);
++    }
++    return light * ViewSrg::m_volumetricFog.m_ambientInject;
++}
++
++[numthreads(GROUP_SIZE_X, GROUP_SIZE_Y, GROUP_SIZE_Z)]
++void MainCS(uint3 groupId : SV_GroupID, uint3 cell : SV_DispatchThreadID, uint thread : SV_GroupIndex)
++{
++    if (thread == 0)
++    {
++        g_itemCount = 0;
++    }
++    GroupMemoryBarrierWithGroupSync();
++    FindItems(thread, groupId);
++    GroupMemoryBarrierWithGroupSync();
++
++    const ViewSrg::VolumetricFogData fog = ViewSrg::m_volumetricFog;
++    if (any(cell >= fog.m_gridSize))
++    {
++        return;
++    }
++    const float3 cellSize = rcp(float3(fog.m_gridSize));
++    float3 viewPosition = VolumetricFogGridToView((float3(cell) + 0.5) * cellSize);
++
++    // Cells that were visible in the last frame keep a part of their value, and calculate the rest at another place each time.
++    float4 history = float4(0.0, 0.0, 0.0, 0.0);
++    float historyAmount = 0.0;
++    if (PassSrg::m_hasHistory && fog.m_temporalBlend > 0.0)
++    {
++        const float3 lastGrid = VolumetricFogViewToGrid(TransformPoint(fog.m_toPreviousView, viewPosition));
++        if (all(lastGrid > 0.0) && all(lastGrid < 1.0))
++        {
++            history = PassSrg::m_history.SampleLevel(PassSrg::LinearSampler, lastGrid, 0.0);
++            historyAmount = fog.m_temporalBlend;
++            viewPosition = VolumetricFogGridToView((float3(cell) + Jitter[fog.m_frame % JitterCount]) * cellSize);
++        }
++    }
++
++    const float3 position = mul(ViewSrg::m_viewMatrixInverse, float4(viewPosition, 1.0)).xyz;
++    const float3 viewDirection = normalize(position - ViewSrg::m_worldPosition);
++    const uint itemCount = min(g_itemCount, MAX_ITEMS);
++
++    float volumeDensity = 0.0;
++    float3 volumeScattering = float3(0.0, 0.0, 0.0);
++    float3 volumeEmission = float3(0.0, 0.0, 0.0);
++    uint i;
++    for (i = 0; i < itemCount; ++i)
++    {
++        if ((g_items[i] >> ITEM_TYPE_SHIFT) == ITEM_VOLUME)
++        {
++            AddVolume(g_items[i] & ITEM_INDEX_MASK, position, volumeDensity, volumeScattering, volumeEmission);
++        }
++    }
++    const float density = max(fog.m_density + volumeDensity, 0.0);
++    const float3 scattering = saturate(volumeScattering) + fog.m_scattering * fog.m_density;
++    const float3 emission = min(volumeEmission, 4.0) + fog.m_emission * fog.m_density;
++
++    float3 light = float3(0.0, 0.0, 0.0);
++    if (density > MinDensity)
++    {
++        light = GetSunLight(position, viewDirection) + GetAmbientLight(density, viewDirection);
++        for (i = 0; i < itemCount; ++i)
++        {
++            const uint index = g_items[i] & ITEM_INDEX_MASK;
++            switch (g_items[i] >> ITEM_TYPE_SHIFT)
++            {
++            case ITEM_POINT_LIGHT:
++                light += GetPointLight(index, position, viewDirection);
++                break;
++            case ITEM_DISK_LIGHT:
++                light += GetDiskLight(index, position, viewDirection);
++                break;
++            case ITEM_QUAD_LIGHT:
++                light += GetQuadLight(index, position, viewDirection);
++                break;
++            default:
++                break;
++            }
++        }
++    }
++
++    float4 result = float4(light * scattering + emission, density);
++    const bool isHistoryValid = all(isfinite(history));
++    if (!all(isfinite(result)))
++    {
++        result = isHistoryValid ? history : float4(0.0, 0.0, 0.0, 0.0);
++    }
++    else if (isHistoryValid)
++    {
++        result = lerp(result, history, historyAmount);
++    }
++    const float maxHalf = 65504.0;
++    PassSrg::m_output[cell] = clamp(result, 0.0, maxHalf);
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogDensityCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogDensityCS.shader
+new file mode 100644
+index 0000000000..5a123132a5
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogDensityCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "VolumetricFogDensityCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogFilterCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogFilterCS.azsl
+new file mode 100644
+index 0000000000..4f621bca91
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogFilterCS.azsl
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Blurs the grid along one axis of the screen.
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <viewsrg_all.srgi>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture3D<float4> m_input;
++    RWTexture3D<float4> m_output;
++    uint m_isVertical;
++}
++
++[numthreads(8, 8, 4)]
++void MainCS(uint3 cell : SV_DispatchThreadID)
++{
++    const uint3 gridSize = ViewSrg::m_volumetricFog.m_gridSize;
++    if (any(cell >= gridSize))
++    {
++        return;
++    }
++    static const float Weights[7] = { 0.071303, 0.131514, 0.189879, 0.214607, 0.189879, 0.131514, 0.071303 };
++    const int3 direction = PassSrg::m_isVertical ? int3(0, 1, 0) : int3(1, 0, 0);
++    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
++    [unroll]
++    for (int i = -3; i <= 3; ++i)
++    {
++        const int3 neighbor = clamp(int3(cell) + direction * i, int3(0, 0, 0), int3(gridSize) - 1);
++        sum += PassSrg::m_input.Load(int4(neighbor, 0)) * Weights[i + 3];
++    }
++    PassSrg::m_output[cell] = sum;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogFilterCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogFilterCS.shader
+new file mode 100644
+index 0000000000..35b38b40cd
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogFilterCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "VolumetricFogFilterCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogIntegrateCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogIntegrateCS.azsl
+new file mode 100644
+index 0000000000..3515523d1e
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogIntegrateCS.azsl
+@@ -0,0 +1,44 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Adds up the fog from the camera to every cell: the light that arrives (rgb), and the part of the light from behind that gets
++// through (a).
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <viewsrg_all.srgi>
++#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture3D<float4> m_input;
++    RWTexture3D<float4> m_output;
++}
++
++[numthreads(8, 8, 1)]
++void MainCS(uint3 column : SV_DispatchThreadID)
++{
++    const uint3 gridSize = ViewSrg::m_volumetricFog.m_gridSize;
++    if (any(column.xy >= gridSize.xy))
++    {
++        return;
++    }
++    const float maxHalf = 65504.0;
++    float4 sum = float4(0.0, 0.0, 0.0, 1.0);
++    float lastDepth = 0.0;
++    for (uint z = 0; z < gridSize.z; ++z)
++    {
++        const uint3 cell = uint3(column.xy, z);
++        const float4 fog = PassSrg::m_input.Load(int4(cell, 0));
++        const float depth = VolumetricFogDepth((float(z) + 0.5) / float(gridSize.z));
++        const float transmittance = exp(-(depth - lastDepth) * fog.a); // Beer's law
++        sum.rgb += fog.rgb * ((1.0 - transmittance) / max(fog.a, 0.00001)) * sum.a;
++        sum.a *= transmittance;
++        lastDepth = depth;
++        PassSrg::m_output[cell] = clamp(sum, 0.0, maxHalf);
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader
+new file mode 100644
+index 0000000000..10c415fb71
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "VolumetricFogIntegrateCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..5538016784 100644
+index 89be0f5315..b39029bfda 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -4640,7 +6123,19 @@ index 89be0f5315..5538016784 100644
      Materials/Types/StandardPBR.azsli
      Materials/Types/StandardPBR_Defines.azsli
      Materials/Types/StandardPBR.materialtype
-@@ -121,6 +125,7 @@ set(FILES
+@@ -105,6 +109,11 @@ set(FILES
+     Passes/DebugOverlayParent.pass
+     Passes/DebugRayTracingPass.pass
+     Passes/DeferredFog.pass
++    Passes/VolumetricFogApply.pass
++    Passes/VolumetricFogDensity.pass
++    Passes/VolumetricFogFilter.pass
++    Passes/VolumetricFogIntegrate.pass
++    Passes/VolumetricFogParent.pass
+     Passes/Depth.pass
+     Passes/DepthCheckerboard.pass
+     Passes/DepthDownsample.pass
+@@ -121,6 +130,7 @@ set(FILES
      Passes/DepthOfFieldReadBackFocusDepth.pass
      Passes/DepthOfFieldWriteFocusDepthFromGpu.pass
      Passes/DepthParent.pass
@@ -4648,7 +6143,7 @@ index 89be0f5315..5538016784 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +151,7 @@ set(FILES
+@@ -146,6 +156,7 @@ set(FILES
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
@@ -4656,7 +6151,7 @@ index 89be0f5315..5538016784 100644
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +213,9 @@ set(FILES
+@@ -207,6 +218,9 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -4666,7 +6161,7 @@ index 89be0f5315..5538016784 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +237,7 @@ set(FILES
+@@ -228,6 +242,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -4674,7 +6169,7 @@ index 89be0f5315..5538016784 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +376,7 @@ set(FILES
+@@ -366,6 +381,7 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -4682,7 +6177,7 @@ index 89be0f5315..5538016784 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +435,8 @@ set(FILES
+@@ -424,6 +440,8 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -4691,7 +6186,7 @@ index 89be0f5315..5538016784 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +513,8 @@ set(FILES
+@@ -500,6 +518,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -4700,7 +6195,7 @@ index 89be0f5315..5538016784 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -646,8 +661,15 @@ set(FILES
+@@ -646,8 +666,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -4716,7 +6211,26 @@ index 89be0f5315..5538016784 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -699,6 +721,8 @@ set(FILES
+@@ -682,6 +709,18 @@ set(FILES
+     Shaders/Reflections/ReflectionScreenSpaceTrace.shader
+     Shaders/SceneMaterialSrg.azsl
+     Shaders/SceneMaterialSrg.shader
++    ShaderLib/Atom/Features/ScreenSpace/GodotFog.azsli
++    ShaderLib/Atom/Features/VolumetricFog/TransparentFog.azsli
++    ShaderLib/Atom/Features/VolumetricFog/VolumetricFog.azsli
++    ShaderResourceGroups/VolumetricFog/ViewSrg.azsli
++    Shaders/VolumetricFog/VolumetricFogApply.azsl
++    Shaders/VolumetricFog/VolumetricFogApply.shader
++    Shaders/VolumetricFog/VolumetricFogDensityCS.azsl
++    Shaders/VolumetricFog/VolumetricFogDensityCS.shader
++    Shaders/VolumetricFog/VolumetricFogFilterCS.azsl
++    Shaders/VolumetricFog/VolumetricFogFilterCS.shader
++    Shaders/VolumetricFog/VolumetricFogIntegrateCS.azsl
++    Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader
+     Shaders/ScreenSpace/DeferredFog.azsl
+     Shaders/ScreenSpace/DeferredFog.shader
+     Shaders/ScreenSpace/MobileDeferredFog.shader
+@@ -699,6 +738,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -5019,6 +6533,135 @@ index 5c5cc5fd6c..fd91a2a64a 100644
          };
  
          //! The SpecularReflectionsFeatureProcessorInterface provides an interface to the feature processor for code outside of Atom.
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
+new file mode 100644
+index 0000000000..c74d13129d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
+@@ -0,0 +1,73 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/RPI.Public/FeatureProcessor.h>
++#include <AzCore/Math/Vector3.h>
++#include <AzCore/std/containers/vector.h>
++
++namespace AZ::Render
++{
++    enum class VolumetricFogShape : uint32_t
++    {
++        Ellipsoid = 0,
++        Cone,
++        Cylinder,
++        Box,
++        World // everywhere
++    };
++
++    //! A place with its own fog, that is added to the fog of the settings. Matches FogVolume of VolumetricFog/ViewSrg.azsli.
++    struct VolumetricFogVolume
++    {
++        float m_worldToLocal[12] = {};  //!< rows of a 3x4 matrix. Local space has Y up
++        float m_center[3] = {};         //!< in world space
++        float m_radius = 0.0f;          //!< of a sphere around the volume, in meters
++        float m_size[3] = { 1.0f, 1.0f, 1.0f };
++        VolumetricFogShape m_shape = VolumetricFogShape::Box;
++        float m_albedo[3] = { 1.0f, 1.0f, 1.0f }; //!< linear sRGB
++        float m_density = 1.0f;                   //!< per meter; a negative density removes fog
++        float m_emission[3] = {};                 //!< linear sRGB
++        float m_heightFalloff = 0.0f;
++        float m_edgeFade = 0.1f;
++        float m_padding[3] = {};
++    };
++
++    //! Fog that is lit by all lights and shows their shadows. It is calculated in a grid in front of the camera.
++    //! Colors are linear sRGB, distances are in meters.
++    struct VolumetricFogSettings
++    {
++        bool m_enabled = false;
++        bool m_filterEnabled = true;       //!< blurs the grid
++        uint32_t m_gridSize = 64;          //!< the average number of cells along the width and the height of the view
++        uint32_t m_gridDepth = 64;
++        float m_length = 64.0f;            //!< of the fog in front of the camera
++        float m_detailSpread = 2.0f;       //!< higher gives smaller cells near the camera
++        float m_temporalBlend = 0.9f;      //!< 0..1, the part of the last frame that is kept
++        float m_density = 0.05f;           //!< per meter
++        Vector3 m_albedo = Vector3::CreateOne();
++        Vector3 m_emission = Vector3::CreateZero();
++        float m_anisotropy = 0.2f;         //!< above -1 and below 1; positive scatters light forward
++        Vector3 m_ambientColor = Vector3::CreateZero();
++        float m_ambientInject = 0.0f;      //!< the strength of the ambient light
++        float m_skyContribution = 1.0f;    //!< 0..1, the part of the ambient light that comes from the specular environment map
++        float m_skyAffect = 1.0f;          //!< 0..1, how much fog covers the sky
++    };
++
++    //! The energy of a light in the fog is its AffectsGIFactor.
++    class VolumetricFogFeatureProcessorInterface : public RPI::FeatureProcessor
++    {
++    public:
++        AZ_RTTI(AZ::Render::VolumetricFogFeatureProcessorInterface, "{0E8B2F5D-6A0C-4C7B-9B1E-3D5E2A7F4C61}", AZ::RPI::FeatureProcessor);
++
++        virtual void SetSettings(const VolumetricFogSettings& settings) = 0;
++        virtual const VolumetricFogSettings& GetSettings() const = 0;
++        //! Replaces all volumes.
++        virtual void SetVolumes(const AZStd::vector<VolumetricFogVolume>& volumes) = 0;
++    };
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp b/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
+index fb06c82f5b..dfdb643f33 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
+@@ -90,6 +90,8 @@
+ #include <SkyBox/SkyBoxFeatureProcessor.h>
+ #include <SplashScreen/SplashScreenFeatureProcessor.h>
+ #include <SplashScreen/SplashScreenPass.h>
++#include <VolumetricFog/VolumetricFogFeatureProcessor.h>
++#include <VolumetricFog/VolumetricFogPass.h>
+ 
+ #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
+ 
+@@ -129,6 +131,7 @@ namespace AZ
+             TransformServiceFeatureProcessor::Reflect(context);
+             ProjectedShadowFeatureProcessor::Reflect(context);
+             SkyBoxFeatureProcessor::Reflect(context);
++            VolumetricFogFeatureProcessor::Reflect(context);
+             SkyBoxFogSettings::Reflect(context);
+             UseTextureFunctor::Reflect(context);
+             SubsurfaceTransmissionParameterFunctor::Reflect(context);
+@@ -209,6 +212,7 @@ namespace AZ
+             if (!appType.IsHeadless())
+             {
+                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyBoxFeatureProcessor, SkyBoxFeatureProcessorInterface>();
++                AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<VolumetricFogFeatureProcessor, VolumetricFogFeatureProcessorInterface>();
+                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<ImageBasedLightFeatureProcessor, ImageBasedLightFeatureProcessorInterface>();
+                 AZ::RPI::FeatureProcessorFactory::Get()
+                     ->RegisterFeatureProcessorWithInterface<GradientGlobalIlluminationFeatureProcessor, GradientGlobalIlluminationFeatureProcessorInterface>();
+@@ -330,6 +334,12 @@ namespace AZ
+             // Deferred Fog
+             passSystem->AddPassCreator(Name("DeferredFogPass"), &DeferredFogPass::Create);
+ 
++            // Volumetric fog
++            passSystem->AddPassCreator(Name("VolumetricFogDensityPass"), &VolumetricFogDensityPass::Create);
++            passSystem->AddPassCreator(Name("VolumetricFogFilterPass"), &VolumetricFogFilterPass::Create);
++            passSystem->AddPassCreator(Name("VolumetricFogIntegratePass"), &VolumetricFogIntegratePass::Create);
++            passSystem->AddPassCreator(Name("VolumetricFogApplyPass"), &VolumetricFogApplyPass::Create);
++
+             // Add SilhouetteComposite pass
+             passSystem->AddPassCreator(Name("SilhouetteCompositePass"), &SilhouetteCompositePass::Create);
+ 
+@@ -379,6 +389,7 @@ namespace AZ
+                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<DecalTextureArrayFeatureProcessor>();
+                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<ImageBasedLightFeatureProcessor>();
+                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<GradientGlobalIlluminationFeatureProcessor>();
++                AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<VolumetricFogFeatureProcessor>();
+                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyBoxFeatureProcessor>();
+                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
+                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
 index ed4f006353..aa1a0e2291 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
@@ -9034,8 +10677,630 @@ index 5f2c2d7f0d..c3fa43b83a 100644
              Data::Instance<RPI::Buffer> m_objectToWorldBuffer;
              Data::Instance<RPI::Buffer> m_objectToWorldInverseTransposeBuffer;
              Data::Instance<RPI::Buffer> m_objectToWorldHistoryBuffer;
+diff --git a/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp
+new file mode 100644
+index 0000000000..31b13fcbd1
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp
+@@ -0,0 +1,235 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#include <VolumetricFog/VolumetricFogFeatureProcessor.h>
++
++#include <Atom/RPI.Public/ColorManagement/TransformColor.h>
++#include <Atom/RPI.Public/RPISystemInterface.h>
++#include <Atom/RPI.Public/Scene.h>
++#include <Atom/RPI.Public/Shader/ShaderResourceGroup.h>
++#include <Atom/RPI.Public/View.h>
++#include <AzCore/Serialization/SerializeContext.h>
++#include <PostProcess/PostProcessFeatureProcessor.h>
++#include <ScreenSpace/DeferredFogSettings.h>
++
++namespace AZ::Render
++{
++    namespace
++    {
++        // Matches VolumetricFogData of VolumetricFog/ViewSrg.azsli
++        struct VolumetricFogConstants
++        {
++            float m_toPreviousView[12] = {};
++            float m_halfSizeNear[2] = {};
++            float m_halfSizeFar[2] = {};
++            uint32_t m_gridSize[3] = {};
++            uint32_t m_enabled = 0;
++            float m_length = 1.0f;
++            float m_detailSpread = 1.0f;
++            float m_temporalBlend = 0.0f;
++            uint32_t m_frame = 0;
++            float m_scattering[3] = {};
++            float m_density = 0.0f;
++            float m_emission[3] = {};
++            float m_anisotropy = 0.0f;
++            float m_ambientColor[3] = {};
++            float m_skyContribution = 0.0f;
++            float m_ambientInject = 0.0f;
++            float m_skyAffect = 0.0f;
++            float m_padding[2] = {};
++        };
++        static_assert(sizeof(VolumetricFogConstants) == 160);
++        static_assert(sizeof(VolumetricFogVolume) == 128, "has to match FogVolume of VolumetricFog/ViewSrg.azsli");
++
++        // Matches DeferredFogData of VolumetricFog/ViewSrg.azsli
++        struct DeferredFogConstants
++        {
++            float m_color[3] = {};
++            uint32_t m_mode = 0; // 0 = off
++            float m_startDistance = 0.0f;
++            float m_endDistance = 0.0f;
++            float m_density = 0.0f;
++            float m_depthCurve = 1.0f;
++            float m_height = 0.0f;
++            float m_heightDensity = 0.0f;
++            float m_sunScatter = 0.0f;
++            float m_aerialPerspective = 0.0f;
++        };
++        static_assert(sizeof(DeferredFogConstants) == 48);
++
++        constexpr uint32_t MaxGridSize = 512;
++        constexpr uint32_t FramesToKeepHistory = 64;
++
++        void StoreAcesCg(const Vector3& linearSrgb, float (&result)[3])
++        {
++            const Color color =
++                RPI::TransformColor(Color::CreateFromVector3(linearSrgb), RPI::ColorSpaceId::LinearSRGB, RPI::ColorSpaceId::ACEScg);
++            color.GetAsVector3().StoreToFloat3(result);
++        }
++    } // namespace
++
++    void VolumetricFogFeatureProcessor::Reflect(ReflectContext* context)
++    {
++        if (auto* serializeContext = azrtti_cast<SerializeContext*>(context))
++        {
++            serializeContext->Class<VolumetricFogFeatureProcessor, FeatureProcessor>()->Version(0);
++        }
++    }
++
++    void VolumetricFogFeatureProcessor::Activate()
++    {
++        GpuBufferHandler::Descriptor descriptor;
++        descriptor.m_bufferName = "FogVolumeBuffer";
++        descriptor.m_bufferSrgName = "m_fogVolumes";
++        descriptor.m_elementCountSrgName = "m_fogVolumeCount";
++        descriptor.m_elementSize = sizeof(VolumetricFogVolume);
++        descriptor.m_srgLayout = RPI::RPISystemInterface::Get()->GetViewSrgLayout().get();
++        m_volumeBuffer = GpuBufferHandler(descriptor);
++    }
++
++    void VolumetricFogFeatureProcessor::Deactivate()
++    {
++        m_volumeBuffer.Release();
++        m_history.clear();
++        m_settings = {};
++    }
++
++    void VolumetricFogFeatureProcessor::SetSettings(const VolumetricFogSettings& settings)
++    {
++        m_settings = settings;
++        m_settings.m_gridSize = AZStd::clamp(settings.m_gridSize, 1u, MaxGridSize);
++        m_settings.m_gridDepth = AZStd::clamp(settings.m_gridDepth, 1u, MaxGridSize);
++        m_settings.m_length = AZStd::max(settings.m_length, 0.01f);
++        m_settings.m_detailSpread = AZStd::max(settings.m_detailSpread, 0.01f);
++        m_settings.m_temporalBlend = AZStd::clamp(settings.m_temporalBlend, 0.0f, 0.999f);
++        m_settings.m_anisotropy = AZStd::clamp(settings.m_anisotropy, -0.999f, 0.999f);
++    }
++
++    void VolumetricFogFeatureProcessor::SetVolumes(const AZStd::vector<VolumetricFogVolume>& volumes)
++    {
++        AZStd::vector<VolumetricFogVolume> converted = volumes;
++        for (VolumetricFogVolume& volume : converted)
++        {
++            StoreAcesCg(Vector3::CreateFromFloat3(volume.m_albedo), volume.m_albedo);
++            StoreAcesCg(Vector3::CreateFromFloat3(volume.m_emission), volume.m_emission);
++        }
++        [[maybe_unused]] const bool isUpdated = m_volumeBuffer.UpdateBuffer(converted);
++        AZ_Error("VolumetricFog", isUpdated, "Failed to update the buffer of fog volumes");
++    }
++
++    RHI::Size VolumetricFogFeatureProcessor::GetGridSize(const RPI::View& view) const
++    {
++        const Matrix4x4& viewToClip = view.GetViewToClipMatrix();
++        const float xScale = AZStd::max(Abs(viewToClip.GetElement(0, 0)), 1.0e-6f);
++        const float aspect = AZStd::max(Abs(viewToClip.GetElement(1, 1)) / xScale, 1.0e-6f);
++        // Every aspect gets about the same number of cells.
++        const float ratio = 2.0f * aspect / (aspect + 1.0f);
++        const auto toCells = [](float count)
++        {
++            return static_cast<uint32_t>(AZStd::clamp(count, 1.0f, static_cast<float>(MaxGridSize)));
++        };
++        const float size = static_cast<float>(m_settings.m_gridSize);
++        return RHI::Size(toCells(size * ratio), toCells(size / ratio), m_settings.m_gridDepth);
++    }
++
++    void VolumetricFogFeatureProcessor::SetFogConstants(RPI::View& view)
++    {
++        VolumetricFogConstants constants;
++        if (m_settings.m_enabled)
++        {
++            const RHI::Size gridSize = GetGridSize(view);
++            constants.m_enabled = 1;
++            constants.m_gridSize[0] = gridSize.m_width;
++            constants.m_gridSize[1] = gridSize.m_height;
++            constants.m_gridSize[2] = gridSize.m_depth;
++            constants.m_length = m_settings.m_length;
++            constants.m_detailSpread = m_settings.m_detailSpread;
++            constants.m_frame = m_frame;
++
++            const Matrix4x4& viewToClip = view.GetViewToClipMatrix();
++            const bool isPerspective = viewToClip.GetElement(3, 3) == 0.0f;
++            for (int axis = 0; axis < 2; ++axis)
++            {
++                const float halfSize = 1.0f / AZStd::max(Abs(viewToClip.GetElement(axis, axis)), 1.0e-6f);
++                constants.m_halfSizeNear[axis] = isPerspective ? 0.0f : halfSize;
++                constants.m_halfSizeFar[axis] = isPerspective ? halfSize * m_settings.m_length : halfSize;
++            }
++
++            const auto [history, isNew] = m_history.try_emplace(&view);
++            if (!isNew)
++            {
++                constants.m_temporalBlend = m_settings.m_temporalBlend;
++            }
++            const Matrix4x4 toPreviousView =
++                (isNew ? view.GetWorldToViewMatrix() : history->second.m_worldToView) * view.GetViewToWorldMatrix();
++            for (int row = 0; row < 3; ++row)
++            {
++                toPreviousView.GetRow(row).StoreToFloat4(&constants.m_toPreviousView[row * 4]);
++            }
++            history->second.m_worldToView = view.GetWorldToViewMatrix();
++            history->second.m_lastFrame = m_frame;
++
++            StoreAcesCg(m_settings.m_albedo, constants.m_scattering);
++            constants.m_density = m_settings.m_density;
++            StoreAcesCg(m_settings.m_emission, constants.m_emission);
++            constants.m_anisotropy = m_settings.m_anisotropy;
++            StoreAcesCg(m_settings.m_ambientColor, constants.m_ambientColor);
++            constants.m_skyContribution = m_settings.m_skyContribution;
++            constants.m_ambientInject = m_settings.m_ambientInject;
++            constants.m_skyAffect = m_settings.m_skyAffect;
++        }
++        view.GetShaderResourceGroup()->SetConstant(m_fogIndex, constants);
++    }
++
++    void VolumetricFogFeatureProcessor::SetDeferredFogConstants(const RPI::ViewPtr& view)
++    {
++        DeferredFogConstants constants;
++        auto* postProcess = GetParentScene()->GetFeatureProcessor<PostProcessFeatureProcessor>();
++        PostProcessSettings* postProcessSettings = postProcess ? postProcess->GetLevelSettingsFromView(view) : nullptr;
++        const DeferredFogSettings* fog = postProcessSettings ? postProcessSettings->GetDeferredFogSettings() : nullptr;
++        // The other fog of DeferredFogPass is still only drawn over the finished image.
++        if (fog && fog->GetEnabled() && fog->GetGodotFogShaderOption())
++        {
++            StoreAcesCg(fog->GetFogColor(), constants.m_color);
++            constants.m_mode = fog->GetFogMode() == FogMode::Linear ? 1 : 2;
++            constants.m_startDistance = fog->GetFogStartDistance();
++            constants.m_endDistance = fog->GetFogEndDistance();
++            constants.m_density = fog->GetFogDensity();
++            constants.m_depthCurve = fog->GetGodotDepthCurve();
++            constants.m_height = fog->GetGodotHeight();
++            constants.m_heightDensity = fog->GetGodotHeightDensity();
++            constants.m_sunScatter = fog->GetGodotSunScatter();
++            constants.m_aerialPerspective = fog->GetGodotAerialPerspective();
++        }
++        view->GetShaderResourceGroup()->SetConstant(m_deferredFogIndex, constants);
++    }
++
++    void VolumetricFogFeatureProcessor::RemoveUnusedHistory()
++    {
++        AZStd::erase_if(m_history, [this](const auto& entry)
++            {
++                return m_frame - entry.second.m_lastFrame > FramesToKeepHistory;
++            });
++    }
++
++    void VolumetricFogFeatureProcessor::Render(const RenderPacket& packet)
++    {
++        AZ_PROFILE_SCOPE(RPI, "VolumetricFogFeatureProcessor: Render");
++        ++m_frame;
++        for (const RPI::ViewPtr& view : packet.m_views)
++        {
++            m_volumeBuffer.UpdateSrg(view->GetShaderResourceGroup().get());
++            if (RHI::CheckBitsAny(view->GetUsageFlags(), RPI::View::UsageCamera))
++            {
++                SetFogConstants(*view);
++                SetDeferredFogConstants(view);
++            }
++        }
++        RemoveUnusedHistory();
++    }
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.h
+new file mode 100644
+index 0000000000..4426ec9321
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.h
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/Feature/Utils/GpuBufferHandler.h>
++#include <Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h>
++#include <Atom/RHI.Reflect/ShaderInputNameIndex.h>
++#include <Atom/RHI.Reflect/Size.h>
++#include <Atom/RPI.Public/Base.h>
++#include <AzCore/Math/Matrix4x4.h>
++#include <AzCore/std/containers/unordered_map.h>
++
++namespace AZ::Render
++{
++    //! Gives every camera view the constants of the volumetric fog, and of the regular fog for transparent surfaces.
++    class VolumetricFogFeatureProcessor final : public VolumetricFogFeatureProcessorInterface
++    {
++    public:
++        AZ_CLASS_ALLOCATOR(VolumetricFogFeatureProcessor, SystemAllocator)
++        AZ_RTTI(AZ::Render::VolumetricFogFeatureProcessor, "{5B0C9A34-7D1F-4E0B-8C55-92F1D3A6E870}", VolumetricFogFeatureProcessorInterface);
++
++        static void Reflect(ReflectContext* context);
++
++        void Activate() override;
++        void Deactivate() override;
++        void Render(const RenderPacket& packet) override;
++
++        void SetSettings(const VolumetricFogSettings& settings) override;
++        const VolumetricFogSettings& GetSettings() const override { return m_settings; }
++        void SetVolumes(const AZStd::vector<VolumetricFogVolume>& volumes) override;
++
++        //! The number of cells of the grid for a view.
++        RHI::Size GetGridSize(const RPI::View& view) const;
++
++    private:
++        struct ViewHistory
++        {
++            Matrix4x4 m_worldToView = Matrix4x4::CreateIdentity(); // of the last frame
++            uint32_t m_lastFrame = 0;
++        };
++
++        void SetFogConstants(RPI::View& view);
++        void SetDeferredFogConstants(const RPI::ViewPtr& view);
++        void RemoveUnusedHistory();
++
++        VolumetricFogSettings m_settings;
++        GpuBufferHandler m_volumeBuffer;
++        AZStd::unordered_map<const RPI::View*, ViewHistory> m_history;
++        uint32_t m_frame = 0;
++
++        RHI::ShaderInputNameIndex m_fogIndex = "m_volumetricFog";
++        RHI::ShaderInputNameIndex m_deferredFogIndex = "m_deferredFog";
++    };
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.cpp b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.cpp
+new file mode 100644
+index 0000000000..4eb5cfb0e3
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.cpp
+@@ -0,0 +1,185 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#include <VolumetricFog/VolumetricFogPass.h>
++
++#include <Atom/RPI.Public/Scene.h>
++#include <Atom/RPI.Public/Shader/ShaderResourceGroup.h>
++#include <Atom/RPI.Public/View.h>
++#include <VolumetricFog/VolumetricFogFeatureProcessor.h>
++
++namespace AZ::Render
++{
++    static const VolumetricFogFeatureProcessor* FindVolumetricFog(const RPI::Scene* scene)
++    {
++        return scene ? scene->GetFeatureProcessor<VolumetricFogFeatureProcessor>() : nullptr;
++    }
++
++    // --- VolumetricFogPass ---
++
++    VolumetricFogPass::VolumetricFogPass(const RPI::PassDescriptor& descriptor)
++        : RPI::ComputePass(descriptor)
++    {
++    }
++
++    const VolumetricFogFeatureProcessor* VolumetricFogPass::GetFog() const
++    {
++        return FindVolumetricFog(GetScene());
++    }
++
++    bool VolumetricFogPass::IsEnabled() const
++    {
++        const VolumetricFogFeatureProcessor* fog = GetFog();
++        return ComputePass::IsEnabled() && fog && fog->GetSettings().m_enabled;
++    }
++
++    RHI::Size VolumetricFogPass::GetGridSize() const
++    {
++        const VolumetricFogFeatureProcessor* fog = GetFog();
++        const RPI::ViewPtr view = GetView();
++        return fog && view ? fog->GetGridSize(*view) : RHI::Size(1, 1, 1);
++    }
++
++    void VolumetricFogPass::UpdateImages()
++    {
++        const RHI::Size gridSize = GetGridSize();
++        for (const RPI::Ptr<RPI::PassAttachment>& attachment : m_ownedAttachments)
++        {
++            RHI::ImageDescriptor& image = attachment->m_descriptor.m_image;
++            image.m_dimension = RHI::ImageDimension::Image3D;
++            image.m_format = RHI::Format::R16G16B16A16_FLOAT;
++            image.m_size = gridSize;
++        }
++    }
++
++    void VolumetricFogPass::BuildInternal()
++    {
++        UpdateImages();
++        ComputePass::BuildInternal();
++    }
++
++    void VolumetricFogPass::UpdateConnectedBindings()
++    {
++        // This is called every frame, before the images are created.
++        if (IsEnabled())
++        {
++            UpdateImages();
++        }
++        ComputePass::UpdateConnectedBindings();
++    }
++
++    void VolumetricFogPass::CompileResources(const RHI::FrameGraphCompileContext& context)
++    {
++        const RHI::Size threads = GetThreadCount(GetGridSize());
++        SetTargetThreadCounts(threads.m_width, threads.m_height, threads.m_depth);
++        ComputePass::CompileResources(context);
++    }
++
++    // --- VolumetricFogDensityPass ---
++
++    RPI::Ptr<VolumetricFogDensityPass> VolumetricFogDensityPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew VolumetricFogDensityPass(descriptor);
++    }
++
++    VolumetricFogDensityPass::VolumetricFogDensityPass(const RPI::PassDescriptor& descriptor)
++        : VolumetricFogPass(descriptor)
++    {
++    }
++
++    void VolumetricFogDensityPass::ResetInternal()
++    {
++        m_hasHistory = false; // The next build makes new images.
++        VolumetricFogPass::ResetInternal();
++    }
++
++    void VolumetricFogDensityPass::UpdateImages()
++    {
++        VolumetricFogPass::UpdateImages();
++        RPI::PassAttachmentBinding* history = FindAttachmentBinding(Name("History"));
++        RPI::PassAttachmentBinding* output = FindAttachmentBinding(Name("Output"));
++        if (m_ownedAttachments.size() != 2 || !history || !output)
++        {
++            AZ_Error("VolumetricFogDensityPass", false, "%s needs two images, and the slots History and Output", GetPathName().GetCStr());
++            SetEnabled(false);
++            return;
++        }
++        for (RPI::Ptr<RPI::PassAttachment>& attachment : m_ownedAttachments)
++        {
++            const auto lastImage = attachment->m_importedResource;
++            if (!UpdateImportedAttachmentImage(attachment, RHI::ImageBindFlags::ShaderReadWrite))
++            {
++                SetEnabled(false);
++                return;
++            }
++            m_hasHistory = m_hasHistory && attachment->m_importedResource == lastImage;
++        }
++        output->SetAttachment(m_ownedAttachments[m_outputImage]);
++        history->SetAttachment(m_ownedAttachments[1 - m_outputImage]);
++    }
++
++    void VolumetricFogDensityPass::CompileResources(const RHI::FrameGraphCompileContext& context)
++    {
++        m_shaderResourceGroup->SetConstant(m_hasHistoryIndex, m_hasHistory ? 1u : 0u);
++        VolumetricFogPass::CompileResources(context);
++    }
++
++    void VolumetricFogDensityPass::FrameEndInternal()
++    {
++        m_outputImage = 1 - m_outputImage;
++        m_hasHistory = true;
++        VolumetricFogPass::FrameEndInternal();
++    }
++
++    // --- VolumetricFogFilterPass ---
++
++    RPI::Ptr<VolumetricFogFilterPass> VolumetricFogFilterPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew VolumetricFogFilterPass(descriptor);
++    }
++
++    VolumetricFogFilterPass::VolumetricFogFilterPass(const RPI::PassDescriptor& descriptor)
++        : VolumetricFogPass(descriptor)
++    {
++    }
++
++    bool VolumetricFogFilterPass::IsEnabled() const
++    {
++        return VolumetricFogPass::IsEnabled() && GetFog()->GetSettings().m_filterEnabled;
++    }
++
++    // --- VolumetricFogIntegratePass ---
++
++    RPI::Ptr<VolumetricFogIntegratePass> VolumetricFogIntegratePass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew VolumetricFogIntegratePass(descriptor);
++    }
++
++    VolumetricFogIntegratePass::VolumetricFogIntegratePass(const RPI::PassDescriptor& descriptor)
++        : VolumetricFogPass(descriptor)
++    {
++    }
++
++    // --- VolumetricFogApplyPass ---
++
++    RPI::Ptr<VolumetricFogApplyPass> VolumetricFogApplyPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew VolumetricFogApplyPass(descriptor);
++    }
++
++    VolumetricFogApplyPass::VolumetricFogApplyPass(const RPI::PassDescriptor& descriptor)
++        : RPI::FullscreenTrianglePass(descriptor)
++    {
++    }
++
++    bool VolumetricFogApplyPass::IsEnabled() const
++    {
++        const VolumetricFogFeatureProcessor* fog = FindVolumetricFog(GetScene());
++        return FullscreenTrianglePass::IsEnabled() && fog && fog->GetSettings().m_enabled;
++    }
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.h b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.h
+new file mode 100644
+index 0000000000..35efc253b7
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.h
+@@ -0,0 +1,119 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/RPI.Public/Pass/ComputePass.h>
++#include <Atom/RPI.Public/Pass/FullscreenTrianglePass.h>
++
++namespace AZ::Render
++{
++    class VolumetricFogFeatureProcessor;
++
++    //! A step of the volumetric fog. Its own images get the size of the grid.
++    class VolumetricFogPass : public RPI::ComputePass
++    {
++    public:
++        AZ_RTTI(AZ::Render::VolumetricFogPass, "{C2A6E1B0-3F7D-4B55-A0E9-6D1C8B7F2E94}", RPI::ComputePass);
++        AZ_CLASS_ALLOCATOR(VolumetricFogPass, SystemAllocator);
++        ~VolumetricFogPass() override = default;
++
++        bool IsEnabled() const override;
++
++    protected:
++        explicit VolumetricFogPass(const RPI::PassDescriptor& descriptor);
++
++        void BuildInternal() override;
++        void UpdateConnectedBindings() override;
++        void CompileResources(const RHI::FrameGraphCompileContext& context) override;
++
++        virtual void UpdateImages();
++        //! The threads that the shader needs for this grid
++        virtual RHI::Size GetThreadCount(const RHI::Size& gridSize) const { return gridSize; }
++
++        const VolumetricFogFeatureProcessor* GetFog() const;
++        RHI::Size GetGridSize() const;
++    };
++
++    //! Calculates the light and density of every cell, and keeps them for the next frame.
++    class VolumetricFogDensityPass final : public VolumetricFogPass
++    {
++        AZ_RPI_PASS(VolumetricFogDensityPass);
++
++    public:
++        AZ_RTTI(AZ::Render::VolumetricFogDensityPass, "{7E94D0C5-1B62-4D0E-8F3A-B5C7A9E60D12}", VolumetricFogPass);
++        AZ_CLASS_ALLOCATOR(VolumetricFogDensityPass, SystemAllocator);
++        ~VolumetricFogDensityPass() override = default;
++
++        static RPI::Ptr<VolumetricFogDensityPass> Create(const RPI::PassDescriptor& descriptor);
++
++    private:
++        explicit VolumetricFogDensityPass(const RPI::PassDescriptor& descriptor);
++
++        void ResetInternal() override;
++        void UpdateImages() override;
++        void CompileResources(const RHI::FrameGraphCompileContext& context) override;
++        void FrameEndInternal() override;
++
++        uint32_t m_outputImage = 0; // which of the two images is written in this frame
++        bool m_hasHistory = false;  // whether the other one was written in the last frame
++        RHI::ShaderInputNameIndex m_hasHistoryIndex = "m_hasHistory";
++    };
++
++    class VolumetricFogFilterPass final : public VolumetricFogPass
++    {
++        AZ_RPI_PASS(VolumetricFogFilterPass);
++
++    public:
++        AZ_RTTI(AZ::Render::VolumetricFogFilterPass, "{A81F5C3E-94B7-4A26-B6D8-0F2E7C1D5B43}", VolumetricFogPass);
++        AZ_CLASS_ALLOCATOR(VolumetricFogFilterPass, SystemAllocator);
++        ~VolumetricFogFilterPass() override = default;
++
++        static RPI::Ptr<VolumetricFogFilterPass> Create(const RPI::PassDescriptor& descriptor);
++
++        bool IsEnabled() const override;
++
++    private:
++        explicit VolumetricFogFilterPass(const RPI::PassDescriptor& descriptor);
++    };
++
++    class VolumetricFogIntegratePass final : public VolumetricFogPass
++    {
++        AZ_RPI_PASS(VolumetricFogIntegratePass);
++
++    public:
++        AZ_RTTI(AZ::Render::VolumetricFogIntegratePass, "{3D6B8E71-C0A4-4F9D-95E2-7A1B4C8D0F65}", VolumetricFogPass);
++        AZ_CLASS_ALLOCATOR(VolumetricFogIntegratePass, SystemAllocator);
++        ~VolumetricFogIntegratePass() override = default;
++
++        static RPI::Ptr<VolumetricFogIntegratePass> Create(const RPI::PassDescriptor& descriptor);
++
++    private:
++        explicit VolumetricFogIntegratePass(const RPI::PassDescriptor& descriptor);
++
++        // Every thread goes through a column of cells.
++        RHI::Size GetThreadCount(const RHI::Size& gridSize) const override { return RHI::Size(gridSize.m_width, gridSize.m_height, 1); }
++    };
++
++    //! Draws the fog over the image.
++    class VolumetricFogApplyPass final : public RPI::FullscreenTrianglePass
++    {
++        AZ_RPI_PASS(VolumetricFogApplyPass);
++
++    public:
++        AZ_RTTI(AZ::Render::VolumetricFogApplyPass, "{F4C07B29-5E18-4D3A-A7C6-1E9D2B8F6034}", RPI::FullscreenTrianglePass);
++        AZ_CLASS_ALLOCATOR(VolumetricFogApplyPass, SystemAllocator);
++        ~VolumetricFogApplyPass() override = default;
++
++        static RPI::Ptr<VolumetricFogApplyPass> Create(const RPI::PassDescriptor& descriptor);
++
++        bool IsEnabled() const override;
++
++    private:
++        explicit VolumetricFogApplyPass(const RPI::PassDescriptor& descriptor);
++    };
++} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake b/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
-index 3f1735fb25..ca0990f8d6 100644
+index 3f1735fb25..497204d06e 100644
 --- a/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
 +++ b/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
 @@ -313,6 +313,8 @@ set(FILES
@@ -9047,6 +11312,29 @@ index 3f1735fb25..ca0990f8d6 100644
      Source/SkinnedMesh/SkinnedMeshComputePass.cpp
      Source/SkinnedMesh/SkinnedMeshComputePass.h
      Source/SkinnedMesh/SkinnedMeshDispatchItem.cpp
+@@ -333,6 +335,10 @@ set(FILES
+     Source/SkinnedMesh/SkinnedMeshVertexStreamProperties.h
+     Source/SkyBox/SkyBoxFeatureProcessor.cpp
+     Source/SkyBox/SkyBoxFeatureProcessor.h
++    Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp
++    Source/VolumetricFog/VolumetricFogFeatureProcessor.h
++    Source/VolumetricFog/VolumetricFogPass.cpp
++    Source/VolumetricFog/VolumetricFogPass.h
+     Source/SplashScreen/SplashScreenFeatureProcessor.cpp
+     Source/SplashScreen/SplashScreenFeatureProcessor.h
+     Source/SplashScreen/SplashScreenPass.cpp
+diff --git a/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake b/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake
+index 06733c2284..844b4241cc 100644
+--- a/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake
++++ b/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake
+@@ -136,6 +136,7 @@ set(FILES
+     Include/Atom/Feature/SkinnedMesh/SkinnedMeshStatsBus.h
+     Include/Atom/Feature/SkinnedMesh/SkinnedMeshVertexStreams.h
+     Include/Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h
++    Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
+     Include/Atom/Feature/SkyBox/SkyBoxFogBus.h
+     Include/Atom/Feature/SkyBox/SkyBoxFogSettings.h
+     Include/Atom/Feature/SkyBox/SkyboxConstants.h
 diff --git a/Gems/Atom/Feature/Common/Registry/material_pipelines.setreg b/Gems/Atom/Feature/Common/Registry/material_pipelines.setreg
 index 2a31b2d7a3..7f1c3f2c57 100644
 --- a/Gems/Atom/Feature/Common/Registry/material_pipelines.setreg

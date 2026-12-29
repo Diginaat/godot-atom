@@ -659,11 +659,12 @@ bool SceneHost::Init(RPI::Scene& scene, std::string& error)
     m_displayMapperFp = scene.GetFeatureProcessor<Render::DisplayMapperFeatureProcessorInterface>();
     m_reflectionsFp = scene.GetFeatureProcessor<Render::SpecularReflectionsFeatureProcessorInterface>();
     m_probeFp = scene.GetFeatureProcessor<ProbeFp>();
+    m_fogFp = scene.GetFeatureProcessor<Render::VolumetricFogFeatureProcessorInterface>();
     auto* postFp = scene.GetFeatureProcessor<Render::PostProcessFeatureProcessorInterface>();
     // The producer keeps its settings under the same id.
     m_postSettings = postFp ? postFp->GetOrCreateSettingsInterface(EntityId(1)) : nullptr;
     if (!m_meshFp || !m_skinFp || !m_directionalFp || !m_pointFp || !m_diskFp || !m_quadFp || !m_iblFp || !m_skyFp || !m_displayMapperFp || !m_reflectionsFp ||
-        !m_probeFp || !m_postSettings)
+        !m_probeFp || !m_fogFp || !m_postSettings)
     {
         error = "a feature processor needed by the host scene is not available";
         return false;
@@ -1004,6 +1005,13 @@ static void SetBlending(RPI::Material& material, uint32_t flags)
         return;
     }
     const Name transparent("transparent");
+    // Has to match TransparentBlending of TransparentFog.azsli.
+    constexpr uint32_t mix = 0;
+    constexpr uint32_t add = 1;
+    constexpr uint32_t multiply = 2;
+    const bool adds = (flags & (SPEED_ATOM_MATERIAL_ADD | SPEED_ATOM_MATERIAL_SUBTRACT)) != 0;
+    const uint32_t blending = adds ? add : (flags & SPEED_ATOM_MATERIAL_MULTIPLY) != 0 ? multiply : mix;
+    material.SetSystemShaderOption(Name("o_transparentBlending"), RPI::ShaderOptionValue{ blending });
     material.ForAllShaderItemsWriteable(
         [&](RPI::ShaderCollection::Item& item)
         {
@@ -2102,6 +2110,7 @@ void SceneHost::ApplyLocalLight(LightEntry& entry)
         m_pointFp->SetRgbIntensity(entry.point, Render::PhotometricColor<Render::PhotometricUnit::Candela>(intensity));
         m_pointFp->SetBulbRadius(entry.point, radius);
         m_pointFp->SetLightingChannelMask(entry.point, light.layers);
+        m_pointFp->SetAffectsGIFactor(entry.point, light.fog_energy);
     }
     else if (entry.disk.IsValid())
     {
@@ -2111,6 +2120,7 @@ void SceneHost::ApplyLocalLight(LightEntry& entry)
         m_diskFp->SetAttenuationRadius(entry.disk, range);
         m_diskFp->SetDiskRadius(entry.disk, radius);
         m_diskFp->SetLightingChannelMask(entry.disk, light.layers);
+        m_diskFp->SetAffectsGIFactor(entry.disk, light.fog_energy);
         m_diskFp->SetConeAngles(entry.disk, light.cone_inner, light.cone_outer);
     }
 }
@@ -2252,7 +2262,7 @@ SpeedAtomStatus SceneHost::SetLight(uint64_t id, const SpeedAtomSceneLight& ligh
         !AllFinite(light.cascade_ends, 4) || !AllFinite(&light.angular_diameter, 1) || !AllFinite(&light.shadow_bias, 1) ||
         !AllFinite(&light.shadow_normal_bias, 1) || !AllFinite(light.intensity, 3) || !AllFinite(light.position, 3) ||
         !AllFinite(light.direction, 3) || !AllFinite(&light.range, 1) || !AllFinite(&light.radius, 1) || !AllFinite(&light.cone_inner, 1) ||
-        !AllFinite(&light.cone_outer, 1) || !AllFinite(&light.shadow_distance, 1))
+        !AllFinite(&light.cone_outer, 1) || !AllFinite(&light.shadow_distance, 1) || !AllFinite(&light.fog_energy, 1) || light.fog_energy < 0.0f)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid light description");
     }
@@ -2299,6 +2309,7 @@ SpeedAtomStatus SceneHost::SetLight(uint64_t id, const SpeedAtomSceneLight& ligh
         m_directionalFp->SetNormalShadowBias(entry.directional, 2.5f * light.shadow_normal_bias);
         m_directionalFp->SetAngularDiameter(entry.directional, light.angular_diameter);
         m_directionalFp->SetLightingChannelMask(entry.directional, light.layers);
+        m_directionalFp->SetAffectsGIFactor(entry.directional, light.fog_energy);
         m_directionalFp->SetDirection(entry.directional, direction);
         m_directionalFp->SetRgbIntensity(entry.directional, Render::PhotometricColor<Render::PhotometricUnit::Lux>(intensity));
         m_directionalFp->SetShadowFarClipDistance(entry.directional, AZStd::max(light.shadow_distance, 1.0f));
@@ -2327,6 +2338,7 @@ SpeedAtomStatus SceneHost::SetLight(uint64_t id, const SpeedAtomSceneLight& ligh
             quad.m_halfWidth = AZStd::max(light.size[0], kMinLightRadius) * 0.5f;
             quad.m_halfHeight = AZStd::max(light.size[1], kMinLightRadius) * 0.5f;
             quad.m_lightingChannelMask = light.layers;
+            quad.m_affectsGIFactor = light.fog_energy;
             m_quadFp->SetQuadData(entry.quad, quad);
             m_quadFp->SetRgbIntensity(entry.quad, Render::PhotometricColor<Render::PhotometricUnit::Nit>(intensity));
         }
@@ -2843,6 +2855,82 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
     m_postSettings->OnConfigChanged();
     return SPEED_ATOM_OK;
 }
+
+SpeedAtomStatus SceneHost::SetVolumetricFog(const SpeedAtomSceneVolumetricFog& fog)
+{
+    Render::VolumetricFogSettings settings;
+    if (!fog.enabled)
+    {
+        m_fogFp->SetSettings(settings);
+        m_fogFp->SetVolumes({});
+        return SPEED_ATOM_OK;
+    }
+    constexpr uint32_t maxGrid = 512;
+    const float values[] = { fog.length, fog.detail_spread, fog.temporal_blend, fog.density, fog.anisotropy, fog.ambient_inject,
+        fog.sky_contribution, fog.sky_affect };
+    if (!AllFinite(values, AZ_ARRAY_SIZE(values)) || !AllFinite(fog.albedo, 3) || !AllFinite(fog.emission, 3) || !AllFinite(fog.ambient, 3) ||
+        fog.length <= 0.0f || fog.detail_spread <= 0.0f || fog.density < 0.0f || fog.ambient_inject < 0.0f || fog.grid_size == 0 ||
+        fog.grid_size > maxGrid || fog.grid_depth == 0 || fog.grid_depth > maxGrid || fog.volume_count > SPEED_ATOM_SCENE_MAX_FOG_VOLUMES ||
+        (fog.volume_count > 0 && fog.volumes == nullptr))
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid volumetric fog description");
+    }
+
+    AZStd::vector<Render::VolumetricFogVolume> volumes;
+    volumes.reserve(fog.volume_count);
+    for (uint32_t i = 0; i < fog.volume_count; ++i)
+    {
+        const SpeedAtomSceneFogVolume& source = fog.volumes[i];
+        const float numbers[] = { source.radius, source.density, source.height_falloff, source.edge_fade };
+        if (source.struct_size != sizeof(source) || source.shape > SPEED_ATOM_FOG_WORLD || !AllFinite(source.world_to_local, 12) ||
+            !AllFinite(source.center, 3) || !AllFinite(source.size, 3) || !AllFinite(source.albedo, 3) || !AllFinite(source.emission, 3) ||
+            !AllFinite(numbers, AZ_ARRAY_SIZE(numbers)) || source.edge_fade < 0.0f || source.size[0] <= 0.0f || source.size[1] <= 0.0f ||
+            source.size[2] <= 0.0f)
+        {
+            return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid fog volume");
+        }
+        Render::VolumetricFogVolume& volume = volumes.emplace_back();
+        static_assert(int(SPEED_ATOM_FOG_ELLIPSOID) == int(Render::VolumetricFogShape::Ellipsoid) && int(SPEED_ATOM_FOG_WORLD) == int(Render::VolumetricFogShape::World));
+        volume.m_shape = static_cast<Render::VolumetricFogShape>(source.shape);
+        for (int row = 0; row < 3; ++row)
+        {
+            // A position (x, y, z) of Atom is (x, z, -y) in the host's world.
+            const float* from = &source.world_to_local[row * 4];
+            float* to = &volume.m_worldToLocal[row * 4];
+            to[0] = from[0];
+            to[1] = -from[2];
+            to[2] = from[1];
+            to[3] = from[3];
+        }
+        ToAtom(source.center[0], source.center[1], source.center[2]).StoreToFloat3(volume.m_center);
+        volume.m_radius = source.radius;
+        volume.m_density = source.density;
+        volume.m_heightFalloff = source.height_falloff;
+        volume.m_edgeFade = source.edge_fade;
+        std::memcpy(volume.m_size, source.size, sizeof(source.size));
+        std::memcpy(volume.m_albedo, source.albedo, sizeof(source.albedo));
+        std::memcpy(volume.m_emission, source.emission, sizeof(source.emission));
+    }
+
+    settings.m_enabled = true;
+    settings.m_filterEnabled = fog.filter != 0;
+    settings.m_gridSize = fog.grid_size;
+    settings.m_gridDepth = fog.grid_depth;
+    settings.m_length = fog.length;
+    settings.m_detailSpread = fog.detail_spread;
+    settings.m_temporalBlend = fog.temporal_blend;
+    settings.m_density = fog.density;
+    settings.m_albedo = Vector3::CreateFromFloat3(fog.albedo);
+    settings.m_emission = Vector3::CreateFromFloat3(fog.emission);
+    settings.m_anisotropy = fog.anisotropy;
+    settings.m_ambientColor = Vector3::CreateFromFloat3(fog.ambient);
+    settings.m_ambientInject = fog.ambient_inject;
+    settings.m_skyContribution = fog.sky_contribution;
+    settings.m_skyAffect = fog.sky_affect;
+    m_fogFp->SetSettings(settings);
+    m_fogFp->SetVolumes(volumes);
+    return SPEED_ATOM_OK;
+}
 namespace
 {
     // Runs a scene call with the checks every entry point shares; no exception crosses the C boundary.
@@ -3012,6 +3100,11 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_set(void* ins
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post_effects_set(void* instance, const SpeedAtomScenePostEffects* effects)
 {
     return Call(instance, 1, HasSize(effects), [&](SceneHost& host) { return host.SetPostEffects(*effects); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_volumetric_fog_set(void* instance, const SpeedAtomSceneVolumetricFog* fog)
+{
+    return Call(instance, 1, HasSize(fog), [&](SceneHost& host) { return host.SetVolumetricFog(*fog); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_sky_create(void* instance, SpeedAtomSceneSkyImages* images)

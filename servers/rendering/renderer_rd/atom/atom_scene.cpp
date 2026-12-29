@@ -88,6 +88,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_light_remove) light_remove = nullptr;
 	decltype(&speed_atom_scene_environment_set) environment_set = nullptr;
 	decltype(&speed_atom_scene_post_effects_set) post_effects_set = nullptr;
+	decltype(&speed_atom_scene_volumetric_fog_set) volumetric_fog_set = nullptr;
 };
 
 static void _store_color(const Color &p_color, float p_scale, float *r_to) {
@@ -144,7 +145,8 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->light_set, "speed_atom_scene_light_set") ||
 			!_load(p_bridge, api->light_remove, "speed_atom_scene_light_remove") ||
 			!_load(p_bridge, api->environment_set, "speed_atom_scene_environment_set") ||
-			!_load(p_bridge, api->post_effects_set, "speed_atom_scene_post_effects_set")) {
+			!_load(p_bridge, api->post_effects_set, "speed_atom_scene_post_effects_set") ||
+			!_load(p_bridge, api->volumetric_fog_set, "speed_atom_scene_volumetric_fog_set")) {
 		memdelete(api);
 		ERR_FAIL_V_MSG(nullptr, vformat("The Atom library has no scene interface of version %d.", SPEED_ATOM_SCENE_VERSION));
 	}
@@ -1492,6 +1494,7 @@ void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const V
 	const float cos_half = 1.0f - Math::pow(0.5f, MAX(param(RSE::LIGHT_PARAM_SPOT_ATTENUATION), 0.001f)) * (1.0f - cos_outer);
 	description.cone_inner = Math::acos(CLAMP(2.0f * cos_half - cos_outer, cos_outer, 1.0f));
 	description.layers = storage->light_get_cull_mask(light);
+	description.fog_energy = MAX(param(RSE::LIGHT_PARAM_VOLUMETRIC_FOG_ENERGY), 0.0f);
 
 	// Godot's plain energy is the light reflected by a white surface, so a light of energy 1 is pi lux.
 	float energy = param(RSE::LIGHT_PARAM_ENERGY) * p_exposure * (physical ? param(RSE::LIGHT_PARAM_INTENSITY) : float(Math::PI));
@@ -1763,6 +1766,78 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 	}
 	if (_replace_if_changed(post_effects, description)) {
 		_check(api->post_effects_set(api->instance, &description), "set of post effects");
+	}
+}
+
+void AtomScene::set_volumetric_fog(const AtomVolumetricFog &p_fog) {
+	if (!sync_lighting) {
+		return;
+	}
+	SpeedAtomSceneVolumetricFog description = {};
+	description.struct_size = sizeof(description);
+	LocalVector<SpeedAtomSceneFogVolume> volumes;
+	if (p_fog.enabled) {
+		description.enabled = 1;
+		description.filter = p_fog.filter ? 1 : 0;
+		description.grid_size = CLAMP(p_fog.grid_size, 1u, 512u);
+		description.grid_depth = CLAMP(p_fog.grid_depth, 1u, 512u);
+		description.length = MAX(p_fog.length, 0.01f);
+		description.detail_spread = MAX(p_fog.detail_spread, 0.01f);
+		description.temporal_blend = p_fog.temporal_blend;
+		description.density = MAX(p_fog.density, 0.0f);
+		_store_color(p_fog.albedo, 1.0, description.albedo);
+		_store_color(p_fog.emission, 1.0, description.emission);
+		description.anisotropy = p_fog.anisotropy;
+		_store_color(p_fog.ambient, 1.0, description.ambient);
+		description.ambient_inject = MAX(p_fog.ambient_inject, 0.0f);
+		description.sky_contribution = p_fog.sky_contribution;
+		description.sky_affect = p_fog.sky_affect;
+		for (const AtomFogVolume &volume : p_fog.volumes) {
+			if (volumes.size() == SPEED_ATOM_SCENE_MAX_FOG_VOLUMES) {
+				WARN_PRINT_ONCE("Atom shows only a part of the fog volumes.");
+				break;
+			}
+			const Vector3 size = volume.size.maxf(0.001);
+			if (Math::is_zero_approx(volume.transform.basis.determinant())) {
+				continue; // It has no volume.
+			}
+			static_assert(int(SPEED_ATOM_FOG_ELLIPSOID) == RSE::FOG_VOLUME_SHAPE_ELLIPSOID && int(SPEED_ATOM_FOG_CONE) == RSE::FOG_VOLUME_SHAPE_CONE && int(SPEED_ATOM_FOG_CYLINDER) == RSE::FOG_VOLUME_SHAPE_CYLINDER && int(SPEED_ATOM_FOG_BOX) == RSE::FOG_VOLUME_SHAPE_BOX && int(SPEED_ATOM_FOG_WORLD) == RSE::FOG_VOLUME_SHAPE_WORLD);
+			SpeedAtomSceneFogVolume target = {};
+			target.struct_size = sizeof(target);
+			target.shape = volume.shape;
+			const Transform3D inverse = volume.transform.affine_inverse();
+			for (int row = 0; row < 3; row++) {
+				for (int column = 0; column < 3; column++) {
+					target.world_to_local[row * 4 + column] = inverse.basis.rows[row][column];
+				}
+				target.world_to_local[row * 4 + 3] = inverse.origin[row];
+			}
+			_store_vector(volume.transform.origin, target.center);
+			const AABB bounds = Transform3D(volume.transform.basis, Vector3()).xform(AABB(-size * 0.5, size));
+			target.radius = bounds.size.length() * 0.5;
+			_store_vector(size, target.size);
+			target.density = volume.density;
+			_store_color(volume.albedo, 1.0, target.albedo);
+			target.height_falloff = volume.height_falloff;
+			_store_color(volume.emission, 1.0, target.emission);
+			target.edge_fade = MAX(volume.edge_fade, 0.0f);
+			volumes.push_back(target);
+		}
+		description.volume_count = volumes.size();
+	}
+
+	// The pointer to the volumes differs every time, so it is not part of what is compared.
+	const int64_t volumes_size = int64_t(volumes.size()) * sizeof(SpeedAtomSceneFogVolume);
+	Vector<uint8_t> state;
+	state.resize(sizeof(description) + volumes_size);
+	memcpy(state.ptrw(), &description, sizeof(description));
+	if (volumes_size > 0) {
+		memcpy(state.ptrw() + sizeof(description), volumes.ptr(), volumes_size);
+	}
+	if (state != volumetric_fog) {
+		volumetric_fog = state;
+		description.volumes = volumes.ptr();
+		_check(api->volumetric_fog_set(api->instance, &description), "volumetric fog");
 	}
 }
 

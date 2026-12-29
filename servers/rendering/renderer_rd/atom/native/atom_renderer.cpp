@@ -219,6 +219,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         "AZ::Render::ReflectionProbeFeatureProcessor",
         "AZ::Render::SpecularReflectionsFeatureProcessor",
         "AZ::Render::SMAAFeatureProcessor",
+        "AZ::Render::VolumetricFogFeatureProcessor",
     };
 
     // Ambient light and the view through the windows. Products of Atom_Feature_Common / the asset project.

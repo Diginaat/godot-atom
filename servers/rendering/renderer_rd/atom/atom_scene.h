@@ -108,6 +108,36 @@ struct AtomPostEffects {
 	float fog_background = 0.0; // Zero with a sky, which Godot draws with fog.
 };
 
+struct AtomFogVolume {
+	RSE::FogVolumeShape shape = RSE::FOG_VOLUME_SHAPE_BOX;
+	Transform3D transform;
+	Vector3 size;
+	float density = 1.0;
+	Color albedo = Color(1, 1, 1); // Linear, like the other colors.
+	Color emission = Color(0, 0, 0);
+	float height_falloff = 0.0;
+	float edge_fade = 0.0;
+};
+
+struct AtomVolumetricFog {
+	bool enabled = false;
+	bool filter = true;
+	uint32_t grid_size = 64;
+	uint32_t grid_depth = 64;
+	float length = 64.0;
+	float detail_spread = 2.0;
+	float temporal_blend = 0.0; // Zero without reprojection.
+	float density = 0.0;
+	Color albedo;
+	Color emission; // With energy.
+	float anisotropy = 0.0;
+	Color ambient;
+	float ambient_inject = 0.0; // With the energy of the ambient light.
+	float sky_contribution = 0.0;
+	float sky_affect = 0.0;
+	LocalVector<AtomFogVolume> volumes;
+};
+
 // Mirrors one Godot scenario into Atom's scene: meshes, materials, textures, lights and the environment.
 // Only what changed is sent. Everything here must be called on the rendering thread.
 class AtomScene {
@@ -246,6 +276,7 @@ class AtomScene {
 	HashMap<RID, LightEntry> lights;
 	Vector<uint8_t> environment;
 	Vector<uint8_t> post_effects;
+	Vector<uint8_t> volumetric_fog;
 	RID color_correction;
 	uint64_t color_correction_id = 0; // 0 = none, or it could not be converted.
 	uint64_t next_texture_id = 1;
@@ -315,6 +346,7 @@ public:
 
 	// Call after sync.
 	void set_post_effects(const AtomPostEffects &p_effects);
+	void set_volumetric_fog(const AtomVolumetricFog &p_fog);
 
 	~AtomScene();
 };

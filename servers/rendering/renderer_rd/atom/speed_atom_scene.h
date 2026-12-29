@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 17u
+#define SPEED_ATOM_SCENE_VERSION 18u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -261,6 +261,7 @@ typedef struct SpeedAtomSceneLight {
     float angular_diameter; /* degrees; directional */
     float shadow_bias;        /* scale of the default biases; directional. 1 = default */
     float shadow_normal_bias;
+    float fog_energy;         /* how much the light shows in volumetric fog; 1 = as bright as it is, 0 = not */
 } SpeedAtomSceneLight;
 
 enum SpeedAtomSkySource {
@@ -374,6 +375,53 @@ typedef struct SpeedAtomScenePostEffects {
     float reflections_fade_out;
     float reflections_depth_tolerance; /* metres; above 0 */
 } SpeedAtomScenePostEffects;
+
+enum SpeedAtomFogShape {
+    SPEED_ATOM_FOG_ELLIPSOID = 0,
+    SPEED_ATOM_FOG_CONE = 1,
+    SPEED_ATOM_FOG_CYLINDER = 2,
+    SPEED_ATOM_FOG_BOX = 3,
+    SPEED_ATOM_FOG_WORLD = 4 /* everywhere */
+};
+
+#define SPEED_ATOM_SCENE_MAX_FOG_VOLUMES 4096u
+
+/* Adds volumetric fog to a place, or removes it when the density is negative. */
+typedef struct SpeedAtomSceneFogVolume {
+    uint32_t struct_size;
+    uint32_t shape;           /* SpeedAtomFogShape */
+    float world_to_local[12]; /* the rows of a 3x4 matrix */
+    float center[3];          /* in the world */
+    float radius;             /* metres; of a sphere around the volume */
+    float size[3];            /* in local space, > 0 */
+    float density;            /* per metre */
+    float albedo[3];
+    float height_falloff;     /* the density halves this many times for every metre above the center */
+    float emission[3];
+    float edge_fade;          /* not negative; 0 for a hard edge */
+} SpeedAtomSceneFogVolume;
+
+/* Fog that is lit by the lights, calculated in a grid in front of the camera. */
+typedef struct SpeedAtomSceneVolumetricFog {
+    uint32_t struct_size;
+    uint32_t enabled;         /* the rest is not used when this is 0 */
+    uint32_t filter;          /* 1 = blur the grid */
+    uint32_t grid_size;       /* 1..512; the average of its width and height in cells */
+    uint32_t grid_depth;      /* 1..512 */
+    float length;             /* metres; > 0 */
+    float detail_spread;      /* > 0; higher gives smaller cells near the camera */
+    float temporal_blend;     /* 0..1; the part of the last frame that is kept */
+    float density;            /* per metre, not negative */
+    float albedo[3];
+    float emission[3];
+    float anisotropy;         /* -1..1 */
+    float ambient[3];
+    float ambient_inject;     /* the strength of the ambient light in the fog; not negative */
+    float sky_contribution;   /* 0..1; the part of that light that comes from the sky */
+    float sky_affect;         /* 0..1; how much fog covers the background */
+    uint32_t volume_count;    /* 0..SPEED_ATOM_SCENE_MAX_FOG_VOLUMES */
+    const SpeedAtomSceneFogVolume* volumes;
+} SpeedAtomSceneVolumetricFog;
 
 /* Atom samples reflections with this mip for the highest roughness, 1.0; lower ones scale linearly. */
 #define SPEED_ATOM_SKY_ROUGHEST_MIP 5u
@@ -489,6 +537,9 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_envi
 /* Applies to all viewports. Until the first call Atom's ACES is used with an exposure of 1. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post_effects_set(
     void* instance, const SpeedAtomScenePostEffects* effects);
+/* Applies to all viewports. There is no volumetric fog until the first call. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_volumetric_fog_set(
+    void* instance, const SpeedAtomSceneVolumetricFog* fog);
 #define SPEED_ATOM_AA_TAA 0x1u  /* with sharpening */
 #define SPEED_ATOM_AA_SMAA 0x2u
 /* Applies to the following frames of one viewport. msaa_samples is 1, 2, 4 or 8; Atom has one number of samples for all

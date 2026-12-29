@@ -18,6 +18,7 @@
 #include <Atom/Feature/SkinnedMesh/SkinnedMeshInputBuffers.h>
 #include <Atom/RPI.Reflect/Model/MorphTargetMetaAsset.h>
 #include <Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h>
+#include <Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Culling.h>
 #include <Atom/RPI.Public/Image/StreamingImage.h>
 #include <Atom/RPI.Public/Buffer/Buffer.h>
@@ -84,6 +85,7 @@ public:
     void RemoveLight(uint64_t id);
     SpeedAtomStatus SetEnvironment(const SpeedAtomSceneEnvironment& environment);
     SpeedAtomStatus SetPostEffects(const SpeedAtomScenePostEffects& effects);
+    SpeedAtomStatus SetVolumetricFog(const SpeedAtomSceneVolumetricFog& fog);
     SpeedAtomStatus CreateSky(SpeedAtomSceneSkyImages& images);
     SpeedAtomStatus CreateProbeImage(uint64_t id, uint32_t size, uint64_t& handle);
     SpeedAtomStatus SetProbe(uint64_t id, const SpeedAtomSceneReflectionProbe& probe);
@@ -272,6 +274,7 @@ private:
     AZ::Render::DisplayMapperFeatureProcessorInterface* m_displayMapperFp = nullptr;
     AZ::Render::SpecularReflectionsFeatureProcessorInterface* m_reflectionsFp = nullptr;
     ProbeFp* m_probeFp = nullptr;
+    AZ::Render::VolumetricFogFeatureProcessorInterface* m_fogFp = nullptr;
     AZ::Render::PostProcessSettingsInterface* m_postSettings = nullptr;
     float m_autoExposureSpeed = 0.0f; // 0 = off
     uint32_t m_autoExposureJumpFrames = 0;

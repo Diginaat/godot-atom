@@ -33,6 +33,8 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "servers/rendering/renderer_compositor.h"
+#include "servers/rendering/renderer_rd/environment/fog.h"
+#include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_server_default.h"
@@ -203,9 +205,6 @@ AtomPostEffects RenderAtom::_get_post_effects(RID p_environment, RID p_camera_at
 			result.fog_background = environment_get_fog_sky_affect(p_environment);
 		}
 	}
-	if (environment_get_volumetric_fog_enabled(p_environment)) {
-		WARN_PRINT_ONCE("Atom does not support volumetric fog yet.");
-	}
 	result.adjustments = environment_get_adjustments_enabled(p_environment);
 	if (result.adjustments) {
 		result.brightness = environment_get_adjustments_brightness(p_environment);
@@ -214,6 +213,83 @@ AtomPostEffects RenderAtom::_get_post_effects(RID p_environment, RID p_camera_at
 		result.color_correction = environment_get_color_correction(p_environment);
 		result.color_correction_1d = result.color_correction.is_valid() && environment_get_use_1d_color_correction(p_environment);
 	}
+	return result;
+}
+
+// Reads the settings of a FogMaterial. Returns false for a shader that Atom cannot run.
+static bool _get_fog_material(RID p_material, AtomFogVolume &r_volume) {
+	RendererRD::MaterialStorage *storage = RendererRD::MaterialStorage::get_singleton();
+	if (!p_material.is_valid() || !storage->material_get_data(p_material, RendererRD::MaterialStorage::SHADER_TYPE_FOG)) {
+		return true; // Godot uses plain fog without a material.
+	}
+	const Variant height_falloff = storage->material_get_param(p_material, SNAME("height_falloff"));
+	const Variant edge_fade = storage->material_get_param(p_material, SNAME("edge_fade"));
+	if (height_falloff.get_type() != Variant::FLOAT || edge_fade.get_type() != Variant::FLOAT) {
+		return false;
+	}
+	r_volume.density = storage->material_get_param(p_material, SNAME("density"));
+	r_volume.albedo = Color(storage->material_get_param(p_material, SNAME("albedo"))).srgb_to_linear();
+	r_volume.emission = Color(storage->material_get_param(p_material, SNAME("emission"))).srgb_to_linear();
+	r_volume.height_falloff = height_falloff;
+	r_volume.edge_fade = edge_fade;
+	if (RID(storage->material_get_param(p_material, SNAME("density_texture"))).is_valid()) {
+		WARN_PRINT_ONCE("Atom does not support the density texture of FogMaterial yet.");
+	}
+	return true;
+}
+
+AtomVolumetricFog RenderAtom::_get_volumetric_fog(const RenderDataRD *p_render_data, const AtomEnvironment &p_atom_environment) const {
+	AtomVolumetricFog result;
+	const RID environment = p_render_data->environment;
+	if (!is_environment(environment) || !environment_get_volumetric_fog_enabled(environment)) {
+		return result;
+	}
+	if (p_render_data->fog_volumes) {
+		const RendererRD::Fog *fog = RendererRD::Fog::get_singleton();
+		for (uint64_t i = 0; i < p_render_data->fog_volumes->size(); i++) {
+			const RID instance = (*p_render_data->fog_volumes)[i];
+			const RID base = fog->fog_volume_instance_get_volume(instance);
+			AtomFogVolume volume;
+			volume.shape = fog->fog_volume_get_shape(base);
+			volume.transform = fog->fog_volume_instance_get_transform(instance);
+			volume.size = fog->fog_volume_get_size(base);
+			if (!_get_fog_material(fog->fog_volume_get_material(base), volume)) {
+				WARN_PRINT_ONCE("Atom does not support fog shaders yet. Use a FogMaterial instead.");
+				continue;
+			}
+			if (volume.density != 0.0f) {
+				result.volumes.push_back(volume);
+			}
+		}
+	}
+	result.density = environment_get_volumetric_fog_density(environment);
+	// The game can leave it on all the time and only set a density when there is fog.
+	if (result.density <= 0.0f && result.volumes.is_empty()) {
+		return result;
+	}
+	result.enabled = true;
+	result.filter = get_volumetric_fog_filter_active();
+	result.grid_size = get_volumetric_fog_size();
+	result.grid_depth = get_volumetric_fog_depth();
+	result.length = environment_get_volumetric_fog_length(environment);
+	result.detail_spread = environment_get_volumetric_fog_detail_spread(environment);
+	if (environment_get_volumetric_fog_temporal_reprojection(environment)) {
+		result.temporal_blend = environment_get_volumetric_fog_temporal_reprojection_amount(environment);
+		RenderingServerDefault::redraw_request(); // The fog gets better with every frame.
+	}
+	result.albedo = environment_get_volumetric_fog_scattering(environment).srgb_to_linear();
+	result.emission = environment_get_volumetric_fog_emission(environment).srgb_to_linear() * environment_get_volumetric_fog_emission_energy(environment);
+	result.anisotropy = environment_get_volumetric_fog_anisotropy(environment);
+	result.ambient_inject = environment_get_volumetric_fog_ambient_inject(environment);
+	if (p_atom_environment.reflection_sky_mix > 0.0) {
+		result.ambient = environment_get_ambient_light(environment).srgb_to_linear();
+		result.ambient_inject *= environment_get_ambient_light_energy(environment);
+		result.sky_contribution = environment_get_ambient_sky_contribution(environment);
+	} else {
+		// The fog takes the sky from the reflections. Without it, it gets the same ambient color as the objects.
+		result.ambient = p_atom_environment.ambient;
+	}
+	result.sky_affect = environment_get_volumetric_fog_sky_affect(environment);
 	return result;
 }
 
@@ -260,6 +336,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		return false;
 	}
 	atom_scene->set_post_effects(_get_post_effects(p_render_data->environment, p_render_data->camera_attributes, rb->get_use_debanding(), camera.z_far));
+	atom_scene->set_volumetric_fog(_get_volumetric_fog(p_render_data, environment));
 	if (atom_sky && environment.sky.is_valid()) {
 		atom_sky->draw(sky, p_render_data, environment, time, frame);
 	}
