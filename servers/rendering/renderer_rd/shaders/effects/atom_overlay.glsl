@@ -27,8 +27,9 @@ layout(location = 0) out vec4 frag_color;
 
 // Puts Atom's image and depth into the buffers that Godot draws the overlay in.
 void main() {
-	vec3 color = textureLod(source_color, uv_interp, 0.0).rgb;
+	vec4 source = textureLod(source_color, uv_interp, 0.0);
+	vec3 color = source.rgb;
 	color = mix(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92, lessThan(color, vec3(0.04045)));
-	frag_color = vec4(color, 1.0);
+	frag_color = vec4(color, source.a);
 	gl_FragDepth = textureLod(source_depth, uv_interp, 0.0).r;
 }

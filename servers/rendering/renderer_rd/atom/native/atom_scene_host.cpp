@@ -1074,11 +1074,17 @@ static void SetBlending(RPI::Material& material, uint32_t flags)
             {
                 blend.m_blendDest = RHI::BlendFactor::One;
                 blend.m_blendOp = (flags & SPEED_ATOM_MATERIAL_ADD) ? RHI::BlendOp::Add : RHI::BlendOp::SubtractReverse;
+                // The same alpha as in Godot.
+                blend.m_blendAlphaSource = RHI::BlendFactor::AlphaSource;
+                blend.m_blendAlphaDest = RHI::BlendFactor::One;
+                blend.m_blendAlphaOp = blend.m_blendOp;
             }
             else if (flags & SPEED_ATOM_MATERIAL_MULTIPLY)
             {
                 blend.m_blendSource = RHI::BlendFactor::ColorDest;
                 blend.m_blendDest = RHI::BlendFactor::Zero;
+                blend.m_blendAlphaSource = RHI::BlendFactor::AlphaDest;
+                blend.m_blendAlphaDest = RHI::BlendFactor::Zero;
             }
             if (flags & SPEED_ATOM_MATERIAL_NO_DEPTH_TEST)
             {

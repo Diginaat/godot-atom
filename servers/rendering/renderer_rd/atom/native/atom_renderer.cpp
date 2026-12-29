@@ -432,6 +432,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         AZ::RPI::ViewPtr view; // remembers the previous camera, so viewports cannot share it
         uint32_t antialiasing = 0; // SPEED_ATOM_AA_*
         uint32_t msaaSamples = 1;
+        bool transparent = false; // its background
         AZ::DX12::Fence readyFence;
         AZ::DX12::Fence recycleFence;
         HANDLE slotHandles[SPEED_ATOM_PROBE_MAX_SLOTS] = { nullptr, nullptr, nullptr };
@@ -963,6 +964,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         setEnabled("TaaPass", taa);
         setEnabled("ContrastAdaptiveSharpeningPass", taa);
         setEnabled("SMAA1xApplyLinearHDRColorPass", (viewport.antialiasing & SPEED_ATOM_AA_SMAA) != 0);
+        for (const char* passName : { "HostAlphaOpaquePass", "HostAlphaSavePass", "HostAlphaApplyPass" })
+        {
+            setEnabled(passName, viewport.transparent);
+        }
         // Without multisampling no pixel shows more than one surface.
         for (const char* passName : { "MultisampleEdgeStencilPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenEdgesPass" })
         {
@@ -2666,6 +2671,18 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
     auto* vp = static_cast<Viewport*>(viewport);
     vp->antialiasing = flags;
     vp->msaaSamples = msaa_samples;
+    return SPEED_ATOM_OK;
+}
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_transparent(
+    void* instance, void* viewport, uint32_t transparent)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) ||
+        !static_cast<Instance*>(instance)->MayCall() || transparent > 1)
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    static_cast<Viewport*>(viewport)->transparent = transparent != 0;
     return SPEED_ATOM_OK;
 }
 

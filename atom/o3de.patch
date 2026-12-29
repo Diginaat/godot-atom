@@ -371,6 +371,38 @@ index 5e7131c9f1..da42e9f917 100644
  #endif
  
      // --- Debug Output ---
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template
+index b2203548d5..d1590975da 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template
+@@ -36,7 +36,10 @@
+         "Enable" : true,
+         "BlendSource" : "One",
+         "BlendDest" : "AlphaSourceInverse",
+-        "BlendOp" : "Add"
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "One",
++        "BlendAlphaDest" : "AlphaSourceInverse",
++        "BlendAlphaOp" : "Add"
+     },
+ 
+     "ProgramSettings":
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_StandardLighting.shader.template b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_StandardLighting.shader.template
+index 3ffd5335ab..7af28424fe 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_StandardLighting.shader.template
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_StandardLighting.shader.template
+@@ -36,7 +36,10 @@
+         "Enable" : true,
+         "BlendSource" : "One",
+         "BlendDest" : "AlphaSourceInverse",
+-        "BlendOp" : "Add"
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "One",
++        "BlendAlphaDest" : "AlphaSourceInverse",
++        "BlendAlphaOp" : "Add"
+     },
+ 
+     "ProgramSettings":
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
 new file mode 100644
 index 0000000000..8eab867f6a
@@ -718,6 +750,143 @@ index db9d9601df..f4bfef1fb0 100644
                  {
                      "Name": "DiffuseInputOutput",
                      "SlotType": "InputOutput",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaApply.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaApply.pass
+new file mode 100644
+index 0000000000..fe83c06436
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaApply.pass
+@@ -0,0 +1,29 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostAlphaApplyTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "AlphaInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "InputOutput",
++                    "SlotType": "InputOutput",
++                    "ScopeAttachmentUsage": "RenderTarget"
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostAlphaApply.shader"
++                }
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaOpaque.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaOpaque.pass
+new file mode 100644
+index 0000000000..a531f02f80
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaOpaque.pass
+@@ -0,0 +1,34 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostAlphaOpaqueTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "DepthInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Depth"
++                        ]
++                    }
++                },
++                {
++                    "Name": "InputOutput",
++                    "SlotType": "InputOutput",
++                    "ScopeAttachmentUsage": "RenderTarget"
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostAlphaOpaque.shader"
++                }
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaSave.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaSave.pass
+new file mode 100644
+index 0000000000..8f34c34478
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostAlphaSave.pass
+@@ -0,0 +1,56 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostAlphaSaveTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "ColorInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "Output",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "HostAlpha",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R8_UNORM",
++                        "SharedQueueMask": "Graphics"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "Output",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "HostAlpha"
++                    }
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostAlphaSave.shader"
++                }
++            }
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportAfterTransparent.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostEffectExportAfterTransparent.pass
 new file mode 100644
 index 0000000000..65b45a39c3
@@ -1210,7 +1379,7 @@ index f5a3ad9b21..af5dc6c984 100644
                              "LocalSlot": "DepthStencil",
                              "AttachmentRef": {
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
-index e883eded7d..1718c6fd4a 100644
+index e883eded7d..d6d8706c96 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 @@ -22,6 +22,10 @@
@@ -1245,7 +1414,7 @@ index e883eded7d..1718c6fd4a 100644
                  {
                      "Name": "MotionVectorPass",
                      "TemplateName": "MotionVectorParentTemplate",
-@@ -213,10 +231,157 @@
+@@ -213,10 +231,166 @@
                          }
                      ]
                  },
@@ -1395,6 +1564,15 @@ index e883eded7d..1718c6fd4a 100644
 +                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
 +                    ]
 +                },
++                {
++                    "Name": "HostAlphaOpaquePass",
++                    "TemplateName": "HostAlphaOpaqueTemplate",
++                    "Enabled": false, // until a host wants an image with a transparent background
++                    "Connections": [
++                        { "LocalSlot": "DepthInput", "AttachmentRef": { "Pass": "DepthPrePass", "Attachment": "DepthMSAA" } },
++                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
++                    ]
++                },
                  {
                      "Name": "TransparentPass",
                      "TemplateName": "TransparentParentTemplate",
@@ -1403,7 +1581,7 @@ index e883eded7d..1718c6fd4a 100644
                          {
                              "LocalSlot": "DirectionalShadowmap",
                              "AttachmentRef": {
-@@ -267,55 +432,58 @@
+@@ -267,55 +441,58 @@
                              }
                          },
                          {
@@ -1490,7 +1668,7 @@ index e883eded7d..1718c6fd4a 100644
                  },
                  {
                      "Name": "ReflectionCopyFrameBufferPass",
-@@ -325,8 +493,8 @@
+@@ -325,8 +502,8 @@
                          {
                              "LocalSlot": "Input",
                              "AttachmentRef": {
@@ -1501,7 +1679,7 @@ index e883eded7d..1718c6fd4a 100644
                              }
                          }
                      ]
-@@ -338,8 +506,8 @@
+@@ -338,8 +515,8 @@
                          {
                              "LocalSlot": "LightingInput",
                              "AttachmentRef": {
@@ -1512,6 +1690,22 @@ index e883eded7d..1718c6fd4a 100644
                              }
                          },
                          {
+@@ -464,6 +641,15 @@
+                             }
+                         }
+                     ]
++                },
++                {
++                    "Name": "HostAlphaApplyPass",
++                    "TemplateName": "HostAlphaApplyTemplate",
++                    "Enabled": false, // until a host wants an image with a transparent background
++                    "Connections": [
++                        { "LocalSlot": "AlphaInput", "AttachmentRef": { "Pass": "PostProcessPass", "Attachment": "HostAlpha" } },
++                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "PipelineGlobal", "Attachment": "PipelineOutput" } }
++                    ]
+                 }
+             ]
+         }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MeshGpuCulling.pass b/Gems/Atom/Feature/Common/Assets/Passes/MeshGpuCulling.pass
 new file mode 100644
 index 0000000000..e3a49c06e7
@@ -1818,10 +2012,10 @@ index 4340cbc72b..1adb371e0d 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..0b15274e52 100644
+index d482cd402b..d2f5668bba 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-@@ -60,6 +60,30 @@
+@@ -60,6 +60,42 @@
                  "Name": "FullscreenCopyTemplate",
                  "Path": "Passes/FullscreenCopy.pass"
              },
@@ -1832,6 +2026,18 @@ index d482cd402b..0b15274e52 100644
 +            {
 +                "Name": "HostScreenTemplate",
 +                "Path": "Passes/HostScreen.pass"
++            },
++            {
++                "Name": "HostAlphaOpaqueTemplate",
++                "Path": "Passes/HostAlphaOpaque.pass"
++            },
++            {
++                "Name": "HostAlphaSaveTemplate",
++                "Path": "Passes/HostAlphaSave.pass"
++            },
++            {
++                "Name": "HostAlphaApplyTemplate",
++                "Path": "Passes/HostAlphaApply.pass"
 +            },
 +            {
 +                "Name": "HostEffectExportBeforeTransparentTemplate",
@@ -1852,7 +2058,7 @@ index d482cd402b..0b15274e52 100644
              {
                  "Name": "ModulateTextureTemplate",
                  "Path": "Passes/ModulateTexture.pass"
-@@ -120,6 +144,10 @@
+@@ -120,6 +156,10 @@
                  "Name": "DisplayMapperTemplate",
                  "Path": "Passes/DisplayMapper.pass"
              },
@@ -1863,7 +2069,7 @@ index d482cd402b..0b15274e52 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -252,6 +280,50 @@
+@@ -252,6 +292,50 @@
                  "Name": "DepthToLinearTemplate",
                  "Path": "Passes/DepthToLinearDepth.pass"
              },
@@ -1914,7 +2120,7 @@ index d482cd402b..0b15274e52 100644
              {
                  "Name": "DeferredFogPassTemplate",
                  "Path": "Passes/DeferredFog.pass"
-@@ -332,6 +404,14 @@
+@@ -332,6 +416,14 @@
                  "Name": "ReflectionGlobalFullscreenPassTemplate",
                  "Path": "Passes/ReflectionGlobalFullscreen.pass"
              },
@@ -1929,7 +2135,7 @@ index d482cd402b..0b15274e52 100644
              {
                  "Name": "ReflectionProbeRenderOuterPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderOuter.pass"
-@@ -340,6 +420,10 @@
+@@ -340,6 +432,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -1940,6 +2146,57 @@ index d482cd402b..0b15274e52 100644
              {
                  "Name": "ReflectionCopyFrameBufferPassTemplate",
                  "Path": "Passes/ReflectionCopyFrameBuffer.pass"
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PostProcessParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/PostProcessParent.pass
+index 5d8adf5af9..01a3c8b095 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/PostProcessParent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/PostProcessParent.pass
+@@ -30,6 +30,11 @@
+                     "Name": "Output",
+                     "SlotType": "Output"
+                 },
++                // The alpha of the image, only while HostAlphaSavePass is enabled
++                {
++                    "Name": "HostAlpha",
++                    "SlotType": "Output"
++                },
+                 // Debug Outputs...
+                 {
+                     "Name": "RawLightingOutput",
+@@ -48,6 +53,13 @@
+                         "Attachment": "Output"
+                     }
+                 },
++                {
++                    "LocalSlot": "HostAlpha",
++                    "AttachmentRef": {
++                        "Pass": "HostAlphaSavePass",
++                        "Attachment": "Output"
++                    }
++                },
+                 {
+                     "LocalSlot": "RawLightingOutput",
+                     "AttachmentRef": {
+@@ -85,6 +97,20 @@
+                         }
+                     ]
+                 },
++                {
++                    "Name": "HostAlphaSavePass",
++                    "TemplateName": "HostAlphaSaveTemplate",
++                    "Enabled": false, // until a host wants an image with a transparent background
++                    "Connections": [
++                        {
++                            "LocalSlot": "ColorInput",
++                            "AttachmentRef": {
++                                "Pass": "SMAA1xApplyLinearHDRColorPass",
++                                "Attachment": "OutputColor"
++                            }
++                        }
++                    ]
++                },
+                 {
+                     "Name": "TaaPass",
+                     "TemplateName": "TaaParentTemplate",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ReflectionGlobalFullscreenEdges.pass b/Gems/Atom/Feature/Common/Assets/Passes/ReflectionGlobalFullscreenEdges.pass
 new file mode 100644
 index 0000000000..82fb079355
@@ -5137,6 +5394,262 @@ index 8fd95922af..946a10c812 100644
      float newExposureLog2 = previousFrameExposureLog2 + exposureAdjustment;
  
      // Store the linear exposure so it can be used by the look modification transform later.
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaApply.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaApply.azsl
+new file mode 100644
+index 0000000000..94ea7775f5
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaApply.azsl
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Puts the alpha of HostAlphaSave.azsl into the finished image. The blend state keeps the color.
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2D<float> m_alpha;
++}
++
++struct PSOutput
++{
++    float4 m_color : SV_Target0;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++PSOutput MainPS(VSOutput IN)
++{
++    PSOutput OUT;
++    OUT.m_color = float4(0.0f, 0.0f, 0.0f, PassSrg::m_alpha.Load(int3(IN.m_position.xy, 0)).r);
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaApply.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaApply.shader
+new file mode 100644
+index 0000000000..0a094ef6fc
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaApply.shader
+@@ -0,0 +1,32 @@
++{
++    "Source" : "HostAlphaApply.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "GlobalTargetBlendState" : {
++        "Enable" : true,
++        "BlendSource" : "Zero",
++        "BlendDest" : "One",
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "One",
++        "BlendAlphaDest" : "Zero",
++        "BlendAlphaOp" : "Add"
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaOpaque.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaOpaque.azsl
+new file mode 100644
+index 0000000000..e3427ccb51
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaOpaque.azsl
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Sets the alpha of the image to the part of the pixel that opaque objects cover. The blend state keeps the color.
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2DMS<float> m_depth;
++}
++
++struct PSOutput
++{
++    float4 m_color : SV_Target0;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++PSOutput MainPS(VSOutput IN)
++{
++    uint width, height, samples;
++    PassSrg::m_depth.GetDimensions(width, height, samples);
++    uint covered = 0;
++    for (uint i = 0; i < samples; ++i)
++    {
++        covered += PassSrg::m_depth.Load(int2(IN.m_position.xy), i).r > 0.0f ? 1 : 0; // 0 is the far plane
++    }
++    PSOutput OUT;
++    OUT.m_color = float4(0.0f, 0.0f, 0.0f, float(covered) / float(max(samples, 1u)));
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaOpaque.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaOpaque.shader
+new file mode 100644
+index 0000000000..a9e152c60b
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaOpaque.shader
+@@ -0,0 +1,42 @@
++{
++    "Source" : "HostAlphaOpaque.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "GlobalTargetBlendState" : {
++        "Enable" : true,
++        "BlendSource" : "Zero",
++        "BlendDest" : "One",
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "One",
++        "BlendAlphaDest" : "Zero",
++        "BlendAlphaOp" : "Add"
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    },
++
++    "Supervariants":
++    [
++        {
++            "Name": "NoMSAA",
++            "AddBuildArguments": {
++                "azslc": ["--no-ms"]
++            }
++        }
++    ]
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaSave.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaSave.azsl
+new file mode 100644
+index 0000000000..ce22646ac0
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaSave.azsl
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Keeps the alpha of the image, as the post effects after it overwrite it.
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2D<float4> m_color;
++}
++
++struct PSOutput
++{
++    float4 m_color : SV_Target0;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++PSOutput MainPS(VSOutput IN)
++{
++    PSOutput OUT;
++    OUT.m_color = saturate(PassSrg::m_color.Load(int3(IN.m_position.xy, 0)).a).xxxx;
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaSave.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaSave.shader
+new file mode 100644
+index 0000000000..1b931861bd
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostAlphaSave.shader
+@@ -0,0 +1,22 @@
++{
++    "Source" : "HostAlphaSave.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostEffectExport.azsl
 new file mode 100644
 index 0000000000..cfa582e34d
@@ -8703,7 +9216,7 @@ index 0000000000..10c415fb71
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..c0719c37a3 100644
+index 89be0f5315..9ac6ef796c 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -8743,10 +9256,13 @@ index 89be0f5315..c0719c37a3 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +162,11 @@ set(FILES
+@@ -146,6 +162,14 @@ set(FILES
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
++    Passes/HostAlphaApply.pass
++    Passes/HostAlphaOpaque.pass
++    Passes/HostAlphaSave.pass
 +    Passes/HostEffectExportAfterTransparent.pass
 +    Passes/HostEffectExportBeforeTransparent.pass
 +    Passes/HostEffectImport.pass
@@ -8755,7 +9271,7 @@ index 89be0f5315..c0719c37a3 100644
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +228,9 @@ set(FILES
+@@ -207,6 +231,9 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -8765,7 +9281,7 @@ index 89be0f5315..c0719c37a3 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +252,7 @@ set(FILES
+@@ -228,6 +255,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -8773,7 +9289,7 @@ index 89be0f5315..c0719c37a3 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +391,8 @@ set(FILES
+@@ -366,6 +394,8 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -8782,7 +9298,7 @@ index 89be0f5315..c0719c37a3 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +451,8 @@ set(FILES
+@@ -424,6 +454,8 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -8791,7 +9307,7 @@ index 89be0f5315..c0719c37a3 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +529,8 @@ set(FILES
+@@ -500,6 +532,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -8800,10 +9316,16 @@ index 89be0f5315..c0719c37a3 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -598,6 +629,14 @@ set(FILES
+@@ -598,6 +632,20 @@ set(FILES
      Shaders/PostProcessing/MotionBlurTileFilter.azsl
      Shaders/PostProcessing/MotionBlurTileFilter.shader
      Shaders/PostProcessing/MSAAResolveCustom.azsl
++    Shaders/PostProcessing/HostAlphaApply.azsl
++    Shaders/PostProcessing/HostAlphaApply.shader
++    Shaders/PostProcessing/HostAlphaOpaque.azsl
++    Shaders/PostProcessing/HostAlphaOpaque.shader
++    Shaders/PostProcessing/HostAlphaSave.azsl
++    Shaders/PostProcessing/HostAlphaSave.shader
 +    Shaders/PostProcessing/HostEffectExport.azsl
 +    Shaders/PostProcessing/HostEffectExport.shader
 +    Shaders/PostProcessing/HostEffectImport.azsl
@@ -8815,7 +9337,7 @@ index 89be0f5315..c0719c37a3 100644
      Shaders/PostProcessing/MSAAResolveCustom.shader
      Shaders/PostProcessing/MSAAResolveDepth.azsl
      Shaders/PostProcessing/MSAAResolveDepth.shader
-@@ -646,8 +685,15 @@ set(FILES
+@@ -646,8 +694,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -8831,7 +9353,7 @@ index 89be0f5315..c0719c37a3 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -682,6 +728,29 @@ set(FILES
+@@ -682,6 +737,29 @@ set(FILES
      Shaders/Reflections/ReflectionScreenSpaceTrace.shader
      Shaders/SceneMaterialSrg.azsl
      Shaders/SceneMaterialSrg.shader
@@ -8861,7 +9383,7 @@ index 89be0f5315..c0719c37a3 100644
      Shaders/ScreenSpace/DeferredFog.azsl
      Shaders/ScreenSpace/DeferredFog.shader
      Shaders/ScreenSpace/MobileDeferredFog.shader
-@@ -699,6 +768,8 @@ set(FILES
+@@ -699,6 +777,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader

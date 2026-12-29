@@ -83,6 +83,7 @@ struct AtomBridgeData {
 	decltype(&speed_atom_probe_viewport_recycle) viewport_recycle = nullptr;
 	decltype(&speed_atom_probe_viewport_stats) viewport_stats = nullptr;
 	decltype(&speed_atom_scene_viewport_set_antialiasing) viewport_set_antialiasing = nullptr;
+	decltype(&speed_atom_scene_viewport_set_transparent) viewport_set_transparent = nullptr;
 	decltype(&speed_atom_scene_viewport_share_depth) viewport_share_depth = nullptr;
 	decltype(&speed_atom_scene_viewport_share_light) viewport_share_light = nullptr;
 	decltype(&speed_atom_scene_viewport_use_light) viewport_use_light = nullptr;
@@ -280,6 +281,7 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_recycle, "speed_atom_probe_viewport_recycle") ||
 			!data.load_symbol(data.viewport_stats, "speed_atom_probe_viewport_stats") ||
 			!data.load_symbol(data.viewport_set_antialiasing, "speed_atom_scene_viewport_set_antialiasing") ||
+			!data.load_symbol(data.viewport_set_transparent, "speed_atom_scene_viewport_set_transparent") ||
 			!data.load_symbol(data.viewport_share_depth, "speed_atom_scene_viewport_share_depth") ||
 			!data.load_symbol(data.viewport_share_light, "speed_atom_scene_viewport_share_light") ||
 			!data.load_symbol(data.viewport_use_light, "speed_atom_scene_viewport_use_light") ||
@@ -670,7 +672,7 @@ RID AtomViewport::get_depth_texture() const {
 	return state && state->held_slot >= 0 ? state->depth_textures[state->held_slot] : RID();
 }
 
-bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame) {
+bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_transparent, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame) {
 	if (failed || bridge.is_null()) {
 		return false;
 	}
@@ -728,6 +730,7 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 	AtomCamera frame_camera = p_camera;
 	const uint32_t antialiasing = (p_antialiasing.taa ? SPEED_ATOM_AA_TAA : 0) | (p_antialiasing.smaa ? SPEED_ATOM_AA_SMAA : 0);
 	data.viewport_set_antialiasing(data.instance, state->viewport, antialiasing, p_antialiasing.msaa_samples);
+	data.viewport_set_transparent(data.instance, state->viewport, p_transparent);
 	data.msaa_samples[state->viewport] = p_antialiasing.msaa_samples;
 	for (const KeyValue<void *, uint32_t> &E : data.msaa_samples) {
 		if (E.value != p_antialiasing.msaa_samples) {
@@ -828,7 +831,7 @@ AtomLightImages AtomViewport::begin_light() {
 
 void AtomViewport::end_light(uint64_t p_frame) {}
 
-bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame) {
+bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_transparent, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame) {
 	return false;
 }
 

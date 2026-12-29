@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 24u
+#define SPEED_ATOM_SCENE_VERSION 25u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -606,6 +606,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_atmo
  * viewports and uses the highest one. Changing that number rebuilds the render passes. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_antialiasing(
     void* instance, void* viewport, uint32_t flags, uint32_t msaa_samples);
+/* Applies to the following frames of one viewport. With 1 the alpha of its image is the part that objects cover, otherwise it is 1.
+ * The color stays blended with the background color. TAA must be off, as it does not change the alpha. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_set_transparent(
+    void* instance, void* viewport, uint32_t transparent);
 /* From the next frame on, every slot of the viewport also gets the depth of the opaque objects: one R32_FLOAT image per
  * slot, 1 at the near plane and 0 at the far plane. The fences of the slots cover them. out_handles has room for
  * SPEED_ATOM_PROBE_MAX_SLOTS NT handles, which stay owned by the library. */

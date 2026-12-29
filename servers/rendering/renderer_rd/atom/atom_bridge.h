@@ -135,7 +135,7 @@ public:
 
 	// Renders the Atom scene. Returns false when this viewport cannot be rendered by Atom. Otherwise finish() has to follow, after
 	// the effects: p_effects has a bit for every AtomEffectMoment.
-	bool render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame);
+	bool render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_transparent, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame);
 
 	// Everything that Godot draws between these two happens in the middle of Atom's frame. Without a pause for this moment,
 	// begin_effect() returns false and end_effect() may not be called.

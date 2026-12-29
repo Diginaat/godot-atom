@@ -59,9 +59,6 @@ bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, 
 			return false;
 		}
 	}
-	if (RendererRD::TextureStorage::get_singleton()->render_target_get_transparent(p_render_buffers->get_render_target())) {
-		return false; // Atom's image has no alpha.
-	}
 	if (get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_DISABLED || p_render_buffers->get_view_count() != 1) {
 		return false;
 	}
@@ -74,7 +71,7 @@ bool RenderAtom::draws_meshes_itself(const Ref<RenderSceneBuffers> &p_render_buf
 	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->visible_layers);
 }
 
-AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_clear_color, float p_exposure) const {
+AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_clear_color, float p_exposure, bool p_transparent) const {
 	AtomEnvironment result;
 	const Color clear_color = p_clear_color.srgb_to_linear();
 	if (!is_environment(p_environment)) {
@@ -89,7 +86,7 @@ AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_c
 
 	result.sky_energy = environment_get_bg_energy_multiplier(p_environment) * environment_get_bg_intensity(p_environment) * p_exposure;
 	result.sky_orientation = environment_get_sky_orientation(p_environment);
-	result.sky_background = mode == RSE::ENV_BG_SKY && sky_rid.is_valid();
+	result.sky_background = mode == RSE::ENV_BG_SKY && sky_rid.is_valid() && !p_transparent;
 	if (mode == RSE::ENV_BG_SKY) {
 		result.background = black;
 	} else {
@@ -367,6 +364,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
 	const RID render_target = rb->get_render_target();
 	const Size2i size = texture_storage->render_target_get_size(render_target);
+	const bool transparent = texture_storage->render_target_get_transparent(render_target);
 
 	AtomCamera camera;
 	camera.transform = p_render_data->scene_data->cam_transform;
@@ -392,14 +390,23 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 
 	const uint64_t frame = RSG::rasterizer->get_frame_number();
 	const float exposure = p_render_data->camera_attributes.is_valid() ? RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes) : 1.0f;
-	const AtomEnvironment environment = _get_environment(p_render_data->environment, p_default_bg_color, exposure);
+	const AtomEnvironment environment = _get_environment(p_render_data->environment, p_default_bg_color, exposure, transparent);
 	atom_scene->set_viewport_size(rb->get_internal_size());
 	if (!atom_scene->sync(scenario, rb->get_instance_id(), p_render_data->scene_data->cam_transform, p_render_data->environment, environment, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
 		WARN_PRINT_ONCE(vformat("Atom draws at most %d 3D worlds at a time. Viewports with another world are rendered with Forward+.", SPEED_ATOM_SCENE_MAX_WORLDS));
 		return false;
 	}
-	atom_scene->set_post_effects(_get_post_effects(p_render_data->environment, p_render_data->camera_attributes, rb->get_use_debanding(), camera.z_far));
-	atom_scene->set_volumetric_fog(_get_volumetric_fog(p_render_data, environment));
+	AtomPostEffects post_effects = _get_post_effects(p_render_data->environment, p_render_data->camera_attributes, rb->get_use_debanding(), camera.z_far);
+	AtomVolumetricFog volumetric_fog = _get_volumetric_fog(p_render_data, environment);
+	if (transparent) {
+		// The same as in Forward+: no fog on the background, and no effects that need what is behind the objects.
+		post_effects.fog_background = 0.0f;
+		post_effects.dof = false;
+		post_effects.ssr = false;
+		volumetric_fog.sky_affect = 0.0f;
+	}
+	atom_scene->set_post_effects(post_effects);
+	atom_scene->set_volumetric_fog(volumetric_fog);
 	AtomSky *atom_sky = atom_scene->get_sky();
 	if (atom_sky && environment.sky.is_valid()) {
 		atom_sky->draw(sky, p_render_data, environment, time, frame);
@@ -419,7 +426,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 
 	RENDER_TIMESTAMP("Atom");
 	AtomAntialiasing antialiasing;
-	antialiasing.taa = rb->get_use_taa();
+	antialiasing.taa = rb->get_use_taa() && !transparent; // It does not change the alpha. That of Godot makes the background opaque.
 	antialiasing.smaa = rb->get_screen_space_aa() != RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED; // Atom has no FXAA.
 	static_assert(int(RSE::VIEWPORT_MSAA_8X) == 3);
 	antialiasing.msaa_samples = 1u << int(rb->get_msaa_3d());
@@ -440,7 +447,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	const bool has_light = light.render && light.is_active(scenario);
 	const uint32_t effects = _get_effect_moments(p_render_data);
 	const bool effects_need_normals = effects != 0 && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_ROUGHNESS);
-	if (!viewport->render(size, camera, antialiasing, has_overlay || has_light || effects != 0, has_light, effects_need_normals, effects, frame)) {
+	if (!viewport->render(size, camera, antialiasing, transparent, has_overlay || has_light || effects != 0, has_light, effects_need_normals, effects, frame)) {
 		return false;
 	}
 	// Everything below is drawn over this image or uses its depth, so it needs the camera of the image.
@@ -475,12 +482,12 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		const AtomOverlay::Target target = overlay->begin(rb, size, texture, depth);
 		_render_overlay(p_render_data, overlay_instances, target.color, target.depth);
 		copy_effects->copy_to_fb_rect(overlay->end(rb), texture_storage->render_target_get_rd_framebuffer(render_target), Rect2i(Point2i(), size),
-				false, false, false, !to_linear, RID(), false, true);
+				false, false, false, !to_linear, RID(), false, !transparent);
 		_disable_clear_request(p_render_data);
 		return true;
 	}
 	copy_effects->copy_to_fb_rect(texture, texture_storage->render_target_get_rd_framebuffer(render_target), Rect2i(Point2i(), size),
-			false, false, false, false, RID(), false, true, to_linear);
+			false, false, false, false, RID(), false, !transparent, to_linear);
 	_disable_clear_request(p_render_data);
 	return true;
 }

@@ -51,7 +51,7 @@ class RenderAtom : public RenderForwardClustered {
 	bool default_ssao = true;
 
 	bool _can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal, uint32_t p_visible_layers) const;
-	AtomEnvironment _get_environment(RID p_environment, const Color &p_clear_color, float p_exposure) const;
+	AtomEnvironment _get_environment(RID p_environment, const Color &p_clear_color, float p_exposure, bool p_transparent) const;
 	AtomPostEffects _get_post_effects(RID p_environment, RID p_camera_attributes, bool p_debanding, float p_z_far) const;
 	AtomVolumetricFog _get_volumetric_fog(const RenderDataRD *p_render_data, const AtomEnvironment &p_atom_environment) const;
 	uint32_t _get_effect_moments(const RenderDataRD *p_render_data);
