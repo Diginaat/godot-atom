@@ -8,6 +8,7 @@
 
 #include <Atom/Feature/SkinnedMesh/SkinnedMeshOutputStreamManagerInterface.h>
 #include <Atom/RPI.Public/Scene.h>
+#include <Mesh/MeshFeatureProcessor.h>
 #include <SkinnedMesh/SkinnedMeshComputePass.h>
 #include <SkinnedMesh/SkinnedMeshFeatureProcessor.h>
 
@@ -43,6 +44,13 @@ namespace AZ
             }
 
             ComputePass::SetupFrameGraphDependencies(frameGraph);
+
+            // All passes that draw meshes wait for this one.
+            RPI::Scene* scene = GetScene();
+            if (auto* meshFeatureProcessor = scene ? scene->GetFeatureProcessor<MeshFeatureProcessor>() : nullptr)
+            {
+                meshFeatureProcessor->GetGpuCulling().UseResults(frameGraph);
+            }
         }
 
         void SkinnedMeshComputePass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)

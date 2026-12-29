@@ -100,4 +100,12 @@ namespace AZ::RHI
             deviceDrawPacket->SetInstanceCount(instanceCount);
         }
     }
+
+    void DrawPacket::SetGeometryView(const DeviceGeometryView* geometryView)
+    {
+        for (auto& [_, deviceDrawPacket] : m_deviceDrawPackets)
+        {
+            deviceDrawPacket->SetGeometryView(geometryView);
+        }
+    }
 } // namespace AZ::RHI

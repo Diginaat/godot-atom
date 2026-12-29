@@ -89,6 +89,9 @@ namespace AZ::RHI
         //! Set the instance count in all draw items.
         void SetInstanceCount(uint32_t instanceCount);
 
+        //! Set the geometry view in all draw items.
+        void SetGeometryView(const DeviceGeometryView* geometryView);
+
     private:
         /// Use DeviceDrawPacketBuilder to construct an instance.
         DeviceDrawPacket() = default;

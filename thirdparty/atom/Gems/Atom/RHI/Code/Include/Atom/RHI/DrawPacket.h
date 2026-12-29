@@ -75,6 +75,9 @@ namespace AZ::RHI
         //! Set the instance count in all draw items.
         void SetInstanceCount(uint32_t instanceCount);
 
+        //! Set the geometry view in all draw items, of all devices. It has to exist as long as the draw packet, with the same streams.
+        void SetGeometryView(const DeviceGeometryView* geometryView);
+
         const DeviceDrawPacket* GetDeviceDrawPacket(int deviceIndex) const
         {
             AZ_Error(

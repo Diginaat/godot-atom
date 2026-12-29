@@ -1707,6 +1707,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
 
         // Without this, everything that crosses the ground at height 0 is checked again for every view and shadow.
         AZ::Interface<AZ::IConsole>::Get()->PerformCommand("bg_octreeRootOffset 0.3333333");
+        if (const char* culling = std::getenv("SPEED_ATOM_GPU_CULLING")) // 0 never, 1 in large scenes, 2 always
+        {
+            AZ::Interface<AZ::IConsole>::Get()->PerformCommand(AZStd::string::format("r_meshGpuCulling %d", std::atoi(culling)).c_str());
+        }
 
         RPI::SceneDescriptor sceneDesc;
         sceneDesc.m_nameId = Name("SpeedAtomProbe");

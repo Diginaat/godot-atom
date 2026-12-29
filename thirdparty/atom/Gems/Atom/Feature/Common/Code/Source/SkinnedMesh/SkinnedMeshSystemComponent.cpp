@@ -8,6 +8,7 @@
 
 #include <SkinnedMesh/SkinnedMeshSystemComponent.h>
 #include <SkinnedMesh/SkinnedMeshFeatureProcessor.h>
+#include <Mesh/MeshGpuCulling.h>
 #include <SkinnedMesh/SkinnedMeshComputePass.h>
 #include <SkinnedMesh/SkinnedMeshVertexStreamProperties.h>
 #include <SkinnedMesh/SkinnedMeshOutputStreamManager.h>
@@ -68,6 +69,7 @@ namespace AZ
             AZ_Assert(passSystem, "Cannot get the pass system.");
             passSystem->AddPassCreator(Name("MorphTargetComputePass"), &MorphTargetComputePass::Create);
             passSystem->AddPassCreator(Name("SkinnedMeshComputePass"), &SkinnedMeshComputePass::Create);
+            passSystem->AddPassCreator(Name("MeshGpuCullingPass"), &MeshGpuCullingPass::Create);
         }
 
         void SkinnedMeshSystemComponent::Deactivate()

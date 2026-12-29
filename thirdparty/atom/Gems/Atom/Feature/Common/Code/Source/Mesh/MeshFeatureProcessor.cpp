@@ -105,6 +105,11 @@ namespace AZ
             EnableSceneNotification();
 
             m_meshInfoManager.Activate(GetParentScene());
+            GetParentScene()->GetCullingScene()->SetBeginCullingCallback(
+                [this](AZStd::span<const RPI::ViewPtr> views)
+                {
+                    m_gpuCulling.BeginFrame(*GetParentScene(), views);
+                });
 
             m_fallbackMaterialManager.Activate(GetParentScene());
 
@@ -159,6 +164,7 @@ namespace AZ
             m_fallbackMaterialManager.Deactivate();
 
             m_meshInfoManager.Deactivate();
+            GetParentScene()->GetCullingScene()->SetBeginCullingCallback({});
 
             DisableSceneNotification();
             AZ_Warning("MeshFeatureProcessor", m_modelData.size() == 0,
@@ -451,6 +457,7 @@ namespace AZ
                         if (meshDataIter->m_flags.m_cullableNeedsRebuild)
                         {
                             meshDataIter->BuildCullable();
+                            m_gpuCulling.ObjectChanged(*meshDataIter, true);
                         }
 
                         if (meshDataIter->m_flags.m_cullBoundsNeedsUpdate)
@@ -556,7 +563,18 @@ namespace AZ
                 for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
                 {
                     // Now that the per-view instance buffers are up to date on the CPU, update them on the GPU
-                    UpdateGPUInstanceBufferForView(viewIndex, packet.m_views[viewIndex]);
+                    if (m_gpuCulling.IsCulledOnGpu(viewIndex))
+                    {
+                        static_assert(sizeof(TransformServiceFeatureProcessorInterface::ObjectId) == sizeof(uint32_t));
+                        const auto& instances = m_perViewInstanceData[viewIndex];
+                        m_gpuCulling.EndCulling(
+                            viewIndex, *packet.m_views[viewIndex],
+                            { reinterpret_cast<const uint32_t*>(instances.data()), instances.size() });
+                    }
+                    else
+                    {
+                        UpdateGPUInstanceBufferForView(viewIndex, packet.m_views[viewIndex]);
+                    }
                 }
             }
         }
@@ -919,6 +937,7 @@ namespace AZ
             size_t viewIndex,
             MeshInstanceGroupData& instanceGroup,
             float accumulatedDepth,
+            uint32_t instanceBufferStart,
             uint32_t instanceGroupBeginIndex,
             uint32_t instanceGroupEndNonInclusiveIndex)
         {
@@ -951,7 +970,7 @@ namespace AZ
             RHI::Ptr<RHI::DrawPacket> clonedDrawPacket = instanceGroup.m_perViewDrawPackets[viewIndex];
 
             // Set the instance data offset. The highest bit tells the shaders that it is an offset in SceneSrg::m_hostCopies.
-            uint32_t rootConstant = instanceGroup.m_hostCopies ? 0x80000000u | instanceGroup.m_hostCopies->m_first : instanceGroupBeginIndex;
+            uint32_t rootConstant = instanceGroup.m_hostCopies ? 0x80000000u | instanceGroup.m_hostCopies->m_first : instanceBufferStart + instanceGroupBeginIndex;
             AZStd::span<uint8_t> data{ reinterpret_cast<uint8_t*>(&rootConstant), sizeof(uint32_t) };
             clonedDrawPacket->SetRootConstant(instanceGroup.m_drawRootConstantOffset, data);
 
@@ -1006,6 +1025,7 @@ namespace AZ
             uint32_t currentGroup = static_cast<uint32_t>(items.front().m_key >> 32);
             uint32_t groupStart = bucket.m_instanceBufferStart;
             uint32_t instanceIndex = groupStart;
+            const uint32_t instanceBufferStart = m_gpuCulling.GetCpuInstanceStart(viewIndex);
             float accumulatedDepth = 0.0f;
             for (const InstanceSortItem& instance : items)
             {
@@ -1013,7 +1033,7 @@ namespace AZ
                 const uint32_t group = static_cast<uint32_t>(instance.m_key >> 32);
                 if (group != currentGroup)
                 {
-                    AddInstancedDrawPacketToView(view, viewIndex, firstGroup[currentGroup], accumulatedDepth, groupStart, instanceIndex);
+                    AddInstancedDrawPacketToView(view, viewIndex, firstGroup[currentGroup], accumulatedDepth, instanceBufferStart, groupStart, instanceIndex);
                     accumulatedDepth = 0.0f;
                     groupStart = instanceIndex;
                     currentGroup = group;
@@ -1022,7 +1042,7 @@ namespace AZ
                 accumulatedDepth += SortBitsToDepth(static_cast<uint32_t>(instance.m_key));
                 ++instanceIndex;
             }
-            AddInstancedDrawPacketToView(view, viewIndex, firstGroup[currentGroup], accumulatedDepth, groupStart, instanceIndex);
+            AddInstancedDrawPacketToView(view, viewIndex, firstGroup[currentGroup], accumulatedDepth, instanceBufferStart, groupStart, instanceIndex);
         }
 
         void MeshFeatureProcessor::UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view)
@@ -1835,6 +1855,7 @@ namespace AZ
             {
                 auto& modelData = ToModelDataInstance(meshHandle);
                 modelData.SetVisible(visible);
+                m_gpuCulling.ObjectChanged(modelData, false);
 
                 if (m_rayTracingFeatureProcessor && modelData.m_descriptor.m_isRayTracingEnabled)
                 {
@@ -2288,6 +2309,7 @@ namespace AZ
         {
             RayTracingFeatureProcessor* rayTracingFeatureProcessor = meshFeatureProcessor->GetRayTracingFeatureProcessor();
             m_scene->GetCullingScene()->UnregisterCullable(m_cullable);
+            meshFeatureProcessor->GetGpuCulling().ObjectRemoved(*this);
 
             RemoveRayTracingData(rayTracingFeatureProcessor);
             RemoveDeferredMaterialData(meshFeatureProcessor);
@@ -3091,7 +3113,7 @@ namespace AZ
             m_flags.m_cullBoundsNeedsUpdate = true;
         }
 
-        void ModelDataInstance::UpdateCullBounds(const MeshFeatureProcessor* meshFeatureProcessor)
+        void ModelDataInstance::UpdateCullBounds(MeshFeatureProcessor* meshFeatureProcessor)
         {
             AZ_Assert(m_flags.m_cullBoundsNeedsUpdate, "This function only needs to be called if the culling bounds need to be rebuilt");
             AZ_Assert(m_model, "The model has not finished loading yet");
@@ -3124,6 +3146,7 @@ namespace AZ
                 m_cullable.m_cullData.m_visibilityEntry.m_typeFlags = AzFramework::VisibilityEntry::TYPE_RPI_VisibleObjectList;
             }
             m_scene->GetCullingScene()->RegisterOrUpdateCullable(m_cullable);
+            meshFeatureProcessor->GetGpuCulling().ObjectChanged(*this, false);
 
             m_flags.m_cullBoundsNeedsUpdate = false;
         }

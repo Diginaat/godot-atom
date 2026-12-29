@@ -140,6 +140,12 @@ namespace AZ
             //! something that shouldn't be rendered, regardless of its actual position relative to the camera
             bool m_isHidden = false;
 
+            //! Set by CullingScene::SetCulledOnGpu
+            bool m_isCulledOnGpu = false;
+            //! The place in CullingScene::m_cpuEntries
+            static constexpr uint32_t NoCpuEntry = ~0u;
+            uint32_t m_cpuEntryIndex = NoCpuEntry;
+
             void SetDebugName([[maybe_unused]] const AZ::Name& debugName)
             {
 #ifdef AZ_CULL_DEBUG_ENABLED
@@ -302,6 +308,15 @@ namespace AZ
             //! Is not thread-safe, so call this from the main thread outside of Begin/EndCulling()
             void UnregisterCullable(Cullable& cullable);
 
+            //! Views with View::IsCulledOnGpu() skip objects for which this is set, because something else adds those to the view.
+            void SetCulledOnGpu(Cullable& cullable, bool isCulledOnGpu);
+            //! The number of objects that views with View::IsCulledOnGpu() do not skip.
+            size_t GetCpuCullableCount() const { return m_cpuEntries.size(); }
+
+            //! Called at the start of BeginCulling, with the views of the frame.
+            using BeginCullingCallback = AZStd::function<void(AZStd::span<const ViewPtr>)>;
+            void SetBeginCullingCallback(BeginCullingCallback callback) { m_beginCullingCallback = AZStd::move(callback); }
+
             //! Returns the number of cullables that have been added to the CullingScene
             uint32_t GetNumCullables() const;
 
@@ -317,12 +332,19 @@ namespace AZ
             void BeginCullingTaskGraph(const Scene& scene, AZStd::span<const ViewPtr> views);
             void BeginCullingJobs(const Scene& scene, AZStd::span<const ViewPtr> views);
             void ProcessCullablesCommon(const Scene& scene, View& view, AZ::Frustum& frustum);
+            void ProcessCpuCullables(const Scene& scene, View& view, AZ::Job& parentJob);
+            void AddCpuEntry(Cullable& cullable);
+            void RemoveCpuEntry(Cullable& cullable);
 
             const Scene* m_parentScene = nullptr;
             AzFramework::IVisibilityScene* m_visScene = nullptr;
             CullingDebugContext m_debugCtx;
             AZStd::concurrency_checker m_cullDataConcurrencyCheck;
             OcclusionPlaneVector m_occlusionPlanes;
+            BeginCullingCallback m_beginCullingCallback;
+            // The registered objects that are not culled on the GPU
+            AZStd::vector<AzFramework::VisibilityEntry*> m_cpuEntries;
+            AZStd::mutex m_cpuEntriesMutex;
             AZ::TaskGraphActiveInterface* m_taskGraphActive = nullptr;
         };
         

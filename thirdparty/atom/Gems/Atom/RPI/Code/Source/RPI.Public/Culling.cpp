@@ -135,7 +135,45 @@ namespace AZ
             // the culling system starts Enumerating, so use soft_lock_shared here
             m_cullDataConcurrencyCheck.soft_lock_shared();
             m_visScene->InsertOrUpdateEntry(cullable.m_cullData.m_visibilityEntry);
+            if (!cullable.m_isCulledOnGpu && cullable.m_cpuEntryIndex == Cullable::NoCpuEntry)
+            {
+                AddCpuEntry(cullable);
+            }
             m_cullDataConcurrencyCheck.soft_unlock_shared();
+        }
+
+        void CullingScene::AddCpuEntry(Cullable& cullable)
+        {
+            AZStd::scoped_lock lock(m_cpuEntriesMutex);
+            cullable.m_cpuEntryIndex = static_cast<uint32_t>(m_cpuEntries.size());
+            m_cpuEntries.push_back(&cullable.m_cullData.m_visibilityEntry);
+        }
+
+        void CullingScene::RemoveCpuEntry(Cullable& cullable)
+        {
+            AZStd::scoped_lock lock(m_cpuEntriesMutex);
+            AzFramework::VisibilityEntry* last = m_cpuEntries.back();
+            m_cpuEntries[cullable.m_cpuEntryIndex] = last;
+            static_cast<Cullable*>(last->m_userData)->m_cpuEntryIndex = cullable.m_cpuEntryIndex;
+            m_cpuEntries.pop_back();
+            cullable.m_cpuEntryIndex = Cullable::NoCpuEntry;
+        }
+
+        void CullingScene::SetCulledOnGpu(Cullable& cullable, bool isCulledOnGpu)
+        {
+            if (cullable.m_isCulledOnGpu == isCulledOnGpu)
+            {
+                return;
+            }
+            cullable.m_isCulledOnGpu = isCulledOnGpu;
+            if (!isCulledOnGpu)
+            {
+                AddCpuEntry(cullable);
+            }
+            else if (cullable.m_cpuEntryIndex != Cullable::NoCpuEntry)
+            {
+                RemoveCpuEntry(cullable);
+            }
         }
 
         void CullingScene::UnregisterCullable(Cullable& cullable)
@@ -147,6 +185,11 @@ namespace AZ
             // the culling system starts Enumerating, so use soft_lock_shared here
             m_cullDataConcurrencyCheck.soft_lock_shared();
             m_visScene->RemoveEntry(cullable.m_cullData.m_visibilityEntry);
+            if (cullable.m_cpuEntryIndex != Cullable::NoCpuEntry)
+            {
+                RemoveCpuEntry(cullable);
+            }
+            cullable.m_isCulledOnGpu = false;
             m_cullDataConcurrencyCheck.soft_unlock_shared();
         }
 
@@ -990,9 +1033,39 @@ namespace AZ
             }
         }
 
+        void CullingScene::ProcessCpuCullables(const Scene& scene, View& view, AZ::Job& parentJob)
+        {
+            AZ::Frustum frustum = Frustum::CreateFromMatrixColumnMajor(view.GetWorldToClipMatrix());
+            ProcessCullablesCommon(scene, view, frustum);
+            AZStd::shared_ptr<WorklistData> worklistData = MakeWorklistData(m_debugCtx, scene, view, frustum, &parentJob, nullptr);
+            if (const Matrix4x4* worldToClipExclude = view.GetWorldToClipExcludeMatrix())
+            {
+                worklistData->m_hasExcludeFrustum = true;
+                worklistData->m_excludeFrustum = Frustum::CreateFromMatrixColumnMajor(*worldToClipExclude);
+            }
+            const s32 entryCount = static_cast<s32>(m_cpuEntries.size());
+            const s32 entriesPerJob = s32(r_numEntriesPerCullingJob);
+            for (s32 begin = 0; begin < entryCount; begin += entriesPerJob)
+            {
+                const s32 end = AZStd::min(begin + entriesPerJob, entryCount);
+                AZ::Job* job = AZ::CreateJobFunction(
+                    [this, worklistData, begin, end]()
+                    {
+                        ProcessEntrylist(worklistData, m_cpuEntries, false, begin, end);
+                    },
+                    true);
+                parentJob.SetContinuation(job);
+                job->Start();
+            }
+        }
+
         void CullingScene::ProcessCullablesJobs(const Scene& scene, View& view, AZ::Job& parentJob)
         {
-            if (r_useEntryWorkListsForCulling)
+            if (view.IsCulledOnGpu())
+            {
+                ProcessCpuCullables(scene, view, parentJob);
+            }
+            else if (r_useEntryWorkListsForCulling)
             {
                 ProcessCullablesJobsEntries(scene, view, &parentJob);
             }
@@ -1197,6 +1270,10 @@ namespace AZ
         void CullingScene::BeginCulling(const Scene& scene, AZStd::span<const ViewPtr> views)
         {
             AZ_PROFILE_SCOPE(RPI, "CullingScene: BeginCulling");
+            if (m_beginCullingCallback)
+            {
+                m_beginCullingCallback(views);
+            }
             m_cullDataConcurrencyCheck.soft_lock();
 
             m_debugCtx.ResetCullStats();

@@ -97,6 +97,10 @@ namespace AZ
             void SetMaxLodError(float maxLodError) { m_maxLodError = maxLodError; }
             float GetMaxLodError() const { return m_maxLodError; }
 
+            //! Whether CullingScene skips the objects with Cullable::m_isCulledOnGpu for this view.
+            void SetCulledOnGpu(bool isCulledOnGpu) { m_isCulledOnGpu = isCulledOnGpu; }
+            bool IsCulledOnGpu() const { return m_isCulledOnGpu; }
+
             //! Applies some flags to the view that are reset each frame. The provided flags are combined with m_andFlags
             //! using &, and are combined with m_orFlags using |.
             void ApplyFlags(uint32_t flags);
@@ -287,6 +291,7 @@ namespace AZ
 
             // One pixel in a view of 1920 pixels wide
             float m_maxLodError = 1.0f / 1920.0f;
+            bool m_isCulledOnGpu = false;
 
             MatrixChangedEvent m_onWorldToClipMatrixChange;
             MatrixChangedEvent m_onWorldToViewMatrixChange;

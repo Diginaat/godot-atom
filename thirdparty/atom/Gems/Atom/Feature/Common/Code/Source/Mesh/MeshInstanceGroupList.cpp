@@ -21,6 +21,10 @@ namespace AZ::Render
         {
             // Clear any cached draw packets, since they need to be re-created
             m_perViewDrawPackets.clear();
+            if (m_gpuGroup)
+            {
+                m_gpuGroup->m_viewDraws.clear();
+            }
 
             RHI::DrawListMask cullMask;
             if (const RHI::DrawPacket* drawPacket = m_drawPacket.GetRHIDrawPacket())

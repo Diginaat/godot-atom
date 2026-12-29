@@ -99,4 +99,12 @@ namespace AZ::RHI
             drawItem->m_drawInstanceArgs.m_instanceCount = instanceCount;
         }
     }
+
+    void DeviceDrawPacket::SetGeometryView(const DeviceGeometryView* geometryView)
+    {
+        for (size_t drawItemIndex = 0; drawItemIndex < m_drawItemCount; ++drawItemIndex)
+        {
+            m_drawItems[drawItemIndex].m_geometryView = geometryView;
+        }
+    }
 }

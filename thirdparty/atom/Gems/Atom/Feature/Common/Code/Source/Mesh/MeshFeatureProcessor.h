@@ -42,6 +42,7 @@ namespace AZ
         {
             friend class MeshFeatureProcessor;
             friend class MeshLoader;
+            friend class MeshGpuCulling;
 
         public:
             AZ_RTTI(AZ::Render::ModelDataInstance, "{AF38DCED-9692-4B88-8738-9710BA70F49C}", AZ::Render::ModelDataInstanceInterface);
@@ -150,7 +151,7 @@ namespace AZ
             RPI::Cullable::LodConfiguration GetMeshLodConfiguration() const;
             void UpdateDrawPackets(bool forceUpdate = false);
             void BuildCullable();
-            void UpdateCullBounds(const MeshFeatureProcessor* meshFeatureProcessor);
+            void UpdateCullBounds(MeshFeatureProcessor* meshFeatureProcessor);
             void UpdateObjectSrg(MeshFeatureProcessor* meshFeatureProcessor);
             bool MaterialRequiresForwardPassIblSpecular(Data::Instance<RPI::Material> material) const;
             void SetVisible(bool isVisible);
@@ -219,6 +220,11 @@ namespace AZ
             // The place of this object in MeshFeatureProcessor::m_movedModels
             static constexpr uint32_t NotMoved = ~0u;
             uint32_t m_movedModelIndex = NotMoved;
+
+            // Used by MeshGpuCulling
+            uint32_t m_gpuModel = MeshGpuCulling::None;
+            uint32_t m_gpuChangeIndex = MeshGpuCulling::None;
+            bool m_gpuGroupsChanged = false;
 
             // Has to be called after changing a flag above that Simulate or OnEndPrepareRender looks at, except for a new transform.
             // The feature processors only look at all objects when this number changed.
@@ -329,6 +335,7 @@ namespace AZ
             RHI::DrawListTag GetTransparentDrawListTag() const;
 
             MeshInstanceManager& GetMeshInstanceManager();
+            MeshGpuCulling& GetGpuCulling() { return m_gpuCulling; }
             bool IsMeshInstancingEnabled() const;
 
             const Data::Instance<RPI::ShaderResourceGroup>& GetDrawSrg(const MeshHandle& meshHandle, uint32_t lodIndex, uint32_t subMeshIndex,
@@ -398,6 +405,7 @@ namespace AZ
             bool m_resetAllFlags = true;
 
             MeshInstanceManager m_meshInstanceManager;
+            MeshGpuCulling m_gpuCulling;
             MeshInfoManager m_meshInfoManager;
             FallbackPBR::MaterialManager m_fallbackMaterialManager;
 
