@@ -154,7 +154,8 @@ namespace AZ
         AZStd::atomic<bool> m_active;
         const bool m_finishTasksBeforeQuit = false;
 
-        AZStd::atomic<uint32_t> m_queuedTaskCount = 0; // sum of tasks in all queues
+        AZStd::atomic<uint32_t> m_queuedTaskCount = 0; // tasks that are not finished yet
+        AZStd::atomic<uint32_t> m_availableTaskCount = 0; // tasks that no worker has taken yet; idle workers sleep while this is 0
 
         // Implement basic CompiledTaskGraph event breadcrumbs to help debug
         // https://github.com/o3de/o3de/issues/12015

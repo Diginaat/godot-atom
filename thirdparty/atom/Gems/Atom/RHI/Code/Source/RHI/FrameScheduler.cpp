@@ -29,6 +29,7 @@
 #include <AzCore/Jobs/Algorithms.h>
 #include <AzCore/Jobs/JobCompletion.h>
 #include <AzCore/Jobs/JobFunction.h>
+#include <AzCore/Jobs/JobManager.h>
 #include <AzCore/Task/TaskGraph.h>
 #include <AzCore/std/time.h>
 
@@ -663,7 +664,14 @@ namespace AZ::RHI
                 executeGroupJob->Start();
             }
 
-            jobCompletion.StartAndWaitForCompletion();
+            if (AZ::JobContext::GetGlobalContext()->GetJobManager().GetCurrentJob())
+            {
+                jobCompletion.StartAndWaitForCompletion(); // A job cannot help with other jobs while it waits.
+            }
+            else
+            {
+                jobCompletion.StartAndAssistUntilComplete();
+            }
         }
     }
 

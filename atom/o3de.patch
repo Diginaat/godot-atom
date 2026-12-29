@@ -1,3 +1,78 @@
+diff --git a/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp b/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp
+index 1638f951b1..8894d78e7a 100644
+--- a/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp
++++ b/Code/Framework/AzCore/AzCore/Jobs/JobManagerComponent.cpp
+@@ -24,7 +24,8 @@
+ 
+ #include <AzCore/Threading/ThreadUtils.h>
+ 
+-AZ_CVAR(float, cl_jobThreadsConcurrencyRatio, AZ_TRAIT_USE_JOB_THREADS_CONCURRENCY_RATIO, nullptr, AZ::ConsoleFunctorFlags::Null, "Legacy Job system multiplier on the number of hw threads the machine creates at initialization");
++// Not AZ_TRAIT_USE_JOB_THREADS_CONCURRENCY_RATIO (0.6 on Windows): culling and recording of command lists are faster with more threads.
++AZ_CVAR(float, cl_jobThreadsConcurrencyRatio, 1.0f, nullptr, AZ::ConsoleFunctorFlags::Null, "Legacy Job system multiplier on the number of hw threads the machine creates at initialization");
+ AZ_CVAR(uint32_t, cl_jobThreadsNumReserved, 2, nullptr, AZ::ConsoleFunctorFlags::Null, "Legacy Job system number of hardware threads that are reserved for O3DE system threads");
+ AZ_CVAR(uint32_t, cl_jobThreadsMinNumber, 3, nullptr, AZ::ConsoleFunctorFlags::Null, "Legacy Job system minimum number of worker threads to create after scaling the number of hw threads");
+ 
+diff --git a/Code/Framework/AzCore/AzCore/Task/TaskExecutor.cpp b/Code/Framework/AzCore/AzCore/Task/TaskExecutor.cpp
+index 481cf24bfb..e65fa2e9a5 100644
+--- a/Code/Framework/AzCore/AzCore/Task/TaskExecutor.cpp
++++ b/Code/Framework/AzCore/AzCore/Task/TaskExecutor.cpp
+@@ -186,9 +186,11 @@ namespace AZ
+ 
+             void Enqueue(Task* task)
+             {
+-                m_queue.Enqueue(task);
++                // Count the task first, as another worker can take it as soon as it is in the queue.
+                 ++m_executor->m_queuedTaskCount;
+-                m_executor->m_queuedTaskCount.notify_one();
++                ++m_executor->m_availableTaskCount;
++                m_queue.Enqueue(task);
++                m_executor->m_availableTaskCount.notify_one();
+             }
+ 
+             const char* GetThreadName() {return m_threadName.c_str();}
+@@ -223,7 +225,8 @@ namespace AZ
+             {
+                 while (m_executor->m_active)
+                 {
+-                    m_executor->m_queuedTaskCount.wait(0);
++                    // Not m_queuedTaskCount: that includes running tasks, so idle workers would keep looking for work until those end.
++                    m_executor->m_availableTaskCount.wait(0);
+ 
+                     if (!m_executor->m_active)
+                     {
+@@ -235,6 +238,7 @@ namespace AZ
+                     {
+                         continue;
+                     }
++                    --m_executor->m_availableTaskCount;
+ 
+                     do
+                     {
+@@ -392,8 +396,8 @@ namespace AZ
+             }
+         }
+         m_active.store(false, AZStd::memory_order_release);
+-        m_queuedTaskCount += m_threadCount;
+-        m_queuedTaskCount.notify_all();
++        m_availableTaskCount += m_threadCount;
++        m_availableTaskCount.notify_all();
+ 
+         for (size_t i = 0; i != m_threadCount; ++i)
+         {
+diff --git a/Code/Framework/AzCore/AzCore/Task/TaskExecutor.h b/Code/Framework/AzCore/AzCore/Task/TaskExecutor.h
+index b7f9dc5564..721ba0b828 100644
+--- a/Code/Framework/AzCore/AzCore/Task/TaskExecutor.h
++++ b/Code/Framework/AzCore/AzCore/Task/TaskExecutor.h
+@@ -154,7 +154,8 @@ namespace AZ
+         AZStd::atomic<bool> m_active;
+         const bool m_finishTasksBeforeQuit = false;
+ 
+-        AZStd::atomic<uint32_t> m_queuedTaskCount = 0; // sum of tasks in all queues
++        AZStd::atomic<uint32_t> m_queuedTaskCount = 0; // tasks that are not finished yet
++        AZStd::atomic<uint32_t> m_availableTaskCount = 0; // tasks that no worker has taken yet; idle workers sleep while this is 0
+ 
+         // Implement basic CompiledTaskGraph event breadcrumbs to help debug
+         // https://github.com/o3de/o3de/issues/12015
 diff --git a/Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Serialization/Locale_WinAPI.cpp b/Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Serialization/Locale_WinAPI.cpp
 index 273ab6c99f..9a2f5dea98 100644
 --- a/Code/Framework/AzCore/Platform/Common/WinAPI/AzCore/Serialization/Locale_WinAPI.cpp
@@ -6939,6 +7014,34 @@ index 92ec36409f..8673327c69 100644
          for (ImageFrameAttachment* imageAttachment : attachmentDatabase.GetImageAttachments())
          {
              Image* image = imageAttachment->GetImage();
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp b/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp
+index 17f295b947..eea0fb0f67 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/FrameScheduler.cpp
+@@ -29,6 +29,7 @@
+ #include <AzCore/Jobs/Algorithms.h>
+ #include <AzCore/Jobs/JobCompletion.h>
+ #include <AzCore/Jobs/JobFunction.h>
++#include <AzCore/Jobs/JobManager.h>
+ #include <AzCore/Task/TaskGraph.h>
+ #include <AzCore/std/time.h>
+ 
+@@ -663,7 +664,14 @@ namespace AZ::RHI
+                 executeGroupJob->Start();
+             }
+ 
+-            jobCompletion.StartAndWaitForCompletion();
++            if (AZ::JobContext::GetGlobalContext()->GetJobManager().GetCurrentJob())
++            {
++                jobCompletion.StartAndWaitForCompletion(); // A job cannot help with other jobs while it waits.
++            }
++            else
++            {
++                jobCompletion.StartAndAssistUntilComplete();
++            }
+         }
+     }
+ 
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/ImagePool.cpp b/Gems/Atom/RHI/Code/Source/RHI/ImagePool.cpp
 index ead7d600c0..2833965e8f 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/ImagePool.cpp
@@ -7436,10 +7539,10 @@ index b2ed564f88..0f9ffcb072 100644
  
              // Shader variants will use this draw list when they don't specify one.
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
-index 6393f30eb8..e121cab613 100644
+index 6393f30eb8..a4b203eca9 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
-@@ -14,6 +14,7 @@
+@@ -14,10 +14,12 @@
  #include <Atom/RPI.Public/RenderPipeline.h>
  #include <Atom/RPI.Public/Scene.h>
  #include <Atom/RPI.Public/View.h>
@@ -7447,7 +7550,12 @@ index 6393f30eb8..e121cab613 100644
  
  #include <AzCore/Casting/numeric_cast.h>
  #include <AzCore/Jobs/Job.h>
-@@ -203,6 +204,72 @@ namespace AZ
+ #include <AzCore/Jobs/JobFunction.h>
++#include <AzCore/Jobs/JobManager.h>
+ #include <AzCore/Math/MatrixUtils.h>
+ #include <AzCore/Math/ShapeIntersection.h>
+ #include <AzCore/Task/TaskGraph.h>
+@@ -203,6 +205,72 @@ namespace AZ
              return resultId;
          }
  
@@ -7520,7 +7628,7 @@ index 6393f30eb8..e121cab613 100644
          struct WorklistData
          {
              CullingDebugContext* m_debugCtx = nullptr;
-@@ -210,6 +277,7 @@ namespace AZ
+@@ -210,6 +278,7 @@ namespace AZ
              AzFramework::EntityContextId m_sceneEntityContextId;
              View* m_view = nullptr;
              Frustum m_frustum;
@@ -7528,7 +7636,7 @@ index 6393f30eb8..e121cab613 100644
              Frustum m_cameraFrustum;
              Frustum m_excludeFrustum;
              AZ::Job* m_parentJob = nullptr;
-@@ -243,6 +311,7 @@ namespace AZ
+@@ -243,6 +312,7 @@ namespace AZ
              worklistData->m_sceneEntityContextId = GetEntityContextIdForOcclusion(&scene);
              worklistData->m_view = &view;
              worklistData->m_frustum = frustum;
@@ -7536,7 +7644,7 @@ index 6393f30eb8..e121cab613 100644
              worklistData->m_parentJob = parentJob;
              worklistData->m_taskGraphEvent = taskGraphEvent;
              return worklistData;
-@@ -276,7 +345,8 @@ namespace AZ
+@@ -276,7 +346,8 @@ namespace AZ
              const AZStd::vector<AzFramework::VisibilityEntry*>& entries,
              bool parentNodeContainedInFrustum = false,
              s32 startIdx = 0,
@@ -7546,7 +7654,7 @@ index 6393f30eb8..e121cab613 100644
          {
  #ifdef AZ_CULL_DEBUG_ENABLED
              // These variable are only used for the gathering of debug information.
-@@ -285,8 +355,15 @@ namespace AZ
+@@ -285,8 +356,15 @@ namespace AZ
  #endif
              endIdx = (endIdx == -1) ? s32(entries.size()) : endIdx;
  
@@ -7562,7 +7670,7 @@ index 6393f30eb8..e121cab613 100644
                  AzFramework::VisibilityEntry* visibleEntry = entries[i];
  
                  if (visibleEntry->m_typeFlags & AzFramework::VisibilityEntry::TYPE_RPI_Cullable ||
-@@ -325,7 +402,10 @@ namespace AZ
+@@ -325,7 +403,10 @@ namespace AZ
                          // is changed in #ifdef but not in #else.
                          [[maybe_unused]] const uint32_t drawPacketCount = AddLodDataToView(
                              c->m_cullData.m_boundingSphere.GetCenter(), c->m_lodData, *worklistData->m_view, visibleEntry->m_typeFlags);
@@ -7574,7 +7682,7 @@ index 6393f30eb8..e121cab613 100644
                          worklistData->m_view->ApplyFlags(c->m_flags);
  
  #ifdef AZ_CULL_DEBUG_ENABLED
-@@ -389,6 +469,7 @@ namespace AZ
+@@ -389,6 +470,7 @@ namespace AZ
  
              s32 startIdx = 0, size = s32(nodeData.m_entries.size());
              const AZStd::vector<AzFramework::VisibilityEntry*>& entries = nodeData.m_entries;
@@ -7582,7 +7690,7 @@ index 6393f30eb8..e121cab613 100644
  
              if (worklistData->m_taskGraphEvent)
              {
-@@ -401,7 +482,7 @@ namespace AZ
+@@ -401,7 +483,7 @@ namespace AZ
                  {
                      taskGraph.AddTask(descriptor, [=, &entries]() -> void
                          {
@@ -7591,7 +7699,7 @@ index 6393f30eb8..e121cab613 100644
                          });
                      startIdx += s32(r_numEntriesPerCullingJob);
                  }
-@@ -412,7 +493,7 @@ namespace AZ
+@@ -412,25 +494,28 @@ namespace AZ
                      taskGraph.Submit(worklistData->m_taskGraphEvent);
                  }
  
@@ -7600,7 +7708,10 @@ index 6393f30eb8..e121cab613 100644
              }
              else    // Use job system
              {
-@@ -420,7 +501,7 @@ namespace AZ
++                // This runs in a job of its own, and m_parentJob can be finished and deleted by now. The running job has the same dependent.
++                AZ::Job* currentJob = AZ::JobContext::GetGlobalContext()->GetJobManager().GetCurrentJob();
++                AZ_Assert(currentJob, "ProcessVisibilityNode has to run in a job");
+                 while (r_useEntryCountForNodeJobs && (size - startIdx) > s32(r_numEntriesPerCullingJob))
                  {
                      auto processEntries = [=, &entries]() -> void
                      {
@@ -7609,7 +7720,10 @@ index 6393f30eb8..e121cab613 100644
                      };
  
                      AZ::Job* job = AZ::CreateJobFunction(AZStd::move(processEntries), true);
-@@ -430,7 +511,7 @@ namespace AZ
+-                    worklistData->m_parentJob->SetContinuation(job);
++                    currentJob->SetContinuation(job);
+                     job->Start();
+ 
                      startIdx += s32(r_numEntriesPerCullingJob);
                  }
  
@@ -7618,7 +7732,7 @@ index 6393f30eb8..e121cab613 100644
              }
  
  #ifdef AZ_CULL_DEBUG_ENABLED
-@@ -922,6 +1003,33 @@ namespace AZ
+@@ -922,6 +1007,33 @@ namespace AZ
              ProcessCullables(scene, view, nullptr, &taskGraph, &taskGraphEvent);
          }
  
@@ -7652,7 +7766,7 @@ index 6393f30eb8..e121cab613 100644
          uint32_t AddLodDataToView(
              const Vector3& pos, const Cullable::LodData& lodData, RPI::View& view, AzFramework::VisibilityEntry::TypeFlags typeFlags)
          {
-@@ -976,6 +1084,15 @@ namespace AZ
+@@ -976,6 +1088,15 @@ namespace AZ
                      const float approxScreenPercentage =
                          ModelLodUtils::ApproxScreenPercentage(pos, lodData.m_lodSelectionRadius, cameraPos, yScale, isPerspective);
  
@@ -7874,6 +7988,46 @@ index 6ab23552a7..89232fda26 100644
 +            if (iter == mesh.m_streamInfo.end() && isUv && !contractStreamChannel.m_isOptional)
              {
                  iter = defaultUv;
+             }
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
+index c54f2d4557..401cdec2fc 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <AzCore/Debug/Profiler.h>
+ #include <AzCore/Jobs/JobFunction.h>
++#include <AzCore/Jobs/JobManager.h>
+ #include <AzCore/Jobs/JobEmpty.h>
+ 
+ #include <AzCore/Task/TaskGraph.h>
+@@ -536,13 +537,26 @@ namespace AZ
+             m_simulationFinishedTGEvent = nullptr;
+         }
+ 
++        // Runs other jobs on this thread until the job is complete, instead of sleeping.
++        static void WaitWhileHelping(AZ::JobCompletion& completionJob)
++        {
++            if (AZ::JobContext::GetGlobalContext()->GetJobManager().GetCurrentJob())
++            {
++                completionJob.StartAndWaitForCompletion(); // A job cannot help this way.
++            }
++            else
++            {
++                completionJob.StartAndAssistUntilComplete();
++            }
++        }
++
+         void Scene::WaitAndCleanCompletionJob(AZ::JobCompletion*& completionJob)
+         {
+             if (completionJob)
+             {
+                 AZ_PROFILE_SCOPE(RPI, "Scene: WaitAndCleanCompletionJob");
+                 //[GFX TODO]: the completion job should start earlier and wait for completion here
+-                completionJob->StartAndWaitForCompletion();
++                WaitWhileHelping(*completionJob);
+                 delete completionJob;
+                 completionJob = nullptr;
              }
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
 index fe5ca72abb..1ce3c9a4a9 100644

@@ -20,6 +20,7 @@
 
 #include <AzCore/Debug/Profiler.h>
 #include <AzCore/Jobs/JobFunction.h>
+#include <AzCore/Jobs/JobManager.h>
 #include <AzCore/Jobs/JobEmpty.h>
 
 #include <AzCore/Task/TaskGraph.h>
@@ -536,13 +537,26 @@ namespace AZ
             m_simulationFinishedTGEvent = nullptr;
         }
 
+        // Runs other jobs on this thread until the job is complete, instead of sleeping.
+        static void WaitWhileHelping(AZ::JobCompletion& completionJob)
+        {
+            if (AZ::JobContext::GetGlobalContext()->GetJobManager().GetCurrentJob())
+            {
+                completionJob.StartAndWaitForCompletion(); // A job cannot help this way.
+            }
+            else
+            {
+                completionJob.StartAndAssistUntilComplete();
+            }
+        }
+
         void Scene::WaitAndCleanCompletionJob(AZ::JobCompletion*& completionJob)
         {
             if (completionJob)
             {
                 AZ_PROFILE_SCOPE(RPI, "Scene: WaitAndCleanCompletionJob");
                 //[GFX TODO]: the completion job should start earlier and wait for completion here
-                completionJob->StartAndWaitForCompletion();
+                WaitWhileHelping(*completionJob);
                 delete completionJob;
                 completionJob = nullptr;
             }

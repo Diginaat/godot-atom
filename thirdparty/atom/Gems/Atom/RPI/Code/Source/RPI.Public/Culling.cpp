@@ -19,6 +19,7 @@
 #include <AzCore/Casting/numeric_cast.h>
 #include <AzCore/Jobs/Job.h>
 #include <AzCore/Jobs/JobFunction.h>
+#include <AzCore/Jobs/JobManager.h>
 #include <AzCore/Math/MatrixUtils.h>
 #include <AzCore/Math/ShapeIntersection.h>
 #include <AzCore/Task/TaskGraph.h>
@@ -497,6 +498,9 @@ namespace AZ
             }
             else    // Use job system
             {
+                // This runs in a job of its own, and m_parentJob can be finished and deleted by now. The running job has the same dependent.
+                AZ::Job* currentJob = AZ::JobContext::GetGlobalContext()->GetJobManager().GetCurrentJob();
+                AZ_Assert(currentJob, "ProcessVisibilityNode has to run in a job");
                 while (r_useEntryCountForNodeJobs && (size - startIdx) > s32(r_numEntriesPerCullingJob))
                 {
                     auto processEntries = [=, &entries]() -> void
@@ -505,7 +509,7 @@ namespace AZ
                     };
 
                     AZ::Job* job = AZ::CreateJobFunction(AZStd::move(processEntries), true);
-                    worklistData->m_parentJob->SetContinuation(job);
+                    currentJob->SetContinuation(job);
                     job->Start();
 
                     startIdx += s32(r_numEntriesPerCullingJob);

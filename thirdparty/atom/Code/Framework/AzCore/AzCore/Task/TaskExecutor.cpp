@@ -186,9 +186,11 @@ namespace AZ
 
             void Enqueue(Task* task)
             {
-                m_queue.Enqueue(task);
+                // Count the task first, as another worker can take it as soon as it is in the queue.
                 ++m_executor->m_queuedTaskCount;
-                m_executor->m_queuedTaskCount.notify_one();
+                ++m_executor->m_availableTaskCount;
+                m_queue.Enqueue(task);
+                m_executor->m_availableTaskCount.notify_one();
             }
 
             const char* GetThreadName() {return m_threadName.c_str();}
@@ -223,7 +225,8 @@ namespace AZ
             {
                 while (m_executor->m_active)
                 {
-                    m_executor->m_queuedTaskCount.wait(0);
+                    // Not m_queuedTaskCount: that includes running tasks, so idle workers would keep looking for work until those end.
+                    m_executor->m_availableTaskCount.wait(0);
 
                     if (!m_executor->m_active)
                     {
@@ -235,6 +238,7 @@ namespace AZ
                     {
                         continue;
                     }
+                    --m_executor->m_availableTaskCount;
 
                     do
                     {
@@ -392,8 +396,8 @@ namespace AZ
             }
         }
         m_active.store(false, AZStd::memory_order_release);
-        m_queuedTaskCount += m_threadCount;
-        m_queuedTaskCount.notify_all();
+        m_availableTaskCount += m_threadCount;
+        m_availableTaskCount.notify_all();
 
         for (size_t i = 0; i != m_threadCount; ++i)
         {
