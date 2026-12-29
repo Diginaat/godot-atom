@@ -53,6 +53,8 @@
 #include "servers/rendering/storage/render_data.h"
 #include "servers/rendering/storage/render_scene_data.h"
 
+#include <algorithm>
+
 Mutex PXTGIEffect::mutex;
 std::atomic<int> PXTGIEffect::settle{ 0 };
 HashMap<ObjectID, PXTGIEffect::Snapshot> PXTGIEffect::settings;
@@ -138,6 +140,11 @@ layout(set = 0, binding = 9, std140) uniform Frame {
 	// buffer, so a reflection marched across the screen passes them without knowing.
 	vec4 clear_lo;
 	vec4 clear_hi;
+	// For emissive_at: a ball around each emissive's grown box (its center, w: its radius squared), near ones together,
+	// which emissive each is (four to a vec4), and a ball around every eight.
+	vec4 emit_ball[64];
+	ivec4 emit_ball_index[16];
+	vec4 emit_group[8];
 }
 f;
 
@@ -1127,7 +1134,7 @@ vec3 world_light(vec3 x, vec3 n, int hit, sampler2D depth_tex, sampler2D color_t
 	// Without with_glow only the emissives sampled directly go without their glow here (it would count them twice);
 	// every other one glows as it is hit. Only where on the shape its glow is: a pot's light strip, not the pot.
 	bool glowing_here = prims.p[hit].emission.rgb != vec3(0.0) && in_glow(hit, x);
-	bool glows = with_glow || !sampled_emissive(hit);
+	bool glows = with_glow || !glowing_here || !sampled_emissive(hit); // the lookup only matters where it glows
 	vec3 v = (f.world_to_view * vec4(x, 1.0)).xyz;
 	// A traced mesh's hit doesn't take the screen's light either: what's there may be its other side.
 	if (prims.p[hit].glow_hi.w < 0.5 && v.z < -f.clip.x) {
@@ -1220,16 +1227,29 @@ vec3 world_light(vec3 x, vec3 n, int hit, sampler2D depth_tex, sampler2D color_t
 					R"(
 // The emissive whose box holds world point w (a little grown), or -1.
 int emissive_at(vec3 w) {
-	for (int i = 0; i < int(f.reflect.z); i++) {
-		vec3 d = w - f.emit_center[i].xyz;
-		vec3 ax = f.emit_x[i].xyz;
-		vec3 ay = f.emit_y[i].xyz;
-		vec3 az = f.emit_z[i].xyz;
-		if (abs(dot(d, ax)) <= dot(ax, ax) + 0.03 * length(ax) && abs(dot(d, ay)) <= dot(ay, ay) + 0.03 * length(ay) && abs(dot(d, az)) <= dot(az, az) + 0.03 * length(az)) {
-			return i;
+	int count = int(f.reflect.z);
+	int found = 64;
+	for (int group = 0; group * 8 < count; group++) {
+		vec3 to_group = w - f.emit_group[group].xyz;
+		if (dot(to_group, to_group) > f.emit_group[group].w) {
+			continue;
+		}
+		for (int k = group * 8; k < min(group * 8 + 8, count); k++) {
+			vec4 ball = f.emit_ball[k];
+			vec3 d = w - ball.xyz;
+			if (dot(d, d) > ball.w) {
+				continue;
+			}
+			int i = f.emit_ball_index[k >> 2][k & 3];
+			vec3 ax = f.emit_x[i].xyz;
+			vec3 ay = f.emit_y[i].xyz;
+			vec3 az = f.emit_z[i].xyz;
+			if (i < found && abs(dot(d, ax)) <= dot(ax, ax) + 0.03 * length(ax) && abs(dot(d, ay)) <= dot(ay, ay) + 0.03 * length(ay) && abs(dot(d, az)) <= dot(az, az) + 0.03 * length(az)) {
+				found = i; // where boxes overlap: the first emissive in the list
+			}
 		}
 	}
-	return -1;
+	return found < 64 ? found : -1;
 }
 
 // How far along l from x a ray enters the box (center c, half axes ax, ay, az) grown by p_grow; 0 from inside it. A box
@@ -1515,16 +1535,18 @@ void main() {
 	uint seen_by = 0u;
 	vec3 origin = p + n * (0.02 + 0.002 * -p.z);
 	vec3 world_origin = (f.view_to_world * vec4(origin, 1.0)).xyz;
+	// First every ray across the screen. What a hit there shows is worked out after its march, not inside it, and the
+	// shapes are traced in a loop of their own: neighboring texels then do the same work at the same time, where a texel
+	// that had its hit used to leave its neighbors waiting.
+	uint missed = 0u;
 	for (int r = 0; r < RAYS; r++) {
 		float index = f.misc.x * float(RAYS) + float(r);
 		vec3 dir = ray_direction(noise, index, t, b, n);
 		float jitter = fract(march_noise + index * 0.6180339887);
-		bool found = false;
 		float last = 0.0;
-		vec3 world_dir = mat3(f.view_to_world) * dir;
-		float debug_kind = 3.0; // DEBUG_RAY_LOST until known otherwise
-		vec3 debug_end = world_origin + world_dir * f.ambient.w;
-		vec3 debug_light = vec3(0.0);
+		float hit_from = 0.0;
+		float hit_to = -1.0; // where along the ray it went behind a surface (below 0: it didn't)
+		float hit_depth = 0.0;
 		// Debug mode 3: only the collision shapes' light, to see what the world trace adds.
 		for (int s = 0; s < (int(f.misc.w) >= 3 ? 0 : STEPS); s++) {
 			float along = f.misc.y * pow((float(s) + jitter) / float(STEPS), 2.0);
@@ -1547,55 +1569,72 @@ void main() {
 			float surface = linear_depth(sd, f.clip.x, f.clip.y);
 			float behind = -q.z - surface;
 			if (behind > 0.0 && behind < max(0.1 + 0.02 * surface, 1.5 * stride)) {
-				// The surface the ray reached, and its light on last frame's image.
-				vec2 hp = clamp(pixel_from_view(origin + dir * refine_hit(depth_tex, origin, dir, in_front, along), f.proj_info), vec2(0.0), vec2(f.sizes.xy) - 1.0);
-				float hd = texelFetch(depth_tex, ivec2(hp), 0).r;
-				float pd;
-				vec2 pp = prev_pixel(view_from_pixel(floor(hp), hd > 0.0 ? hd : sd, f.proj_info, f.clip.x, f.clip.y), pd);
-				if (on_screen(pp)) {
-					vec3 seen = texture(color_tex, (pp + 0.5) / vec2(f.sizes.xy)).rgb;
-					if (emissives > 0) {
-						int e = emissive_at((f.view_to_world * vec4(view_from_pixel(floor(hp), hd > 0.0 ? hd : sd, f.proj_info, f.clip.x, f.clip.y), 1.0)).xyz);
-						if (e >= 0) {
-							seen = max(seen - f.emit_color[e].rgb, vec3(0.0));
-						}
-					}
-					seen = clamp_firefly(seen);
-					light += seen;
-					seen_by += ray_code(seen) << uint(8 * r);
-					hits += 1.0;
-					found = true;
-					debug_kind = 0.0;
-					debug_end = (f.view_to_world * vec4(origin + dir * along, 1.0)).xyz;
-					debug_light = seen;
-				}
+				hit_from = in_front;
+				hit_to = along;
+				hit_depth = sd;
 				break;
 			}
 		}
-		if (!found && f.counts.x > 0) {
-			// Off the screen, or past what it shows: the collision shapes.
-			float t = f.ambient.w;
-			vec3 wn;
-			int hit = trace_world(world_origin, world_dir, t, wn);
-			if (hit >= 0) {
-				vec3 seen = clamp_firefly(world_light(world_origin + world_dir * t, wn, hit, depth_tex, color_tex, true, emissives == 0, false));
+		bool found = false;
+		if (hit_to >= 0.0) {
+			// The surface the ray reached, and its light on last frame's image.
+			vec2 hp = clamp(pixel_from_view(origin + dir * refine_hit(depth_tex, origin, dir, hit_from, hit_to), f.proj_info), vec2(0.0), vec2(f.sizes.xy) - 1.0);
+			float hd = texelFetch(depth_tex, ivec2(hp), 0).r;
+			vec3 at = view_from_pixel(floor(hp), hd > 0.0 ? hd : hit_depth, f.proj_info, f.clip.x, f.clip.y);
+			float pd;
+			vec2 pp = prev_pixel(at, pd);
+			if (on_screen(pp)) {
+				vec3 seen = texture(color_tex, (pp + 0.5) / vec2(f.sizes.xy)).rgb;
+				if (emissives > 0) {
+					int e = emissive_at((f.view_to_world * vec4(at, 1.0)).xyz);
+					if (e >= 0) {
+						seen = max(seen - f.emit_color[e].rgb, vec3(0.0));
+					}
+				}
+				seen = clamp_firefly(seen);
 				light += seen;
 				seen_by += ray_code(seen) << uint(8 * r);
 				hits += 1.0;
 				found = true;
-				debug_kind = 1.0;
-				debug_end = world_origin + world_dir * t;
-				debug_light = seen;
+				if (debug_texel) {
+					debug_rays.v[r * 3] = vec4(world_origin, 0.0);
+					debug_rays.v[r * 3 + 1] = vec4((f.view_to_world * vec4(origin + dir * hit_to, 1.0)).xyz, 0.0);
+					debug_rays.v[r * 3 + 2] = vec4(seen, 0.0);
+				}
 			}
 		}
+		if (!found) {
+			missed |= 1u << uint(r);
+		}
+	}
+	// Then the collision shapes, for the rays that went off the screen, or past what it shows.
+	while (missed != 0u) {
+		int r = findLSB(missed);
+		missed &= missed - 1u;
+		vec3 world_dir = mat3(f.view_to_world) * ray_direction(noise, f.misc.x * float(RAYS) + float(r), t, b, n);
+		float reach = f.ambient.w;
+		int hit = -1;
+		vec3 wn;
+		if (f.counts.x > 0) {
+			hit = trace_world(world_origin, world_dir, reach, wn);
+		}
+		vec3 seen = vec3(0.0);
+		if (hit >= 0) {
+			seen = clamp_firefly(world_light(world_origin + world_dir * reach, wn, hit, depth_tex, color_tex, true, emissives == 0, false));
+			light += seen;
+			seen_by += ray_code(seen) << uint(8 * r);
+			hits += 1.0;
+		}
 		if (debug_texel) {
-			if (!found && (f.counts.x == 0 || escapes(world_origin, world_dir, f.ambient.w))) {
+			float debug_kind = hit >= 0 ? 1.0 : 3.0; // 3: DEBUG_RAY_LOST, unless it leaves the scene
+			vec3 debug_end = world_origin + world_dir * (hit >= 0 ? reach : f.ambient.w);
+			if (hit < 0 && (f.counts.x == 0 || escapes(world_origin, world_dir, f.ambient.w))) {
 				debug_kind = 2.0;
-				debug_light = background_light(world_dir);
+				seen = background_light(world_dir);
 			}
 			debug_rays.v[r * 3] = vec4(world_origin, debug_kind);
 			debug_rays.v[r * 3 + 1] = vec4(debug_end, 0.0);
-			debug_rays.v[r * 3 + 2] = vec4(debug_light, 0.0);
+			debug_rays.v[r * 3 + 2] = vec4(seen, 0.0);
 		}
 	}
 	if (debug_texel) {
@@ -2666,7 +2705,31 @@ struct FrameData {
 	int32_t debug_ray[4];
 	float clear_lo[4];
 	float clear_hi[4];
+	float emit_ball[64][4];
+	int32_t emit_ball_index[16][4];
+	float emit_group[8][4];
 };
+
+const int EMISSIVE_GROUP = 8; // as in the shader's emissive_at
+
+// Reorders p_items[p_from, p_to) so that every run of EMISSIVE_GROUP lies close together, halving along the longest side.
+void group_emissives(int *p_items, int p_from, int p_to, const float p_balls[][4]) {
+	const int groups = (p_to - p_from + EMISSIVE_GROUP - 1) / EMISSIVE_GROUP;
+	if (groups < 2) {
+		return;
+	}
+	AABB bounds(Vector3(p_balls[p_items[p_from]][0], p_balls[p_items[p_from]][1], p_balls[p_items[p_from]][2]), Vector3());
+	for (int i = p_from + 1; i < p_to; i++) {
+		bounds.expand_to(Vector3(p_balls[p_items[i]][0], p_balls[p_items[i]][1], p_balls[p_items[i]][2]));
+	}
+	const int axis = bounds.get_longest_axis_index();
+	const int mid = p_from + groups / 2 * EMISSIVE_GROUP;
+	std::nth_element(p_items + p_from, p_items + mid, p_items + p_to, [p_balls, axis](int a, int b) {
+		return p_balls[a][axis] != p_balls[b][axis] ? p_balls[a][axis] < p_balls[b][axis] : a < b;
+	});
+	group_emissives(p_items, p_from, mid, p_balls);
+	group_emissives(p_items, mid, p_to, p_balls);
+}
 
 void projection_info(const Projection &p_projection, const Size2i &p_size, float *r_info) {
 	r_info[0] = -2.0f / (p_size.x * p_projection.columns[0][0]);
@@ -3322,6 +3385,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	data.reflect[2] = (float)s.emissive_count;
 	data.reflect[3] = s.light_changed ? 1.0f : 0.0f;
 	float running = 0.0f;
+	float balls[64][4];
 	for (int i = 0; i < s.emissive_count; i++) {
 		const Vector3 c = s.emissive_center[i];
 		data.emit_center[i][0] = c.x;
@@ -3331,16 +3395,49 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 		running += s.emissive_pick[i];
 		data.emit_cdf[i / 4][i % 4] = i == s.emissive_count - 1 ? 1.0f : running;
 		float *axes[3] = { data.emit_x[i], data.emit_y[i], data.emit_z[i] };
+		float ball = 0.001f; // room for rounding: the ball may only rule out what the box does too
 		for (int k = 0; k < 3; k++) {
 			axes[k][0] = s.emissive_axis[i][k].x;
 			axes[k][1] = s.emissive_axis[i][k].y;
 			axes[k][2] = s.emissive_axis[i][k].z;
 			axes[k][3] = s.emissive_facing[i][k]; // the axes' w: which way a one-sided glow faces
+			// The shader's box test grows each half axis by 3 cm, and has no limit along an axis without a length.
+			const float half_length = s.emissive_axis[i][k].length();
+			ball += half_length > 1e-5f ? (half_length + 0.03f) * (half_length + 0.03f) * 1.001f : 1e30f;
 		}
+		balls[i][0] = c.x;
+		balls[i][1] = c.y;
+		balls[i][2] = c.z;
+		balls[i][3] = ball;
 		data.emit_color[i][0] = s.emissive_color[i].r * exposure;
 		data.emit_color[i][1] = s.emissive_color[i].g * exposure;
 		data.emit_color[i][2] = s.emissive_color[i].b * exposure;
 		data.emit_color[i][3] = s.emissive_strength[i];
+	}
+	int ball_order[64];
+	for (int i = 0; i < s.emissive_count; i++) {
+		ball_order[i] = i;
+	}
+	group_emissives(ball_order, 0, s.emissive_count, balls);
+	for (int first = 0; first < s.emissive_count; first += EMISSIVE_GROUP) {
+		const int end = MIN(first + EMISSIVE_GROUP, s.emissive_count);
+		Vector3 center;
+		for (int k = first; k < end; k++) {
+			const float *ball = balls[ball_order[k]];
+			memcpy(data.emit_ball[k], ball, sizeof(data.emit_ball[k]));
+			data.emit_ball_index[k / 4][k % 4] = ball_order[k];
+			center += Vector3(ball[0], ball[1], ball[2]) / (end - first);
+		}
+		float reach = 0.0f;
+		for (int k = first; k < end; k++) {
+			const float *ball = balls[ball_order[k]];
+			reach = MAX(reach, (float)center.distance_to(Vector3(ball[0], ball[1], ball[2])) + Math::sqrt(ball[3]));
+		}
+		float *group = data.emit_group[first / EMISSIVE_GROUP];
+		group[0] = center.x;
+		group[1] = center.y;
+		group[2] = center.z;
+		group[3] = reach * reach * 1.001f; // room for rounding, as in the balls
 	}
 	data.cache[0] = frame;
 	data.cache[1] = CACHE_SLOTS - 1;
