@@ -774,11 +774,62 @@ index 0000000000..e3a49c06e7
 +        }
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MultisampleEdgeStencil.pass b/Gems/Atom/Feature/Common/Assets/Passes/MultisampleEdgeStencil.pass
+new file mode 100644
+index 0000000000..7170881864
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/MultisampleEdgeStencil.pass
+@@ -0,0 +1,45 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "MultisampleEdgeStencilPassTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "NormalInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "SpecularF0Input",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "AlbedoInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "LinearDepthInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "DepthStencilInputOutput",
++                    "SlotType": "InputOutput",
++                    "ScopeAttachmentUsage": "DepthStencil"
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/MultisampleEdgeStencil.shader"
++                },
++                "StencilRef": 32 // See MultisampleEdge in RenderCommon.h
++            }
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
-index 4340cbc72b..ea25d0d12c 100644
+index 4340cbc72b..20f2353906 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
-@@ -231,6 +231,34 @@
+@@ -231,6 +231,76 @@
                          }
                      }
                  },
@@ -810,10 +861,52 @@ index 4340cbc72b..ea25d0d12c 100644
 +                        }
 +                    }
 +                },
++                {
++                    "Name": "MultisampleEdgeStencilPass",
++                    "TemplateName": "MultisampleEdgeStencilPassTemplate",
++                    "Enabled": false, // until the pipeline has more than one sample per pixel
++                    "Connections": [
++                        {
++                            "LocalSlot": "NormalInput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "NormalOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "SpecularF0Input",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "SpecularF0Output"
++                            }
++                        },
++                        {
++                            "LocalSlot": "AlbedoInput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "AlbedoOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "LinearDepthInput",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "DepthStencilInputOutput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "DepthStencilInputOutput"
++                            }
++                        }
++                    ]
++                },
                  {
                      "Name": "DiffuseGlobalFullscreenPass",
                      "TemplateName": "DiffuseGlobalFullscreenPassTemplate",
-@@ -263,6 +291,13 @@
+@@ -263,6 +333,13 @@
                                  "Attachment": "DepthStencilInputOutput"
                              }
                          },
@@ -827,7 +920,71 @@ index 4340cbc72b..ea25d0d12c 100644
                          {
                              "LocalSlot": "DepthStencilInputOutput",
                              "AttachmentRef": {
-@@ -519,6 +554,34 @@
+@@ -272,6 +349,63 @@
+                         }
+                     ]
+                 },
++                {
++                    "Name": "DiffuseGlobalFullscreenEdgesPass",
++                    "TemplateName": "DiffuseGlobalFullscreenPassTemplate",
++                    "Enabled": false, // until the pipeline has more than one sample per pixel
++                    "Connections": [
++                        {
++                            "LocalSlot": "DiffuseInputOutput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "DiffuseOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "AlbedoInput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "AlbedoOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "NormalInput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "NormalOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "DepthStencilTextureInput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "DepthStencilInputOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "ProbeAmbientInput",
++                            "AttachmentRef": {
++                                "Pass": "ReflectionProbeAmbientPass",
++                                "Attachment": "Output"
++                            }
++                        },
++                        {
++                            "LocalSlot": "DepthStencilInputOutput",
++                            "AttachmentRef": {
++                                "Pass": "Forward",
++                                "Attachment": "DepthStencilInputOutput"
++                            }
++                        }
++                    ],
++                    "PassData": {
++                        "$type": "FullscreenTrianglePassData",
++                        "ShaderAsset": {
++                            "FilePath": "Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.shader"
++                        },
++                        "StencilRef": 160, // See RenderCommon.h and DiffuseGlobalFullscreenEdges.shader
++                        "BindViewSrg": true
++                    }
++                },
+                 {
+                     "Name": "ReflectionsPass",
+                     "TemplateName": "ReflectionsParentPassTemplate",
+@@ -519,6 +653,34 @@
                              }
                          }
                      ]
@@ -863,7 +1020,7 @@ index 4340cbc72b..ea25d0d12c 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..a698660264 100644
+index d482cd402b..041e150a73 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 @@ -60,6 +60,14 @@
@@ -892,7 +1049,22 @@ index d482cd402b..a698660264 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -340,6 +352,10 @@
+@@ -332,6 +344,14 @@
+                 "Name": "ReflectionGlobalFullscreenPassTemplate",
+                 "Path": "Passes/ReflectionGlobalFullscreen.pass"
+             },
++            {
++                "Name": "ReflectionGlobalFullscreenEdgesPassTemplate",
++                "Path": "Passes/ReflectionGlobalFullscreenEdges.pass"
++            },
++            {
++                "Name": "MultisampleEdgeStencilPassTemplate",
++                "Path": "Passes/MultisampleEdgeStencil.pass"
++            },
+             {
+                 "Name": "ReflectionProbeRenderOuterPassTemplate",
+                 "Path": "Passes/ReflectionProbeRenderOuter.pass"
+@@ -340,6 +360,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -903,6 +1075,102 @@ index d482cd402b..a698660264 100644
              {
                  "Name": "ReflectionCopyFrameBufferPassTemplate",
                  "Path": "Passes/ReflectionCopyFrameBuffer.pass"
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ReflectionGlobalFullscreenEdges.pass b/Gems/Atom/Feature/Common/Assets/Passes/ReflectionGlobalFullscreenEdges.pass
+new file mode 100644
+index 0000000000..82fb079355
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/ReflectionGlobalFullscreenEdges.pass
+@@ -0,0 +1,90 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "ReflectionGlobalFullscreenEdgesPassTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "DepthStencilTextureInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Depth"
++                        ]
++                    }
++                },
++                {
++                    "Name": "NormalInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "SpecularF0Input",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    // This is needed for the alpha channel which has specularOcclusion factor
++                    "Name": "AlbedoInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "ReflectionBlendWeightInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "BRDFTextureInput",
++                    "ShaderInputName": "m_brdfMap",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "DepthStencilInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "DepthStencil",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Stencil"
++                        ]
++                    }
++                },
++                {
++                    "Name": "ReflectionInputOutput",
++                    "SlotType": "InputOutput",
++                    "ScopeAttachmentUsage": "RenderTarget"
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "BRDFTexture",
++                    "Lifetime": "Imported",
++                    "AssetRef": {
++                        "FilePath": "Textures/BRDFTexture.attimage"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "BRDFTextureInput",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "BRDFTexture"
++                    }
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader"
++                },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ReflectionProbeAmbient.pass b/Gems/Atom/Feature/Common/Assets/Passes/ReflectionProbeAmbient.pass
 new file mode 100644
 index 0000000000..df213be56c
@@ -994,6 +1262,82 @@ index cc617c720d..08ed2dcaa8 100644
                          "SharedQueueMask": "Graphics",
                          "BindFlags": [
                              "ShaderReadWrite",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/Reflections.pass b/Gems/Atom/Feature/Common/Assets/Passes/Reflections.pass
+index 934db874fd..210d7194ce 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/Reflections.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/Reflections.pass
+@@ -155,6 +155,71 @@
+                         "BindViewSrg": true
+                     }
+                 },
++                {
++                    "Name": "ReflectionGlobalFullscreenEdgesPass",
++                    "TemplateName": "ReflectionGlobalFullscreenEdgesPassTemplate",
++                    "Enabled": false, // until the pipeline has more than one sample per pixel
++                    "Connections": [
++                        {
++                            "LocalSlot": "ReflectionInputOutput",
++                            "AttachmentRef": {
++                                "Pass": "ReflectionGlobalFullscreenPass",
++                                "Attachment": "ReflectionOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "DepthStencilTextureInput",
++                            "AttachmentRef": {
++                                "Pass": "ReflectionProbeStencilPass",
++                                "Attachment": "DepthStencilInputOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "NormalInput",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "NormalInput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "DepthStencilInput",
++                            "AttachmentRef": {
++                                "Pass": "ReflectionProbeStencilPass",
++                                "Attachment": "DepthStencilInputOutput"
++
++                            }
++                        },
++                        {
++                            "LocalSlot": "SpecularF0Input",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "SpecularF0Input"
++                            }
++                        },
++                        {
++                            "LocalSlot": "AlbedoInput",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "AlbedoInput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "ReflectionBlendWeightInput",
++                            "AttachmentRef": {
++                                "Pass": "ReflectionProbeBlendWeightPass",
++                                "Attachment": "Output"
++                            }
++                        }
++                    ],
++                    "PassData": {
++                        "$type": "FullscreenTrianglePassData",
++                        "ShaderAsset": {
++                            "FilePath": "Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader"
++                        },
++                        "StencilRef": 35, // See RenderCommon.h and ReflectionGlobalFullscreen.shader
++                        "BindViewSrg": true
++                    }
++                },
+                 {
+                     "Name": "ReflectionProbeRenderOuterPass",
+                     "TemplateName": "ReflectionProbeRenderOuterPassTemplate",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SMAAConfiguration.azasset b/Gems/Atom/Feature/Common/Assets/Passes/SMAAConfiguration.azasset
 index ece263ae9d..6300703f0c 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/SMAAConfiguration.azasset
@@ -1652,10 +1996,22 @@ index 8cdc5bbfa2..1294cd5328 100644
  
  
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
-index 8211eedae1..aa26601edc 100644
+index 8211eedae1..31f011903b 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
-@@ -20,8 +20,15 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+@@ -6,6 +6,11 @@
+  *
+  */
+ 
++// Whether every sample of a pixel is calculated, or only one, see MultisampleEdge in RenderCommon.h.
++#ifndef SAMPLE_FREQUENCY
++#define SAMPLE_FREQUENCY 0
++#endif
++
+ #include <scenesrg_all.srgi>
+ #include <viewsrg_all.srgi>
+ 
+@@ -20,8 +25,15 @@ ShaderResourceGroup PassSrg : SRG_PerPass
      Texture2DMS<float4> m_albedo;       // RGB8 = Albedo with pre-multiplied factors, A = Unused here
      Texture2DMS<float4> m_normal;       // RGB10 = Normal (Encoded), A2 = Flags
      Texture2DMS<float>  m_depth;
@@ -1671,7 +2027,7 @@ index 8211eedae1..aa26601edc 100644
  // Vertex Shader
  VSOutput MainVS(VSInput input)
  {
-@@ -35,7 +42,7 @@ VSOutput MainVS(VSInput input)
+@@ -35,7 +47,7 @@ VSOutput MainVS(VSInput input)
  }
  
  // retrieve irradiance from the global IBL diffuse cubemap
@@ -1680,7 +2036,7 @@ index 8211eedae1..aa26601edc 100644
  {
      uint2 dimensions;
      uint samples;
-@@ -49,7 +56,7 @@ float3 SampleGlobalIBL(uint sampleIndex, uint2 screenCoords, float depth, float3
+@@ -49,7 +61,7 @@ float3 SampleGlobalIBL(uint sampleIndex, uint2 screenCoords, float depth, float3
      float4 projectedPos = float4(x, y, depth, 1.0f);
      float4 positionVS = mul(ViewSrg::m_projectionMatrixInverse, projectedPos);
      positionVS /= positionVS.w;
@@ -1689,7 +2045,22 @@ index 8211eedae1..aa26601edc 100644
  
      // apply global IBL
      float3 dirToCamera = normalize(ViewSrg::m_worldPosition.xyz - positionWS);
-@@ -71,12 +78,19 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+@@ -62,8 +74,14 @@ float3 SampleGlobalIBL(uint sampleIndex, uint2 screenCoords, float depth, float3
+ }
+ 
+ // Pixel Shader
++#if SAMPLE_FREQUENCY
+ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+ {
++#else
++PSOutput MainPS(VSOutput IN)
++{
++    const uint sampleIndex = 0;
++#endif
+     uint2 screenCoords = IN.m_position.xy;
+     
+     float depth = PassSrg::m_depth.Load(screenCoords, sampleIndex).r;
+@@ -71,12 +89,19 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
      float3 normal = DecodeNormalSignedOctahedron(encodedNormal.rgb);
      float4 albedo = PassSrg::m_albedo.Load(screenCoords, sampleIndex);
  
@@ -1712,6 +2083,109 @@ index 8211eedae1..aa26601edc 100644
   
      PSOutput OUT;
      OUT.m_color = float4(diffuse, 1.0f);
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
+index 692b79dc95..2313c95ea5 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
+@@ -15,7 +15,7 @@
+         "Stencil" :
+         {
+             "Enable" : true,
+-            "ReadMask" : "0x80",
++            "ReadMask" : "0xA0",
+             "WriteMask" : "0x00",
+             "FrontFace" :
+             {
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.azsl
+new file mode 100644
+index 0000000000..f4c5345ff8
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.azsl
+@@ -0,0 +1,12 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// The pixels whose samples show different surfaces, see MultisampleEdge in RenderCommon.h.
++
++#define SAMPLE_FREQUENCY 1
++#include "DiffuseGlobalFullscreen.azsl"
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.shader b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.shader
+new file mode 100644
+index 0000000000..258a13b67d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.shader
+@@ -0,0 +1,66 @@
++{
++    "Source" : "DiffuseGlobalFullscreenEdges.azsl",
++
++    "RasterState" :
++    {
++        "CullMode" : "Back"
++    },
++
++    "DepthStencilState" :
++    {
++        "Depth" :
++        {
++            "Enable" : false
++        },
++        "Stencil" :
++        {
++            "Enable" : true,
++            "ReadMask" : "0xA0",
++            "WriteMask" : "0x00",
++            "FrontFace" :
++            {
++                "Func" : "Equal",
++                "DepthFailOp" : "Keep",
++                "FailOp" : "Keep",
++                "PassOp" : "Keep"
++            }
++        }
++    },
++
++    "GlobalTargetBlendState" : {
++        "Enable" : true,
++        "BlendSource" : "One",
++        "BlendDest" : "One",
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "Zero",
++        "BlendAlphaDest" : "One",
++        "BlendAlphaOp" : "Add"
++    },
++
++    "DrawList" : "forward",
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    },
++
++    "Supervariants":
++    [
++        {
++            "Name": "NoMSAA",
++            "AddBuildArguments": {
++                "azslc": ["--no-ms"]
++            }
++        }
++    ]
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
 new file mode 100644
 index 0000000000..e0ffd75e93
@@ -2437,6 +2911,145 @@ index 0000000000..943fcfa7eb
 +    }
 +
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.azsl
+new file mode 100644
+index 0000000000..02bb2ced37
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.azsl
+@@ -0,0 +1,72 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Keeps the pixels whose samples show different surfaces, to mark them in the stencil buffer. The forward pass shades a triangle
++// once per pixel, so the samples of all other pixels are the same.
++
++#include <Atom/Features/SrgSemantics.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2DMS<float4> m_normal;     // RGB10 = Normal (Encoded), A2 = Flags
++    Texture2DMS<float4> m_specularF0; // RGB8 = SpecularF0, A8 = Roughness
++    Texture2DMS<float4> m_albedo;     // RGB8 = Albedo, A = specularOcclusion
++    Texture2D<float>    m_linearDepth;
++}
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++// How far the depths on both sides are from one plane, compared to the depth. The inverse depth of a plane is linear on screen.
++float GetDepthStep(int2 pixel, int2 offset, int2 last, float inverseDepth)
++{
++    const float a = PassSrg::m_linearDepth.Load(int3(clamp(pixel - offset, int2(0, 0), last), 0));
++    const float b = PassSrg::m_linearDepth.Load(int3(clamp(pixel + offset, int2(0, 0), last), 0));
++    return abs(rcp(max(abs(a), 1e-4f)) + rcp(max(abs(b), 1e-4f)) - 2.0f * inverseDepth) / inverseDepth;
++}
++
++void MainPS(VSOutput IN)
++{
++    const int2 pixel = int2(IN.m_position.xy);
++    uint width, height, samples;
++    PassSrg::m_normal.GetDimensions(width, height, samples);
++    const float4 normal = PassSrg::m_normal.Load(pixel, 0);
++    const float4 specularF0 = PassSrg::m_specularF0.Load(pixel, 0);
++    const float4 albedo = PassSrg::m_albedo.Load(pixel, 0);
++    // About one step of the formats.
++    const float normalTolerance = 1.5f / 1023.0f;
++    const float colorTolerance = 1.5f / 255.0f;
++    bool edge = false;
++    for (uint i = 1; i < samples && !edge; ++i)
++    {
++        edge = any(abs(PassSrg::m_normal.Load(pixel, i) - normal) > normalTolerance) ||
++            any(abs(PassSrg::m_specularF0.Load(pixel, i) - specularF0) > colorTolerance) ||
++            any(abs(PassSrg::m_albedo.Load(pixel, i) - albedo) > colorTolerance);
++    }
++    if (!edge)
++    {
++        // Two surfaces that look the same can still get different light.
++        const float tolerance = 0.02f;
++        const int2 last = int2(width, height) - 1;
++        const float inverseDepth = rcp(max(abs(PassSrg::m_linearDepth.Load(int3(pixel, 0))), 1e-4f));
++        edge = GetDepthStep(pixel, int2(1, 0), last, inverseDepth) > tolerance ||
++            GetDepthStep(pixel, int2(0, 1), last, inverseDepth) > tolerance;
++    }
++    if (!edge)
++    {
++        discard;
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.shader b/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.shader
+new file mode 100644
+index 0000000000..6f8f82df42
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/MultisampleEdgeStencil.shader
+@@ -0,0 +1,55 @@
++{
++    "Source" : "MultisampleEdgeStencil.azsl",
++
++    "RasterState" :
++    {
++        "CullMode" : "Back"
++    },
++
++    "DepthStencilState" :
++    {
++        "Depth" :
++        {
++            "Enable" : false,
++            "WriteMask" : "Zero"
++        },
++        "Stencil" :
++        {
++            "Enable" : true,
++            "ReadMask" : "0x83", // UseDiffuseGIPass and UseIBLSpecularPass: nothing else needs the edges, such as the sky
++            "WriteMask" : "0x20", // see MultisampleEdge in RenderCommon.h
++            "FrontFace" :
++            {
++                "Func" : "NotEqual",
++                "DepthFailOp" : "Keep",
++                "FailOp" : "Keep",
++                "PassOp" : "Replace"
++            }
++        }
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    },
++
++    "Supervariants":
++    [
++        {
++            "Name": "NoMSAA",
++            "AddBuildArguments": {
++                "azslc": ["--no-ms"]
++            }
++        }
++    ]
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/BloomCompositeCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/BloomCompositeCS.azsl
 index af01205b82..124f9cccb7 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/BloomCompositeCS.azsl
@@ -2893,11 +3506,46 @@ index e8f6466ef7..ffa89fd971 100644
  float4 ReconstructWorldPositionFromDepth(float2 screenCoords, float depth, uint2 dimensions, uint sampleIndex)
  {
      float2 UV = saturate(screenCoords / dimensions);
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionComposite.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionComposite.shader
+index fd8a63e9c9..8a504b6d67 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionComposite.shader
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionComposite.shader
+@@ -17,7 +17,7 @@
+         "Stencil" :
+         {
+             "Enable" : true,
+-            "ReadMask" : "0x3F",
++            "ReadMask" : "0x1F",
+             "WriteMask" : "0x00",
+             "FrontFace" :
+             {
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
-index f41d5b2ebe..6fa8127853 100644
+index f41d5b2ebe..736c286f33 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
-@@ -45,6 +45,10 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+@@ -18,14 +18,19 @@
+ // volumes (stencil value == UseSpecularIBLPass).  Inner probe volumes never receive Global IBL.
+ //
+ // Additional notes:
+-// - MSAA Input: The shader calculates the specular from the sub-pixels of the incoming textures 
+-//   and box-filters the result.
++// - MSAA Input: ReflectionGlobalFullscreenEdges calculates the specular from every sub-pixel of the incoming textures. This
++//   shader calculates the pixels whose sub-pixels show the same surface, from one of them.
+ // - MSAA Output: Since this is a fullscreen pass the shader will write identical values to all
+ //   sub-pixel samples that pass the sub-pixel stencil test. 
+ // - An output of (0.0f, 0.0f, 0.0f) will be written if no global IBL will blend at this location.  
+ //   This is necessary to clear the pixel since the probes additively write their specular values
+ //   in the following passes.
+ 
++// Whether every sample of a pixel is calculated, or only one, see MultisampleEdge in RenderCommon.h.
++#ifndef SAMPLE_FREQUENCY
++#define SAMPLE_FREQUENCY 0
++#endif
++
+ #include <scenesrg_all.srgi>
+ #include <viewsrg_all.srgi>
+ 
+@@ -45,6 +50,10 @@ ShaderResourceGroup PassSrg : SRG_PerPass
      Texture2DMS<float>  m_blendWeight;
      Texture2D<float2>   m_brdfMap;
  
@@ -2908,7 +3556,7 @@ index f41d5b2ebe..6fa8127853 100644
      Sampler LinearSampler
      {
          MinFilter = Linear;
-@@ -57,6 +61,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+@@ -57,6 +66,7 @@ ShaderResourceGroup PassSrg : SRG_PerPass
  }
  
  #include "ReflectionCommon.azsli"
@@ -2916,7 +3564,22 @@ index f41d5b2ebe..6fa8127853 100644
  
  // Vertex Shader
  VSOutput MainVS(VSInput input)
-@@ -106,7 +111,11 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+@@ -70,8 +80,14 @@ VSOutput MainVS(VSInput input)
+ }
+ 
+ // Pixel Shader
++#if SAMPLE_FREQUENCY
+ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+ {
++#else
++PSOutput MainPS(VSOutput IN)
++{
++    const uint sampleIndex = 0;
++#endif
+     float4 encodedNormal = PassSrg::m_normal.Load(IN.m_position.xy, sampleIndex);
+     float3 normal = DecodeNormalSignedOctahedron(encodedNormal.rgb);
+     bool enableIBL = DecodeUnorm2BitFlag1(encodedNormal.a);
+@@ -106,7 +122,11 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
      float3 dirToCamera = normalize(ViewSrg::m_worldPosition.xyz - positionWS);
      float3 reflectDir = reflect(-dirToCamera, normal);
      reflectDir = MultiplyVectorQuaternion(reflectDir, SceneSrg::m_iblOrientation);
@@ -2929,6 +3592,84 @@ index f41d5b2ebe..6fa8127853 100644
  
      float NdotV = saturate(dot(normal, dirToCamera));
      NdotV = max(NdotV, 0.01f);    // [GFX TODO][ATOM-4466] This is a current band-aid for specular noise at grazing angles.
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreenEdges.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreenEdges.azsl
+new file mode 100644
+index 0000000000..955194c400
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreenEdges.azsl
+@@ -0,0 +1,12 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// The pixels whose samples show different surfaces, see MultisampleEdge in RenderCommon.h.
++
++#define SAMPLE_FREQUENCY 1
++#include "ReflectionGlobalFullscreen.azsl"
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader
+new file mode 100644
+index 0000000000..aa293e4e43
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader
+@@ -0,0 +1,54 @@
++{
++    "Source" : "ReflectionGlobalFullscreenEdges.azsl",
++
++    "RasterState" :
++    {
++        "CullMode" : "Back"
++    },
++
++    "DepthStencilState" :
++    {
++        "Depth" :
++        {
++            "Enable" : false
++        },
++        "Stencil" :
++        {
++            "Enable" : true,
++            "ReadMask" : "0x3F",
++            "WriteMask" : "0x00",
++            "FrontFace" :
++            {
++                "Func" : "Equal",
++                "DepthFailOp" : "Keep",
++                "FailOp" : "Keep",
++                "PassOp" : "Keep"
++            }
++        }
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    },
++
++    "Supervariants":
++    [
++        {
++            "Name": "NoMSAA",
++            "AddBuildArguments": {
++                "azslc": ["--no-ms"]
++            }
++        }
++    ]  
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeAmbient.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeAmbient.azsl
 new file mode 100644
 index 0000000000..81e3b04c30
@@ -3076,6 +3817,19 @@ index 0000000000..aea5b76844
 +        }
 +    ]
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeBlendWeight.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeBlendWeight.shader
+index a40db23f86..27a9f9d4d3 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeBlendWeight.shader
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeBlendWeight.shader
+@@ -15,7 +15,7 @@
+         "Stencil" :
+         {
+             "Enable" : true,
+-            "ReadMask" : "0x3F",
++            "ReadMask" : "0x1F",
+             "WriteMask" : "0x00",
+             "BackFace" :
+             {
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeLayer.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeLayer.azsli
 new file mode 100644
 index 0000000000..d0ec6db139
@@ -3195,9 +3949,18 @@ index d6c093d471..59137b0699 100644
      return OUT;
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.shader
-index 7eea70f715..0a5ada5d51 100644
+index 7eea70f715..cb555cf2a6 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.shader
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.shader
+@@ -15,7 +15,7 @@
+         "Stencil" :
+         {
+             "Enable" : true,
+-            "ReadMask" : "0x3F",
++            "ReadMask" : "0x1F",
+             "WriteMask" : "0x00",
+             "BackFace" :
+             {
 @@ -27,6 +27,16 @@
          }
      },
@@ -3234,6 +3997,34 @@ index e7ea61e661..cada219504 100644
      float4x4 GetWorldMatrix()
      {
          float4x4 modelToWorld = float4x4(
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderOuter.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderOuter.shader
+index 98144af5d1..d3ec7b3101 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderOuter.shader
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderOuter.shader
+@@ -15,7 +15,7 @@
+         "Stencil" :
+         {
+             "Enable" : true,
+-            "ReadMask" : "0x3F",
++            "ReadMask" : "0x1F",
+             "WriteMask" : "0x00",
+             "BackFace" :
+             {
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeStencil.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeStencil.shader
+index d59457ac82..6c597e7fee 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeStencil.shader
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeStencil.shader
+@@ -17,8 +17,8 @@
+         "Stencil" : 
+         { 
+             "Enable" : true,
+-            "ReadMask" : "0x3F",
+-            "WriteMask" : "0x3F",
++            "ReadMask" : "0x1F",
++            "WriteMask" : "0x1F",
+             "FrontFace" :
+             {
+                 "Func" : "Less",
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionScreenSpaceBlurCommon.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionScreenSpaceBlurCommon.azsli
 index 0e78ae31a9..65bc6591b2 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionScreenSpaceBlurCommon.azsli
@@ -3835,7 +4626,7 @@ index 0a1d21e45a..e29814cbf0 100644
      float3 positionVS = ViewSrg::GetViewSpacePosition(screenUV, depthUpLeft.y);
  
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..6da0123486 100644
+index 89be0f5315..5538016784 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -3865,15 +4656,17 @@ index 89be0f5315..6da0123486 100644
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +213,7 @@ set(FILES
+@@ -207,6 +213,9 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
++    Passes/ReflectionGlobalFullscreenEdges.pass
++    Passes/MultisampleEdgeStencil.pass
 +    Passes/ReflectionProbeAmbient.pass
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +235,7 @@ set(FILES
+@@ -228,6 +237,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -3881,7 +4674,7 @@ index 89be0f5315..6da0123486 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +374,7 @@ set(FILES
+@@ -366,6 +376,7 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -3889,7 +4682,16 @@ index 89be0f5315..6da0123486 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -500,6 +509,8 @@ set(FILES
+@@ -424,6 +435,8 @@ set(FILES
+     Shaders/Depth/DepthPass.shader
+     Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
+     Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
++    Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.azsl
++    Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreenEdges.shader
+     Shaders/ForwardPassSrg.azsl
+     Shaders/ForwardPassSrg.shader
+     Shaders/ImGui/ImGui.azsl
+@@ -500,6 +513,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -3898,10 +4700,14 @@ index 89be0f5315..6da0123486 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -646,8 +657,11 @@ set(FILES
+@@ -646,8 +661,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
++    Shaders/Reflections/ReflectionGlobalFullscreenEdges.azsl
++    Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader
++    Shaders/MultisampleEdgeStencil.azsl
++    Shaders/MultisampleEdgeStencil.shader
 +    Shaders/Reflections/ReflectionProbeAmbient.azsl
 +    Shaders/Reflections/ReflectionProbeAmbient.shader
      Shaders/Reflections/ReflectionProbeBlendWeight.azsl
@@ -3910,7 +4716,7 @@ index 89be0f5315..6da0123486 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -699,6 +713,8 @@ set(FILES
+@@ -699,6 +721,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -4150,6 +4956,32 @@ index 5b39c0cbae..cc719e4fbe 100644
              //! Retrieve parallax correction setting
              virtual bool GetUseParallaxCorrection(const ReflectionProbeHandle& handle) const = 0;
  
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RenderCommon.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RenderCommon.h
+index 36b68033f6..8f370d961c 100644
+--- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RenderCommon.h
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RenderCommon.h
+@@ -33,10 +33,20 @@ namespace AZ
+             //   reflection probe volume nesting in the content.
+             // - New stencil bits for other purposes should be added to the most signficant bits and masked out of the Reflection passes.
+             //   This is necessary to allow the most amount of bits to be used by the ReflectionProbeStencilPass for nested probe volumes.
+-            // - The Reflection passes currently use 0x3F for the ReadMask and WriteMask to exclude the stencil bits below.
++            // - The Reflection passes currently use 0x1F for the ReadMask and WriteMask to exclude the stencil bits below.
+             //   If other stencil bits are added then these masks will need to be updated.
+             const uint32_t UseIBLSpecularPass = 0x3;
+ 
++            // MultisampleEdge
++            //
++            // The MultisampleEdgeStencilPass sets this stencil bit on pixels whose samples show different surfaces. The global
++            // fullscreen passes calculate all samples of those pixels, and only one sample of the other pixels.
++            //
++            // Used in pass range: MultisampleEdgeStencilPass -> Reflections
++            // This setting needs to match the masks in MultisampleEdgeStencil.shader, DiffuseGlobalFullscreen*.shader and
++            // ReflectionGlobalFullscreen*.shader
++            const uint32_t MultisampleEdge = 0x20;
++
+             // BlockSilhouettes
+             // 
+             // The MeshFeatureProcessor sets this stencil bit on any geometry that should block silhouettes in the SilhouetteGather pass. 
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/ScreenSpace/DeferredFogParams.inl b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/ScreenSpace/DeferredFogParams.inl
 index a9d318ef08..c3a89da7a1 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/ScreenSpace/DeferredFogParams.inl

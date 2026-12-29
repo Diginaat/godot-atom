@@ -33,9 +33,19 @@ namespace AZ
             //   reflection probe volume nesting in the content.
             // - New stencil bits for other purposes should be added to the most signficant bits and masked out of the Reflection passes.
             //   This is necessary to allow the most amount of bits to be used by the ReflectionProbeStencilPass for nested probe volumes.
-            // - The Reflection passes currently use 0x3F for the ReadMask and WriteMask to exclude the stencil bits below.
+            // - The Reflection passes currently use 0x1F for the ReadMask and WriteMask to exclude the stencil bits below.
             //   If other stencil bits are added then these masks will need to be updated.
             const uint32_t UseIBLSpecularPass = 0x3;
+
+            // MultisampleEdge
+            //
+            // The MultisampleEdgeStencilPass sets this stencil bit on pixels whose samples show different surfaces. The global
+            // fullscreen passes calculate all samples of those pixels, and only one sample of the other pixels.
+            //
+            // Used in pass range: MultisampleEdgeStencilPass -> Reflections
+            // This setting needs to match the masks in MultisampleEdgeStencil.shader, DiffuseGlobalFullscreen*.shader and
+            // ReflectionGlobalFullscreen*.shader
+            const uint32_t MultisampleEdge = 0x20;
 
             // BlockSilhouettes
             // 

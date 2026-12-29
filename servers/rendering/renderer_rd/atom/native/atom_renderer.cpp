@@ -878,6 +878,11 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         setEnabled("TaaPass", taa);
         setEnabled("ContrastAdaptiveSharpeningPass", taa);
         setEnabled("SMAA1xApplyLinearHDRColorPass", (viewport.antialiasing & SPEED_ATOM_AA_SMAA) != 0);
+        // Without multisampling no pixel shows more than one surface.
+        for (const char* passName : { "MultisampleEdgeStencilPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenEdgesPass" })
+        {
+            setEnabled(passName, AZ::RPI::RPISystemInterface::Get()->GetApplicationMultisampleState().m_samples > 1);
+        }
         // The materials of a host never scatter light below their surface. Without them these passes only clear, resolve and
         // copy images of the full size, which their fallback connections skip.
         for (const char* passName : { "ForwardSubsurface", "MSAAResolveScatterDistancePass", "SubsurfaceScatteringPass" })
@@ -1404,7 +1409,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                 pass->SetEnabled(viewport.drawsLightInputs);
             }
         }
-        for (const char* name : { "DiffuseGlobalFullscreenPass", "ReflectionGlobalFullscreenPass", "TransparentPass" })
+        for (const char* name : { "DiffuseGlobalFullscreenPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenPass",
+                 "ReflectionGlobalFullscreenEdgesPass", "TransparentPass" })
         {
             const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
             // The parent of the transparent pass has the same name, and does not draw anything itself.
