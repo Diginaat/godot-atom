@@ -34,6 +34,7 @@ extern "C" void* speed_atom_find_function(const char* name)
         ATOM_FUNCTION(speed_atom_scene_mesh_remove),
         ATOM_FUNCTION(speed_atom_scene_instance_set),
         ATOM_FUNCTION(speed_atom_scene_instance_set_transform),
+        ATOM_FUNCTION(speed_atom_scene_instances_set_transform),
         ATOM_FUNCTION(speed_atom_scene_instance_set_pose),
         ATOM_FUNCTION(speed_atom_scene_instance_set_copies),
         ATOM_FUNCTION(speed_atom_scene_copy_image_create),

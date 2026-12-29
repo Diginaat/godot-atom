@@ -468,6 +468,7 @@ void RendererSceneCull::scenario_initialize(RID p_rid) {
 
 	Scenario *scenario = scenario_owner.get_or_null(p_rid);
 	scenario->self = p_rid;
+	scenario->pair_lights = !scene_render || scene_render->always_pairs_lights();
 
 	scenario->reflection_probe_shadow_atlas = RSG::light_storage->shadow_atlas_create();
 	RSG::light_storage->shadow_atlas_set_size(scenario->reflection_probe_shadow_atlas, 1024); //make enough shadows for close distance, don't bother with rest
@@ -558,8 +559,12 @@ void RendererSceneCull::scenario_add_viewport_visibility_mask(RID p_scenario, RI
 
 /* INSTANCING API */
 
-void RendererSceneCull::_instance_queue_update(Instance *p_instance, bool p_update_aabb, bool p_update_dependencies) const {
-	scene_render->instance_changed(p_instance->self);
+void RendererSceneCull::_instance_queue_update(Instance *p_instance, bool p_update_aabb, bool p_update_dependencies, bool p_only_moved) const {
+	if (p_only_moved) {
+		scene_render->instance_moved(p_instance->self);
+	} else {
+		scene_render->instance_changed(p_instance->self);
+	}
 
 	if (p_update_aabb) {
 		p_instance->update_aabb = true;
@@ -1041,7 +1046,7 @@ void RendererSceneCull::instance_set_transform(RID p_instance, const Transform3D
 
 #endif
 	instance->transform = p_transform;
-	_instance_queue_update(instance, true);
+	_instance_queue_update(instance, true, false, true);
 }
 
 void RendererSceneCull::instance_attach_object_instance_id(RID p_instance, ObjectID p_id) {
@@ -1807,6 +1812,9 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 			p_instance->indexer_id = p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY].insert(bvh_aabb, p_instance);
 		} else {
 			p_instance->indexer_id = p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES].insert(bvh_aabb, p_instance);
+			if (p_instance->base_type != RSE::INSTANCE_LIGHT) {
+				p_instance->scenario->volumes_to_pair++;
+			}
 		}
 
 		p_instance->array_index = p_instance->scenario->instance_data.size();
@@ -1915,7 +1923,9 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 	pair.pair_mask = 0;
 
 	if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
-		pair.pair_mask |= 1 << RSE::INSTANCE_LIGHT;
+		if (p_instance->scenario->pair_lights) {
+			pair.pair_mask |= 1 << RSE::INSTANCE_LIGHT;
+		}
 		pair.pair_mask |= 1 << RSE::INSTANCE_VOXEL_GI;
 		pair.pair_mask |= 1 << RSE::INSTANCE_LIGHTMAP;
 		if (p_instance->base_type == RSE::INSTANCE_PARTICLES) {
@@ -1924,10 +1934,14 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 
 		pair.pair_mask |= geometry_instance_pair_mask;
 
-		pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
+		if (p_instance->scenario->pair_lights || p_instance->scenario->volumes_to_pair > 0) {
+			pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
+		}
 	} else if (p_instance->base_type == RSE::INSTANCE_LIGHT) {
-		pair.pair_mask |= RSE::INSTANCE_GEOMETRY_MASK;
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
+		if (p_instance->scenario->pair_lights) {
+			pair.pair_mask |= RSE::INSTANCE_GEOMETRY_MASK;
+			pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
+		}
 
 		RSE::LightBakeMode bake_mode = RSG::light_storage->light_get_bake_mode(p_instance->base);
 		if (bake_mode == RSE::LIGHT_BAKE_STATIC || bake_mode == RSE::LIGHT_BAKE_DYNAMIC) {
@@ -1974,6 +1988,9 @@ void RendererSceneCull::_unpair_instance(Instance *p_instance) {
 		p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY].remove(p_instance->indexer_id);
 	} else {
 		p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES].remove(p_instance->indexer_id);
+		if (p_instance->base_type != RSE::INSTANCE_LIGHT) {
+			p_instance->scenario->volumes_to_pair--;
+		}
 	}
 
 	p_instance->indexer_id = DynamicBVH::ID();
@@ -3403,6 +3420,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 	scene_render->set_scenario(p_scenario);
 	const bool skip_meshes = scene_render->draws_meshes_itself(p_render_buffers, p_camera_data, p_reflection_probe);
 	p_using_shadows = p_using_shadows && !skip_meshes;
+	if (!skip_meshes && !scenario->pair_lights) {
+		_start_pairing_lights(scenario);
+	}
 
 	if (p_reflection_probe.is_null()) {
 		//no rendering code here, this is only to set up what needs to be done, request regions, etc.
@@ -4449,6 +4469,16 @@ void RendererSceneCull::_update_dirty_instance(Instance *p_instance) const {
 	p_instance->teleported = false;
 	p_instance->update_aabb = false;
 	p_instance->update_dependencies = false;
+}
+
+void RendererSceneCull::_start_pairing_lights(Scenario *p_scenario) {
+	p_scenario->pair_lights = true;
+	for (SelfList<Instance> *E = p_scenario->instances.first(); E; E = E->next()) {
+		if (E->self()->base_type == RSE::INSTANCE_LIGHT) {
+			_instance_queue_update(E->self(), false); // Finds all geometry in its reach.
+		}
+	}
+	update_dirty_instances();
 }
 
 void RendererSceneCull::update_dirty_instances() const {

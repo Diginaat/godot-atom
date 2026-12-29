@@ -333,6 +333,10 @@ public:
 	// reported when they, their base or their materials may have changed, and when they leave a scenario.
 	virtual void set_scenario(RID p_scenario) {}
 	virtual void instance_changed(RID p_instance) {}
+	virtual void instance_moved(RID p_instance) { instance_changed(p_instance); } // Only its transform changed.
+	// Whether objects need to know the lights that reach them, for every scenario from the start. Otherwise this starts with the first
+	// view for which draws_meshes_itself() is false.
+	virtual bool always_pairs_lights() const { return true; }
 	// True when the renderer finds, poses and shadows the meshes of this view by itself, so that culling them here would be wasted.
 	virtual bool draws_meshes_itself(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const { return false; }
 	virtual void set_time(double p_time, double p_step) = 0;

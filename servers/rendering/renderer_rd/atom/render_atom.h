@@ -62,6 +62,8 @@ protected:
 public:
 	virtual void set_scenario(RID p_scenario) override { scenario = p_scenario; }
 	virtual void instance_changed(RID p_instance) override;
+	virtual void instance_moved(RID p_instance) override;
+	virtual bool always_pairs_lights() const override { return false; }
 	virtual bool draws_meshes_itself(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const override;
 
 	RenderAtom();

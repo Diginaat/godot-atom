@@ -21,6 +21,9 @@
 #include <Atom/RPI.Reflect/Shader/ShaderAssetCreator.h>
 #include <Atom/RHI.Reflect/DX12/ShaderStageFunction.h>
 
+#include <AzCore/Jobs/JobCompletion.h>
+#include <AzCore/Jobs/JobFunction.h>
+#include <AzCore/std/parallel/mutex.h>
 #include <AzCore/std/sort.h>
 #include <AzCore/Math/Color.h>
 #include <AzCore/Math/Matrix3x3.h>
@@ -1576,14 +1579,27 @@ void SceneHost::ApplyPose(InstanceEntry& entry){
     m_meshFp->SetLocalAabb(entry.handle, bounds);
 }
 
+static bool NeedsMirroredMesh(const float transform[12], uint32_t flags)
+{
+    const Vector3 x(transform[0], transform[4], transform[8]);
+    const Vector3 y(transform[1], transform[5], transform[9]);
+    const Vector3 z(transform[2], transform[6], transform[10]);
+    return (flags & SPEED_ATOM_INSTANCE_GPU_COPIES) == 0 && x.Cross(y).Dot(z) < 0.0f;
+}
+
+// True when RefreshInstance would only apply the transform.
+bool SceneHost::HasMatchingMesh(const InstanceEntry& entry) const
+{
+    const auto mesh = m_meshes.find(entry.mesh);
+    return entry.handle.IsValid() && mesh != m_meshes.end() && entry.meshVersion == mesh->second.version &&
+        entry.mirrored == NeedsMirroredMesh(entry.transform, entry.flags);
+}
+
 // Makes the Atom mesh match the entry's mesh and transform.
 SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
 {
-    const Vector3 x(entry.transform[0], entry.transform[4], entry.transform[8]);
-    const Vector3 y(entry.transform[1], entry.transform[5], entry.transform[9]);
-    const Vector3 z(entry.transform[2], entry.transform[6], entry.transform[10]);
     const bool gpuCopies = (entry.flags & SPEED_ATOM_INSTANCE_GPU_COPIES) != 0;
-    const bool mirrored = !gpuCopies && x.Cross(y).Dot(z) < 0.0f;
+    const bool mirrored = NeedsMirroredMesh(entry.transform, entry.flags);
 
     const auto mesh = m_meshes.find(entry.mesh);
     if (mesh != m_meshes.end() && (!entry.handle.IsValid() || entry.meshVersion != mesh->second.version || entry.mirrored != mirrored))
@@ -1918,6 +1934,67 @@ SpeedAtomStatus SceneHost::SetInstanceTransform(uint64_t id, const float transfo
     }
     std::memcpy(found->second.transform, transform, sizeof(found->second.transform));
     return RefreshInstance(found->second);
+}
+
+SpeedAtomStatus SceneHost::SetInstanceTransforms(uint32_t count, const uint64_t* ids, const float* transforms)
+{
+    AZStd::atomic<bool> failed{ false };
+    AZStd::mutex othersMutex;
+    AZStd::vector<InstanceEntry*> others; // need another mesh first, which only one thread can do
+    const auto move = [&](uint32_t begin, uint32_t end)
+    {
+        for (uint32_t i = begin; i < end; ++i)
+        {
+            const float* transform = transforms + size_t(i) * 12;
+            const auto found = m_instances.find(ids[i]);
+            if (found == m_instances.end() || !AllFinite(transform, 12))
+            {
+                failed = true;
+                continue;
+            }
+            InstanceEntry& entry = found->second;
+            if (std::memcmp(entry.transform, transform, sizeof(entry.transform)) == 0)
+            {
+                continue;
+            }
+            std::memcpy(entry.transform, transform, sizeof(entry.transform));
+            if (HasMatchingMesh(entry))
+            {
+                ApplyTransform(entry);
+            }
+            else
+            {
+                AZStd::scoped_lock lock(othersMutex);
+                others.push_back(&entry);
+            }
+        }
+    };
+
+    constexpr uint32_t ObjectsPerJob = 128;
+    if (count <= ObjectsPerJob)
+    {
+        move(0, count);
+    }
+    else
+    {
+        JobCompletion completion;
+        for (uint32_t begin = 0; begin < count; begin += ObjectsPerJob)
+        {
+            const uint32_t end = AZStd::min(begin + ObjectsPerJob, count);
+            Job* job = CreateJobFunction([&move, begin, end]() { move(begin, end); }, true);
+            job->SetDependent(&completion);
+            job->Start();
+        }
+        completion.StartAndAssistUntilComplete();
+    }
+
+    SpeedAtomStatus status = SPEED_ATOM_OK;
+    for (InstanceEntry* entry : others)
+    {
+        const SpeedAtomStatus result = RefreshInstance(*entry);
+        status = result != SPEED_ATOM_OK ? result : status;
+    }
+    return failed ? Fail(SPEED_ATOM_INVALID_ARGUMENT, "unknown instance or invalid transform") : status;
 }
 
 void SceneHost::RemoveInstance(uint64_t id)
@@ -2836,6 +2913,13 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set(void* instan
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_transform(void* instance, uint64_t id, const float transform[12])
 {
     return Call(instance, id, transform != nullptr, [&](SceneHost& host) { return host.SetInstanceTransform(id, transform); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instances_set_transform(
+    void* instance, uint32_t count, const uint64_t* ids, const float* transforms)
+{
+    return Call(instance, count, ids != nullptr && transforms != nullptr,
+        [&](SceneHost& host) { return host.SetInstanceTransforms(count, ids, transforms); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_pose(void* instance, uint64_t id, const SpeedAtomScenePose* pose)

@@ -69,6 +69,7 @@ public:
     void RemoveMesh(uint64_t id);
     SpeedAtomStatus SetInstance(uint64_t id, const SpeedAtomSceneInstance& object);
     SpeedAtomStatus SetInstanceTransform(uint64_t id, const float transform[12]);
+    SpeedAtomStatus SetInstanceTransforms(uint32_t count, const uint64_t* ids, const float* transforms);
     SpeedAtomStatus SetInstancePose(uint64_t id, const SpeedAtomScenePose& pose);
     SpeedAtomStatus SetCopies(uint64_t id, const SpeedAtomSceneCopies& copies);
     SpeedAtomStatus CreateCopyImage(uint32_t height, uint64_t& handle);
@@ -234,6 +235,7 @@ private:
     void ReleaseLocalLight(LightEntry& entry);
     void SetLocalShadow(LightEntry& entry, bool shadow);
     AZ::Data::Instance<AZ::RPI::Material> FindMaterial(uint64_t id) const;
+    bool HasMatchingMesh(const InstanceEntry& entry) const;
     AZ::Data::Instance<AZ::RPI::Material> CopySimilarMaterial(const SpeedAtomSceneMaterial& desc) const;
     AZ::Data::Instance<AZ::RPI::Image> FindTexture(uint64_t id) const;
     void ApplyMaterialProperties(AZ::RPI::Material& material, const SpeedAtomSceneMaterial& desc);

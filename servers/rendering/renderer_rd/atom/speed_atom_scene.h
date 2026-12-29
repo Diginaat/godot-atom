@@ -443,6 +443,9 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_inst
     void* instance, uint64_t id, const SpeedAtomSceneInstance* object);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_transform(
     void* instance, uint64_t id, const float transform[12]);
+// The same for several different objects at once, which uses several threads. transforms has 12 numbers for each id.
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instances_set_transform(
+    void* instance, uint32_t count, const uint64_t* ids, const float* transforms);
 /* Changes the pose of an instance that was set with a pose of as many bones and shapes. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_instance_set_pose(
     void* instance, uint64_t id, const SpeedAtomScenePose* pose);

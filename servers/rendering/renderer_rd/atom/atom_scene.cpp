@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
 #include "core/io/marshalls.h"
+#include "core/object/worker_thread_pool.h"
 #include "servers/rendering/renderer_rd/atom/atom_probes.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
@@ -57,6 +58,7 @@ static constexpr uint64_t CLEANUP_INTERVAL_FRAMES = 120;
 // A MultiMesh with this many changes, each this soon after the last one, is seen as one that moves all the time.
 static constexpr uint32_t MOVING_CHANGES = 4;
 static constexpr uint64_t MOVING_INTERVAL_FRAMES = 4;
+static constexpr uint32_t MOVES_PER_BATCH = 128; // Moved objects that one thread prepares at a time.
 
 struct AtomSceneApi {
 	void *instance = nullptr;
@@ -72,6 +74,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_mesh_remove) mesh_remove = nullptr;
 	decltype(&speed_atom_scene_instance_set) instance_set = nullptr;
 	decltype(&speed_atom_scene_instance_set_transform) instance_set_transform = nullptr;
+	decltype(&speed_atom_scene_instances_set_transform) instances_set_transform = nullptr;
 	decltype(&speed_atom_scene_instance_set_pose) instance_set_pose = nullptr;
 	decltype(&speed_atom_scene_instance_set_copies) instance_set_copies = nullptr;
 	decltype(&speed_atom_scene_instance_set_gpu_copies) instance_set_gpu_copies = nullptr;
@@ -127,6 +130,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->mesh_remove, "speed_atom_scene_mesh_remove") ||
 			!_load(p_bridge, api->instance_set, "speed_atom_scene_instance_set") ||
 			!_load(p_bridge, api->instance_set_transform, "speed_atom_scene_instance_set_transform") ||
+			!_load(p_bridge, api->instances_set_transform, "speed_atom_scene_instances_set_transform") ||
 			!_load(p_bridge, api->instance_set_pose, "speed_atom_scene_instance_set_pose") ||
 			!_load(p_bridge, api->instance_set_copies, "speed_atom_scene_instance_set_copies") ||
 			!_load(p_bridge, api->instance_set_gpu_copies, "speed_atom_scene_instance_set_gpu_copies") ||
@@ -1255,6 +1259,60 @@ void AtomScene::_update_instance(RID p_instance) {
 	stored.shape_count = pose.shape_count;
 	stored.layers = description.layers;
 	stored.flags = description.flags;
+	stored.only_transform = multimesh.is_null() && !posed && instance->skeleton.is_null() && instance->mesh_instance.is_null() && !placement.follows_camera();
+}
+
+// Runs on several threads. Nothing changes the scene in the meantime.
+void AtomScene::_prepare_moves(uint32_t p_batch, void *p_unused) {
+	const uint32_t end = MIN((p_batch + 1) * MOVES_PER_BATCH, moves.instances.size());
+	for (uint32_t i = p_batch * MOVES_PER_BATCH; i < end; i++) {
+		const RID rid = moves.instances[i];
+		const InstanceEntry *entry = instances.getptr(rid);
+		const RendererSceneCull::Instance *instance = entry && entry->only_transform ? RendererSceneCull::singleton->instance_owner.get_or_null(rid) : nullptr;
+		moves.ids[i] = instance ? rid.get_id() : 0;
+		if (instance) {
+			_store_transform(instance->transform, &moves.transforms[i * 12]);
+		}
+	}
+}
+
+void AtomScene::_send_moves() {
+	moves.instances.clear();
+	for (const RID &instance : moved_instances) {
+		if (!changed_instances.has(instance)) {
+			moves.instances.push_back(instance);
+		}
+	}
+	moved_instances.clear();
+	const uint32_t count = moves.instances.size();
+	if (count == 0) {
+		return;
+	}
+	moves.ids.resize(count);
+	moves.transforms.resize(count * 12);
+	const uint32_t batches = Math::division_round_up(count, MOVES_PER_BATCH);
+	if (batches == 1) {
+		_prepare_moves(0, nullptr);
+	} else {
+		const WorkerThreadPool::GroupID task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &AtomScene::_prepare_moves, (void *)nullptr, batches, -1, true, SNAME("AtomMoves"));
+		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(task);
+	}
+
+	uint32_t sent = 0;
+	for (uint32_t i = 0; i < count; i++) {
+		if (moves.ids[i] == 0) {
+			changed_instances.insert(moves.instances[i]);
+			continue;
+		}
+		if (sent != i) {
+			moves.ids[sent] = moves.ids[i];
+			memcpy(&moves.transforms[sent * 12], &moves.transforms[i * 12], 12 * sizeof(float));
+		}
+		sent++;
+	}
+	if (sent > 0) {
+		_check(api->instances_set_transform(api->instance, sent, moves.ids.ptr(), moves.transforms.ptr()), "transforms");
+	}
 }
 
 void AtomScene::_set_visible(RID p_instance, bool p_visible) {
@@ -1612,6 +1670,12 @@ void AtomScene::_update_users(RID p_material) {
 	}
 }
 
+void AtomScene::instance_moved(RID p_instance) {
+	if (scenario.is_valid()) {
+		moved_instances.insert(p_instance);
+	}
+}
+
 void AtomScene::instance_changed(RID p_instance) {
 	if (scenario.is_valid()) {
 		changed_instances.insert(p_instance);
@@ -1694,6 +1758,7 @@ void AtomScene::_clear() {
 	billboards.clear();
 	ranged_instances.clear();
 	multimesh_instances.clear();
+	moved_instances.clear();
 	for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
 		api->light_remove(api->instance, E.key.get_id());
 	}
@@ -1736,6 +1801,7 @@ bool AtomScene::sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvi
 			changed_instances.insert(E.key);
 		}
 	}
+	_send_moves();
 	for (const RID &instance : changed_instances) {
 		_update_instance(instance);
 	}

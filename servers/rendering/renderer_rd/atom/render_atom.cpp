@@ -337,6 +337,12 @@ void RenderAtom::instance_changed(RID p_instance) {
 	}
 }
 
+void RenderAtom::instance_moved(RID p_instance) {
+	if (atom_scene) {
+		atom_scene->instance_moved(p_instance);
+	}
+}
+
 RenderAtom::RenderAtom() {
 	render_in_editor = GLOBAL_GET("rendering/atom/render_in_editor");
 	use_atom_look = int(GLOBAL_GET("rendering/atom/look")) == 0;

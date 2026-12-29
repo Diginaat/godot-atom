@@ -350,6 +350,8 @@ public:
 		RID reflection_probe_shadow_atlas;
 		RID reflection_atlas;
 		uint64_t used_viewport_visibility_bits;
+		bool pair_lights = true; // Whether geometry and lights know of each other.
+		uint32_t volumes_to_pair = 0; // Everything in INDEXER_VOLUMES that is not a light.
 		HashMap<RID, uint64_t> viewport_visibility_masks;
 
 		SelfList<Instance>::List instances;
@@ -620,7 +622,8 @@ public:
 	};
 
 	mutable SelfList<Instance>::List _instance_update_list;
-	void _instance_queue_update(Instance *p_instance, bool p_update_aabb, bool p_update_dependencies = false) const;
+	void _instance_queue_update(Instance *p_instance, bool p_update_aabb, bool p_update_dependencies = false, bool p_only_moved = false) const;
+	void _start_pairing_lights(Scenario *p_scenario);
 
 	struct InstanceGeometryData : public InstanceBaseData {
 		RenderGeometryInstance *geometry_instance = nullptr;

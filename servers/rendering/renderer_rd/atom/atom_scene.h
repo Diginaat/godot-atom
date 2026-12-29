@@ -163,6 +163,13 @@ class AtomScene {
 		uint32_t shape_count = 0;
 		uint32_t layers = 0;
 		uint32_t flags = 0;
+		bool only_transform = false; // Nothing but the transform has to be sent when it moves.
+	};
+
+	struct Moves {
+		LocalVector<RID> instances;
+		LocalVector<uint64_t> ids; // 0 for those that need a full update.
+		LocalVector<float> transforms; // 12 each
 	};
 
 	struct MultiMeshState {
@@ -202,6 +209,8 @@ class AtomScene {
 
 	RID scenario;
 	HashSet<RID> changed_instances;
+	HashSet<RID> moved_instances; // Only their transform changed.
+	Moves moves;
 	HashMap<RID, InstanceEntry> instances;
 	LocalVector<RID> read_meshes; // In this frame.
 	HashMap<RID, MultiMeshState> multimesh_instances;
@@ -243,6 +252,8 @@ class AtomScene {
 	HashMap<uint32_t, uint64_t> default_textures; // By color.
 	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
 	void _update_instance(RID p_instance);
+	void _prepare_moves(uint32_t p_batch, void *p_unused);
+	void _send_moves();
 	void _get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials);
 	AtomPlacement _get_placement(const LocalVector<RID> &p_materials) const;
 	void _update_copied_instance(RID p_instance);
@@ -272,6 +283,7 @@ public:
 	static AtomScene *create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighting);
 
 	void instance_changed(RID p_instance);
+	void instance_moved(RID p_instance);
 	bool mirrors(RID p_scenario) const { return scenario == p_scenario; }
 	bool has_scenario() const { return scenario.is_valid(); }
 
