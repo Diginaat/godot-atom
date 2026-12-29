@@ -352,9 +352,11 @@ namespace AZ
             
             void ResizePerViewInstanceVectors(size_t viewCount);
             void MarkChangedShadowViews(const RenderPacket& packet);
-            void AddVisibleObjectsToBuckets(TaskGraph& addVisibleObjectsToBucketsTG, size_t viewIndex, const RPI::ViewPtr& view);
-            void SortInstanceBufferBuckets(TaskGraph& sortInstanceBufferBucketsTG, size_t viewIndex);
-            void BuildInstanceBufferAndDrawCalls(TaskGraph& taskGraph, size_t viewIndex, const RPI::ViewPtr& view);
+            // Adds the tasks that turn the visible objects of a view into instanced draw calls
+            void AddInstancingTasks(TaskGraph& taskGraph, size_t viewIndex, const RPI::ViewPtr& view);
+            void AddVisibleObjectsToBuckets(RPI::View& view, size_t viewIndex, size_t batchStart, size_t batchCount);
+            void PlaceBucketsInInstanceBuffer(size_t viewIndex);
+            void SortBucketAndBuildDrawCalls(const RPI::ViewPtr& view, size_t viewIndex, size_t bucketIndex);
             void UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view);
 
             // Helper function for BuildDispatchDrawItemList()
@@ -391,12 +393,14 @@ namespace AZ
             {
                 AZStd::atomic<uint32_t> m_currentElementIndex{};
                 AZStd::vector<SortInstanceData> m_sortInstanceData{};
+                uint32_t m_instanceBufferStart = 0; // where this bucket starts in the instance buffer of the view
 
                 InstanceGroupBucket() = default;
 
                 InstanceGroupBucket(const InstanceGroupBucket& rhs)
                     : m_currentElementIndex(rhs.m_currentElementIndex.load())
                     , m_sortInstanceData(rhs.m_sortInstanceData)
+                    , m_instanceBufferStart(rhs.m_instanceBufferStart)
                 {
                 }
 
@@ -404,6 +408,7 @@ namespace AZ
                 {
                     m_currentElementIndex = rhs.m_currentElementIndex.load();
                     m_sortInstanceData = rhs.m_sortInstanceData;
+                    m_instanceBufferStart = rhs.m_instanceBufferStart;
                 }
             };
             
@@ -421,6 +426,9 @@ namespace AZ
             AZ::RHI::Handle<uint32_t> m_meshMovedFlag;
             // A hash of the visible objects of every shadow view in the last frame. The views are only compared, never used.
             AZStd::unordered_map<const RPI::View*, size_t> m_shadowViewObjects;
+            // The same hash for every view of this frame
+            AZStd::unique_ptr<AZStd::atomic<size_t>[]> m_perViewObjectHashes;
+            size_t m_perViewObjectHashCount = 0;
             RHI::DrawListTag m_meshMotionDrawListTag;
             RHI::DrawListTag m_transparentDrawListTag;
             bool m_forceRebuildDrawPackets = false;

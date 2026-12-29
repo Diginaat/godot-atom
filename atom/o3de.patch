@@ -3630,10 +3630,18 @@ index 5f57496e9c..08cf26c404 100644
      }
  }
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h
-index af207453a2..d2f8259999 100644
+index af207453a2..ee3bc95f9c 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h
 +++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Mesh/MeshFeatureProcessorInterface.h
-@@ -187,6 +187,10 @@ namespace AZ
+@@ -121,6 +121,7 @@ namespace AZ
+                 InstanceGroupHandle m_instanceGroupHandle;
+                 uint32_t m_instanceGroupPageIndex;
+                 TransformServiceFeatureProcessorInterface::ObjectId m_objectId;
++                bool m_isTransparent = false; // the same as in the instance group, which is slow to read for every visible object
+             };
+ 
+             using PostCullingInstanceDataList = AZStd::vector<PostCullingInstanceData>;
+@@ -187,6 +188,10 @@ namespace AZ
              bool m_excludeFromReflectionCubeMaps = false;
              bool m_isSkinnedMesh = false;
              bool m_supportRayIntersection = false;
@@ -3644,7 +3652,7 @@ index af207453a2..d2f8259999 100644
  
              CustomMaterialMap m_customMaterials;
  
-@@ -280,6 +284,10 @@ namespace AZ
+@@ -280,6 +285,10 @@ namespace AZ
              virtual RHI::DrawItemSortKey GetSortKey(const MeshHandle& meshHandle) const = 0;
              //! Sets the lighting channel mask for a given mesh handle.
              virtual void SetLightingChannelMask(const MeshHandle& meshHandle, uint32_t lightingChannelMask) = 0;
@@ -4335,54 +4343,323 @@ index 00d45e380e..911991e7eb 100644
              RHI::ShaderInputNameIndex m_fallbackPBRMaterialIndex = "m_fallbackPBRMaterial";
              RHI::ShaderInputNameIndex m_nullCubeMapIndex = "m_nullCubeMapIndex";
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-index 287b104b37..992b922077 100644
+index 287b104b37..83600942f5 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-@@ -449,6 +449,7 @@ namespace AZ
- 
+@@ -450,63 +450,66 @@ namespace AZ
                  // If necessary, allocate memory up front for the work that needs to be done this frame
                  ResizePerViewInstanceVectors(packet.m_views.size());
+ 
++                if (!packet.m_views.empty())
+                 {
+-                    // Iterate over all of the visible objects for each view, and perform the first stage of the bucket sort
+-                    // where each visible object is sorted into its bucket
+-                    AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: Add Visible Objects to Buckets");
+-                    AZ::TaskGraphEvent addVisibleObjectsToBucketsTGEvent{ "AddVisibleObjectsToBuckets Wait" };
+-                    AZ::TaskGraph addVisibleObjectsToBucketsTG{ "AddVisibleObjectsToBuckets" };
++                    // Every view has its own chain of tasks, so a small view does not wait for the large ones.
++                    AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: Build Instance Buffers and Draw Calls");
++                    AZ::TaskGraphEvent instancingTGEvent{ "MeshInstancing Wait" };
++                    AZ::TaskGraph instancingTG{ "MeshInstancing" };
+                     for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
+                     {
+-                        AddVisibleObjectsToBuckets(addVisibleObjectsToBucketsTG, viewIndex, packet.m_views[viewIndex]);
++                        AddInstancingTasks(instancingTG, viewIndex, packet.m_views[viewIndex]);
+                     }
+-
+-                    addVisibleObjectsToBucketsTG.Submit(&addVisibleObjectsToBucketsTGEvent);
+-                    addVisibleObjectsToBucketsTGEvent.Wait();
++                    instancingTG.Submit(&instancingTGEvent);
++                    instancingTGEvent.Wait();
+                 }
 +                MarkChangedShadowViews(packet);
  
++                for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
                  {
-                     // Iterate over all of the visible objects for each view, and perform the first stage of the bucket sort
-@@ -504,6 +505,35 @@ namespace AZ
-             }
-         }
+-                    // Now that the buckets have been filled, create a task for each bucket to sort each individual bucket in parallel
+-                    AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: Sort Buckets");
+-                    AZ::TaskGraphEvent sortInstanceBufferBucketsTGEvent{ "SortInstanceBufferBuckets Wait" };
+-                    AZ::TaskGraph sortInstanceBufferBucketsTG{ "SortInstanceBufferBuckets" };
+-                    for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
+-                    {
+-                        SortInstanceBufferBuckets(sortInstanceBufferBucketsTG, viewIndex);
+-                    }
+-
+-                    // submit the tasks
+-                    sortInstanceBufferBucketsTG.Submit(&sortInstanceBufferBucketsTGEvent);
+-                    sortInstanceBufferBucketsTGEvent.Wait();
++                    // Now that the per-view instance buffers are up to date on the CPU, update them on the GPU
++                    UpdateGPUInstanceBufferForView(viewIndex, packet.m_views[viewIndex]);
+                 }
++            }
++        }
  
 +        // Cached shadows are drawn again when a visible object moved or when the number of draw items changed. With instancing
 +        // that number stays equal when one of several equal objects disappears, so compare the objects themselves too.
 +        void MeshFeatureProcessor::MarkChangedShadowViews(const RenderPacket& packet)
 +        {
 +            AZStd::unordered_map<const RPI::View*, size_t> shadowViewObjects;
-+            for (const RPI::ViewPtr& view : packet.m_views)
++            for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
 +            {
++                const RPI::ViewPtr& view = packet.m_views[viewIndex];
 +                // Directional lights, with an orthographic view, have no cached shadows.
 +                if ((view->GetUsageFlags() & RPI::View::UsageShadow) == 0 || view->GetViewToClipMatrix().GetElement(3, 3) != 0.0f)
-+                {
+                 {
+-                    // For each bucket, create a task to iterate over the instance buffer to calculate the offset and count
+-                    // to use with each instanced draw call, and add the draw calls to the view.
+-                    AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: Build Instance Buffer and Draw Calls");
+-                    AZ::TaskGraphEvent buildInstanceBufferTGEvent{ "BuildInstanceBuffer Wait" };
+-                    AZ::TaskGraph buildInstanceBufferTG{ "BuildInstanceBuffer" };
+-                    for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
+-                    {
+-                        BuildInstanceBufferAndDrawCalls(buildInstanceBufferTG, viewIndex, packet.m_views[viewIndex]);
+-                    }
+-
+-                    // submit the tasks
+-                    buildInstanceBufferTG.Submit(&buildInstanceBufferTGEvent);
+-                    buildInstanceBufferTGEvent.Wait();
 +                    continue;
-+                }
-+                size_t objects = 0;
-+                for (const RPI::VisibleObjectProperties& object : view->GetVisibleObjectList())
-+                {
-+                    size_t hash = 0;
-+                    AZStd::hash_combine(hash, object.m_userData);
-+                    objects += hash; // the order differs per frame
-+                }
+                 }
+-
+-                for (size_t viewIndex = 0; viewIndex < packet.m_views.size(); ++viewIndex)
++                const size_t objects = m_perViewObjectHashes[viewIndex];
 +                const auto previous = m_shadowViewObjects.find(view.get());
 +                if (previous == m_shadowViewObjects.end() || previous->second != objects)
-+                {
+                 {
+-                    // Now that the per-view instance buffers are up to date on the CPU, update them on the GPU
+-                    UpdateGPUInstanceBufferForView(viewIndex, packet.m_views[viewIndex]);
 +                    view->ApplyFlags(m_meshMovedFlag.GetIndex());
-+                }
+                 }
 +                shadowViewObjects.emplace(view.get(), objects);
-+            }
+             }
 +            m_shadowViewObjects = AZStd::move(shadowViewObjects);
-+        }
-+
+         }
+ 
          void MeshFeatureProcessor::ResizePerViewInstanceVectors(size_t viewCount)
          {
              AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: ResizePerInstanceVectors");
-@@ -725,6 +755,10 @@ namespace AZ
++            if (m_perViewObjectHashCount < viewCount)
++            {
++                m_perViewObjectHashes.reset(new AZStd::atomic<size_t>[viewCount]);
++                m_perViewObjectHashCount = viewCount;
++            }
++            for (size_t viewIndex = 0; viewIndex < viewCount; ++viewIndex)
++            {
++                m_perViewObjectHashes[viewIndex] = 0;
++            }
++
+             // Initialize the instance data if it hasn't been created yet
+             if (m_perViewInstanceData.size() <= viewCount)
+             {
+@@ -621,99 +624,131 @@ namespace AZ
+         }
+ 
+ 
+-        void MeshFeatureProcessor::AddVisibleObjectsToBuckets(
+-            TaskGraph& addVisibleObjectsToBucketsTG, size_t viewIndex, const RPI::ViewPtr& view)
++        void MeshFeatureProcessor::AddInstancingTasks(TaskGraph& taskGraph, size_t viewIndex, const RPI::ViewPtr& view)
+         {
+-            AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: AddVisibleObjectsToBuckets");
+-            size_t visibleObjectCount = view->GetVisibleObjectList().size();
++            static const AZ::TaskDescriptor viewTaskDescriptor{ "AZ::Render::MeshFeatureProcessor::OnEndCulling - whole view", "Graphics" };
++            static const AZ::TaskDescriptor addObjectsTaskDescriptor{
++                "AZ::Render::MeshFeatureProcessor::OnEndCulling - AddVisibleObjectsToBuckets", "Graphics"
++            };
++            static const AZ::TaskDescriptor placeBucketsTaskDescriptor{
++                "AZ::Render::MeshFeatureProcessor::OnEndCulling - PlaceBucketsInInstanceBuffer", "Graphics"
++            };
++            static const AZ::TaskDescriptor bucketTaskDescriptor{
++                "AZ::Render::MeshFeatureProcessor::OnEndCulling - SortBucketAndBuildDrawCalls", "Graphics"
++            };
+ 
+-            AZStd::vector<TransformServiceFeatureProcessorInterface::ObjectId>& perViewInstanceData = m_perViewInstanceData[viewIndex];
+-            if (visibleObjectCount > 0)
+-            {
+-                perViewInstanceData.clear();
++            const size_t objectCount = view->GetVisibleObjectList().size();
++            const size_t bucketCount = m_perViewInstanceGroupBuckets[viewIndex].size();
++            const size_t batchSize = r_meshInstancingBucketSortScatterBatchSize;
+ 
+-                static const AZ::TaskDescriptor addVisibleObjectsToBucketsTaskDescriptor{
+-                    "AZ::Render::MeshFeatureProcessor::OnEndCulling - AddVisibleObjectsToBuckets", "Graphics"
+-                };
++            // Don't capture the shared_ptr because that causes incorrect ref counting when copying/moving the lambda.
++            // The views are in the render packet, which exists until all tasks are done.
++            const RPI::ViewPtr* viewPtr = &view;
+ 
+-                size_t batchSize = r_meshInstancingBucketSortScatterBatchSize;
+-                size_t batchCount = AZ::DivideAndRoundUp(visibleObjectCount, batchSize);
++            if (objectCount <= batchSize)
++            {
++                // Most views are those of lamps with few objects. Separate tasks for them would cost more than the work itself.
++                taskGraph.AddTask(
++                    viewTaskDescriptor,
++                    [this, viewPtr, viewIndex, objectCount, bucketCount]()
++                    {
++                        AddVisibleObjectsToBuckets(**viewPtr, viewIndex, 0, objectCount);
++                        PlaceBucketsInInstanceBuffer(viewIndex);
++                        for (size_t bucketIndex = 0; bucketIndex < bucketCount; ++bucketIndex)
++                        {
++                            SortBucketAndBuildDrawCalls(*viewPtr, viewIndex, bucketIndex);
++                        }
++                    });
++                return;
++            }
+ 
+-                for (size_t batchIndex = 0; batchIndex < batchCount; ++batchIndex)
++            AZ::TaskToken placeBuckets = taskGraph.AddTask(
++                placeBucketsTaskDescriptor,
++                [this, viewIndex]()
+                 {
+-                    size_t batchStart = batchIndex * batchSize;
+-                    // If we're in the last batch, we just get the remaining objects
+-                    size_t currentBatchCount = batchIndex == batchCount - 1 ? visibleObjectCount - batchStart : batchSize;
++                    PlaceBucketsInInstanceBuffer(viewIndex);
++                });
++            for (size_t batchStart = 0; batchStart < objectCount; batchStart += batchSize)
++            {
++                const size_t batchCount = AZStd::min(batchSize, objectCount - batchStart);
++                AZ::TaskToken addObjects = taskGraph.AddTask(
++                    addObjectsTaskDescriptor,
++                    [this, viewPtr, viewIndex, batchStart, batchCount]()
++                    {
++                        AddVisibleObjectsToBuckets(**viewPtr, viewIndex, batchStart, batchCount);
++                    });
++                addObjects.Precedes(placeBuckets);
++            }
++            for (size_t bucketIndex = 0; bucketIndex < bucketCount; ++bucketIndex)
++            {
++                // We're creating one task per bucket here. That is ideal when the buckets are all close to the same size,
++                // but it can lead to an imperfect distribution of work if one bucket has more objects than any of the others.
++                AZ::TaskToken bucket = taskGraph.AddTask(
++                    bucketTaskDescriptor,
++                    [this, viewPtr, viewIndex, bucketIndex]()
++                    {
++                        SortBucketAndBuildDrawCalls(*viewPtr, viewIndex, bucketIndex);
++                    });
++                placeBuckets.Precedes(bucket);
++            }
++        }
+ 
+-                    addVisibleObjectsToBucketsTG.AddTask(
+-                        addVisibleObjectsToBucketsTaskDescriptor,
+-                        // Don't capture the shared_ptr because that causes incorrect ref counting when copying/moving the lambda
+-                        [this, viewPtr = view.get(), viewIndex, batchStart, currentBatchCount]()
+-                        {
+-                            RPI::VisibleObjectListView visibilityList = viewPtr->GetVisibleObjectList();
+-                            AZStd::vector<InstanceGroupBucket>& currentViewInstanceGroupBuckets = m_perViewInstanceGroupBuckets[viewIndex];
+-                            for (size_t i = batchStart; i < batchStart + currentBatchCount; ++i)
+-                            {
+-                                const RPI::VisibleObjectProperties& visibleObject = visibilityList[i];
+-                                const ModelDataInstance::PostCullingInstanceDataList* postCullingInstanceDataList =
+-                                    static_cast<const ModelDataInstance::PostCullingInstanceDataList*>(visibleObject.m_userData);
++        void MeshFeatureProcessor::AddVisibleObjectsToBuckets(RPI::View& view, size_t viewIndex, size_t batchStart, size_t batchCount)
++        {
++            const RPI::VisibleObjectListView objects = view.GetVisibleObjectList().subspan(batchStart, batchCount);
++            AZStd::vector<InstanceGroupBucket>& buckets = m_perViewInstanceGroupBuckets[viewIndex];
+ 
+-                                for (const ModelDataInstance::PostCullingInstanceData& postCullingData : *postCullingInstanceDataList)
+-                                {
+-                                    SortInstanceData instanceData;
+-                                    instanceData.m_instanceGroupHandle = postCullingData.m_instanceGroupHandle;
+-                                    instanceData.m_objectId = postCullingData.m_objectId;
+-                                    instanceData.m_depth = visibleObject.m_depth;
++            // Count first, so that a single atomic operation per bucket reserves the space for all objects of this batch.
++            AZStd::vector<uint32_t> nextIndices(buckets.size(), 0);
++            size_t objectHash = 0;
++            for (const RPI::VisibleObjectProperties& object : objects)
++            {
++                size_t hash = 0;
++                AZStd::hash_combine(hash, object.m_userData);
++                objectHash += hash; // a sum, because the order differs per frame
+ 
+-                                    // Sort transparent objects in reverse by making their depths negative.
+-                                    if (instanceData.m_instanceGroupHandle->m_isTransparent)
+-                                    {
+-                                        instanceData.m_depth *= -1.0f;
+-                                    }
++                for (const ModelDataInstance::PostCullingInstanceData& postCullingData :
++                     *static_cast<const ModelDataInstance::PostCullingInstanceDataList*>(object.m_userData))
++                {
++                    ++nextIndices[postCullingData.m_instanceGroupPageIndex];
++                }
++            }
++            m_perViewObjectHashes[viewIndex] += objectHash;
++            for (size_t bucketIndex = 0; bucketIndex < buckets.size(); ++bucketIndex)
++            {
++                if (nextIndices[bucketIndex] > 0)
++                {
++                    nextIndices[bucketIndex] = buckets[bucketIndex].m_currentElementIndex.fetch_add(nextIndices[bucketIndex]);
++                }
++            }
+ 
+-                                    // Add the sort data to the bucket
+-                                    InstanceGroupBucket& instanceGroupBucket =
+-                                        currentViewInstanceGroupBuckets[postCullingData.m_instanceGroupPageIndex];
+-                                    // Use an atomic operation to determine where to insert this sort data
+-                                    uint32_t currentIndex = instanceGroupBucket.m_currentElementIndex++;
+-                                    instanceGroupBucket.m_sortInstanceData[currentIndex] = instanceData;
+-                                }
+-                            }
+-                        });
++            for (const RPI::VisibleObjectProperties& object : objects)
++            {
++                for (const ModelDataInstance::PostCullingInstanceData& postCullingData :
++                     *static_cast<const ModelDataInstance::PostCullingInstanceDataList*>(object.m_userData))
++                {
++                    SortInstanceData instanceData;
++                    instanceData.m_instanceGroupHandle = postCullingData.m_instanceGroupHandle;
++                    instanceData.m_objectId = postCullingData.m_objectId;
++                    // Sort transparent objects in reverse by making their depths negative.
++                    instanceData.m_depth = postCullingData.m_isTransparent ? -object.m_depth : object.m_depth;
++
++                    const uint32_t bucketIndex = postCullingData.m_instanceGroupPageIndex;
++                    buckets[bucketIndex].m_sortInstanceData[nextIndices[bucketIndex]++] = instanceData;
+                 }
+             }
+         }
+ 
+-        void MeshFeatureProcessor::SortInstanceBufferBuckets(TaskGraph& sortInstanceBufferBucketsTG, size_t viewIndex)
++        void MeshFeatureProcessor::PlaceBucketsInInstanceBuffer(size_t viewIndex)
+         {
+-            AZ_PROFILE_SCOPE(RPI, "MeshFeatureProcessor: SortInstanceBufferBuckets");
+-            AZStd::vector<InstanceGroupBucket>& currentViewInstanceGroupBuckets = m_perViewInstanceGroupBuckets[viewIndex];
+-
+-            // Populate a task graph where each task is responsible for sorting a bucket.
+-            static const AZ::TaskDescriptor sortInstanceBufferBucketsTaskDescriptor{
+-                "AZ::Render::MeshFeatureProcessor::OnEndCulling - sort instance data buckets", "Graphics"
+-            };
+-
+-            for (InstanceGroupBucket& instanceGroupBucket : currentViewInstanceGroupBuckets)
++            uint32_t instanceCount = 0;
++            for (InstanceGroupBucket& bucket : m_perViewInstanceGroupBuckets[viewIndex])
+             {
+-                // We're creating one task per bucket here. That is ideal when the buckets are all close to the same size,
+-                // but it can lead to an imperfect distribution of work if one bucket has more objects than any of the others.
+-                // If this becomes a performance bottleneck, it could be alleviated by adding an heuristic to sort any overfull
+-                // buckets using a parallel std sort rather than using a single task, or by breaking it up into smaller buckets.
+-                sortInstanceBufferBucketsTG.AddTask(
+-                    sortInstanceBufferBucketsTaskDescriptor,
+-                    [&instanceGroupBucket]()
+-                    {
+-                        // Note: we've previously resized m_sortInstanceData to conservatively fit all possible visible meshes for the bucket,
+-                        // which allowed us to use an atomic index for parallel lock free insertion.
+-                        // As a result, m_sortInstanceData it has a greater size than the actual count.
+-                        // We only care about the real visible objects, so cut off the last unused elements here
+-                        instanceGroupBucket.m_sortInstanceData.resize(instanceGroupBucket.m_currentElementIndex);
+-
+-                        // Sort within the bucket
+-                        AZStd::sort(instanceGroupBucket.m_sortInstanceData.begin(), instanceGroupBucket.m_sortInstanceData.end());
+-                    });
++                bucket.m_instanceBufferStart = instanceCount;
++                instanceCount += bucket.m_currentElementIndex;
+             }
++            m_perViewInstanceData[viewIndex].clear();
++            m_perViewInstanceData[viewIndex].resize_no_construct(instanceCount);
+         }
+ 
+         static void AddInstancedDrawPacketToView(
+@@ -725,6 +760,10 @@ namespace AZ
              uint32_t instanceGroupEndNonInclusiveIndex)
          {
              MeshInstanceGroupData& instanceGroup = *instanceGroupHandle;
@@ -4393,7 +4670,7 @@ index 287b104b37..992b922077 100644
  
              // Each task is working on a page of instance groups, but
              // there is also one task per-view. So there may be multiple
-@@ -749,15 +783,16 @@ namespace AZ
+@@ -749,15 +788,16 @@ namespace AZ
              // Now that we have a valid cloned draw packet, update it with the latest offset + count
              RHI::Ptr<RHI::DrawPacket> clonedDrawPacket = instanceGroup.m_perViewDrawPackets[viewIndex];
  
@@ -4413,7 +4690,101 @@ index 287b104b37..992b922077 100644
  
              float averageDepth = accumulatedDepth / static_cast<float>(instanceCount);
  
-@@ -961,10 +996,57 @@ namespace AZ
+@@ -770,66 +810,38 @@ namespace AZ
+             view->AddDrawPacket(clonedDrawPacket.get(), averageDepth);
+         }
+ 
+-        void MeshFeatureProcessor::BuildInstanceBufferAndDrawCalls(
+-            TaskGraph& buildInstanceBufferTG, size_t viewIndex, const RPI::ViewPtr& view)
++        void MeshFeatureProcessor::SortBucketAndBuildDrawCalls(const RPI::ViewPtr& view, size_t viewIndex, size_t bucketIndex)
+         {
+-            AZStd::vector<TransformServiceFeatureProcessorInterface::ObjectId>& perViewInstanceData = m_perViewInstanceData[viewIndex];
+-            AZStd::vector<InstanceGroupBucket>& currentViewInstanceGroupBuckets = m_perViewInstanceGroupBuckets[viewIndex];
+-
+-            uint32_t currentBatchStart = 0;
+-            for (InstanceGroupBucket& instanceGroupBucket : currentViewInstanceGroupBuckets)
+-            {
+-                if (instanceGroupBucket.m_currentElementIndex > 0)
+-                {
+-                    static const AZ::TaskDescriptor buildInstanceBufferTaskDescriptor{
+-                        "AZ::Render::MeshFeatureProcessor::OnEndCulling - process instance data", "Graphics"
+-                    };
+-                    // Process data up to but not including actualEndOffset
+-                    buildInstanceBufferTG.AddTask(
+-                        buildInstanceBufferTaskDescriptor,
+-                        [currentBatchStart,
+-                        viewIndex,
+-                        &view,
+-                        &perViewInstanceData, &instanceGroupBucket]()
+-                        {
+-                            ModelDataInstance::InstanceGroupHandle currentInstanceGroup =
+-                                instanceGroupBucket.m_sortInstanceData.begin()->m_instanceGroupHandle;
+-                            uint32_t instanceDataOffset = currentBatchStart;
+-                            float accumulatedDepth = 0.0f;
+-                            uint32_t instanceDataIndex = currentBatchStart;
+-                            for (SortInstanceData& sortInstanceData : instanceGroupBucket.m_sortInstanceData)
+-                            {
+-                                // Anytime the instance group changes, submit a draw for the previous group
+-                                if (sortInstanceData.m_instanceGroupHandle != currentInstanceGroup)
+-                                {
+-                                    AddInstancedDrawPacketToView(
+-                                        view, viewIndex, currentInstanceGroup, accumulatedDepth, instanceDataOffset, instanceDataIndex);
+-
+-                                    // Update the loop trackers
+-                                    accumulatedDepth = 0.0f;
+-                                    instanceDataOffset = instanceDataIndex;
+-                                    currentInstanceGroup = sortInstanceData.m_instanceGroupHandle;
+-                                }
+-                                perViewInstanceData[instanceDataIndex] = sortInstanceData.m_objectId;
+-                                accumulatedDepth += sortInstanceData.m_depth;
+-                                instanceDataIndex++;
+-                            }
++            InstanceGroupBucket& bucket = m_perViewInstanceGroupBuckets[viewIndex][bucketIndex];
++            if (bucket.m_currentElementIndex == 0)
++            {
++                return;
++            }
+ 
+-                            // Submit the last instance group
+-                            {
+-                                AddInstancedDrawPacketToView(
+-                                    view, viewIndex, currentInstanceGroup, accumulatedDepth, instanceDataOffset, instanceDataIndex);
+-                            }
+-                        });
++            // m_sortInstanceData was sized for the case that all objects are visible, so cut off the unused elements at the end.
++            bucket.m_sortInstanceData.resize(bucket.m_currentElementIndex);
++            AZStd::sort(bucket.m_sortInstanceData.begin(), bucket.m_sortInstanceData.end());
+ 
+-                    // At this point, inserting into the bucket is already complete, so m_currentElementIndex represents the count of all visible meshes in this bucket.
+-                    currentBatchStart += instanceGroupBucket.m_currentElementIndex;
++            AZStd::vector<TransformServiceFeatureProcessorInterface::ObjectId>& instanceBuffer = m_perViewInstanceData[viewIndex];
++            ModelDataInstance::InstanceGroupHandle currentInstanceGroup = bucket.m_sortInstanceData.front().m_instanceGroupHandle;
++            uint32_t groupStart = bucket.m_instanceBufferStart;
++            uint32_t instanceIndex = groupStart;
++            float accumulatedDepth = 0.0f;
++            for (const SortInstanceData& instance : bucket.m_sortInstanceData)
++            {
++                // Anytime the instance group changes, submit a draw for the previous group
++                if (instance.m_instanceGroupHandle != currentInstanceGroup)
++                {
++                    AddInstancedDrawPacketToView(view, viewIndex, currentInstanceGroup, accumulatedDepth, groupStart, instanceIndex);
++                    accumulatedDepth = 0.0f;
++                    groupStart = instanceIndex;
++                    currentInstanceGroup = instance.m_instanceGroupHandle;
+                 }
++                instanceBuffer[instanceIndex] = instance.m_objectId;
++                accumulatedDepth += instance.m_depth;
++                ++instanceIndex;
+             }
+-
+-            // currentBatchStart now represents the total count of visible instances in this view.
+-            // Re-size the instance data buffer so that we can fill it with the tasks created above
+-            perViewInstanceData.resize_no_construct(currentBatchStart);
++            AddInstancedDrawPacketToView(view, viewIndex, currentInstanceGroup, accumulatedDepth, groupStart, instanceIndex);
+         }
+ 
+         void MeshFeatureProcessor::UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view)
+@@ -961,10 +973,57 @@ namespace AZ
                  m_reportShaderOptionFlags = false;
                  PrintShaderOptionFlags();
              }
@@ -4421,9 +4792,7 @@ index 287b104b37..992b922077 100644
 +            // Most objects do not change, so only write when needed to keep their cache lines clean.
 +            const uint32_t meshMovedFlag = m_meshMovedFlag.GetIndex();
 +            const auto resetFlags = [meshMovedFlag](const auto& range)
-             {
--                model.m_cullable.m_prevShaderOptionFlags = model.m_cullable.m_shaderOptionFlags.exchange(0);
--                model.m_cullable.m_flags = model.m_flags.m_isAlwaysDynamic ? m_meshMovedFlag.GetIndex() : 0;
++            {
 +                for (auto model = range.m_begin; model != range.m_end; ++model)
 +                {
 +                    RPI::Cullable& cullable = model->m_cullable;
@@ -4453,7 +4822,9 @@ index 287b104b37..992b922077 100644
 +                }
 +            }
 +            else
-+            {
+             {
+-                model.m_cullable.m_prevShaderOptionFlags = model.m_cullable.m_shaderOptionFlags.exchange(0);
+-                model.m_cullable.m_flags = model.m_flags.m_isAlwaysDynamic ? m_meshMovedFlag.GetIndex() : 0;
 +                AZ::JobCompletion resetFlagsCompletion;
 +                for (size_t begin = 0; begin < modelRanges.size(); begin += RangesPerJob)
 +                {
@@ -4474,7 +4845,7 @@ index 287b104b37..992b922077 100644
              }
              // we need to do this before the SceneSrg-Update
              m_meshInfoManager.UpdateMeshInfoBuffer();
-@@ -991,6 +1073,7 @@ namespace AZ
+@@ -991,6 +1050,7 @@ namespace AZ
              meshDataHandle->m_flags.m_isAlwaysDynamic = descriptor.m_isAlwaysDynamic;
              meshDataHandle->m_flags.m_isDrawMotion = descriptor.m_isAlwaysDynamic;
  
@@ -4482,7 +4853,7 @@ index 287b104b37..992b922077 100644
              if (descriptor.m_excludeFromReflectionCubeMaps)
              {
                  meshDataHandle->m_cullable.m_cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -1258,7 +1341,11 @@ namespace AZ
+@@ -1258,7 +1318,11 @@ namespace AZ
              {
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
@@ -4495,7 +4866,7 @@ index 287b104b37..992b922077 100644
                  modelData.m_cullable.m_flags = modelData.m_cullable.m_flags | m_meshMovedFlag.GetIndex();
  
                  // Only set m_dynamic flag if the model instance is initialized.
-@@ -1297,6 +1384,14 @@ namespace AZ
+@@ -1297,6 +1361,14 @@ namespace AZ
              }
          }
  
@@ -4510,7 +4881,7 @@ index 287b104b37..992b922077 100644
          void MeshFeatureProcessor::SetLocalAabb(const MeshHandle& meshHandle, const AZ::Aabb& localAabb)
          {
              if (meshHandle.IsValid())
-@@ -1601,6 +1696,11 @@ namespace AZ
+@@ -1601,6 +1673,11 @@ namespace AZ
                      meshInstance.m_flags.m_objectSrgNeedsUpdate = true;
                  }
  
@@ -4522,7 +4893,7 @@ index 287b104b37..992b922077 100644
                  AZ::Transform transform = m_transformService->GetTransformForId(meshInstance.GetObjectId());
                  Aabb aabbWS = meshInstance.m_aabb;
                  aabbWS.ApplyTransform(transform);
-@@ -2288,13 +2388,66 @@ namespace AZ
+@@ -2288,13 +2365,66 @@ namespace AZ
                      continue;
                  }
  
@@ -4590,7 +4961,7 @@ index 287b104b37..992b922077 100644
                  {
                      // See if the object SRG for this mesh is already in our list of object SRGs
                      for (auto& objectSrgIter : m_objectSrgList)
-@@ -2307,7 +2460,7 @@ namespace AZ
+@@ -2307,7 +2437,7 @@ namespace AZ
                  }
  
                  // If the object SRG for this mesh was not already in the list, create it and add it to the list
@@ -4599,7 +4970,7 @@ index 287b104b37..992b922077 100644
                  {
                      auto& shaderAsset = material->GetAsset()->GetMaterialTypeAsset()->GetShaderAssetForObjectSrg(
                          RPI::ShaderCollection::Item::DrawItemType::Raster);
-@@ -2315,6 +2468,10 @@ namespace AZ
+@@ -2315,6 +2445,10 @@ namespace AZ
                      if (!meshObjectSrg)
                      {
                          AZ_Warning("MeshFeatureProcessor", false, "Failed to create a new shader resource group, skipping.");
@@ -4610,7 +4981,7 @@ index 287b104b37..992b922077 100644
                          continue;
                      }
                      // Set the material-Id and materialInstance-Id
-@@ -2334,51 +2491,8 @@ namespace AZ
+@@ -2334,55 +2468,13 @@ namespace AZ
                      m_objectSrgList.push_back(meshObjectSrg);
                  }
  
@@ -4662,7 +5033,12 @@ index 287b104b37..992b922077 100644
                      PostCullingInstanceData postCullingData;
                      postCullingData.m_instanceGroupHandle = instanceGroupInsertResult.m_handle;
                      postCullingData.m_instanceGroupPageIndex = instanceGroupInsertResult.m_pageIndex;
-@@ -2396,7 +2510,7 @@ namespace AZ
+                     postCullingData.m_objectId = m_objectId;
++                    postCullingData.m_isTransparent = instancingSupport.m_isTransparent;
+                     // Mark the group as transparent so that the depth can be sorted in reverse
+                     postCullingData.m_instanceGroupHandle->m_isTransparent = instancingSupport.m_isTransparent;
+                     m_postCullingInstanceDataByLod[modelLodIndex].push_back(postCullingData);
+@@ -2396,7 +2488,7 @@ namespace AZ
  
                  // If this condition is true, we're dealing with a new, uninitialized draw packet, either because instancing is disabled
                  // or because this was the first object in the instance group. So we need to initialize it
@@ -4671,7 +5047,7 @@ index 287b104b37..992b922077 100644
                  {
                      // setup the mesh draw packet
                      RPI::MeshDrawPacket drawPacket(
-@@ -2408,7 +2522,7 @@ namespace AZ
+@@ -2408,7 +2500,7 @@ namespace AZ
                          AZ_Warning("MeshDrawPacket", false, "Failed to set o_meshUseForwardPassIBLSpecular on mesh draw packet");
                      }
  
@@ -4680,7 +5056,7 @@ index 287b104b37..992b922077 100644
                      {
                          drawPacket.SetShaderOption(s_o_meshInstancingIsEnabled_Name, AZ::RPI::ShaderOptionValue{ true });
                      }
-@@ -2427,7 +2541,7 @@ namespace AZ
+@@ -2427,7 +2519,7 @@ namespace AZ
                      stencilRef |= blockSilhouettes ? Render::StencilRefs::BlockSilhouettes : 0;
  
                      drawPacket.SetStencilRef(stencilRef);
@@ -4689,7 +5065,7 @@ index 287b104b37..992b922077 100644
                      drawPacket.SetEnableDraw(meshMotionDrawListTag, m_flags.m_isDrawMotion);
                      // Note: do not add drawPacket.Update() here. It's not needed.It may cause issue with m_shaderVariantHandler which captures 'this' pointer.
  
-@@ -2440,6 +2554,7 @@ namespace AZ
+@@ -2440,6 +2532,7 @@ namespace AZ
                          MeshInstanceGroupData& instanceGroupData = meshInstanceManager[instanceGroupInsertResult.m_handle];
                          instanceGroupData.m_drawPacket = AZStd::move(drawPacket);
                          instanceGroupData.m_isDrawMotion = m_flags.m_isDrawMotion;
@@ -4697,7 +5073,7 @@ index 287b104b37..992b922077 100644
  
                          // We're going to need an interval for the root constant data that we update every frame for each draw item, so cache that here
                          CacheRootConstantInterval(instanceGroupData);
-@@ -2575,7 +2690,7 @@ namespace AZ
+@@ -2575,7 +2668,7 @@ namespace AZ
                      {
                          for (auto& drawPacket : drawPacketList)
                          {
@@ -4706,7 +5082,7 @@ index 287b104b37..992b922077 100644
                          }
                      }
                  }
-@@ -2749,7 +2864,7 @@ namespace AZ
+@@ -2749,7 +2842,7 @@ namespace AZ
                  }
              }
  
@@ -4715,7 +5091,7 @@ index 287b104b37..992b922077 100644
              if (m_descriptor.m_excludeFromReflectionCubeMaps)
              {
                  cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -2779,6 +2894,8 @@ namespace AZ
+@@ -2779,6 +2872,8 @@ namespace AZ
              localAabb.GetTransformedAabb(localToWorld).GetAsSphere(center, radius);
  
              m_cullable.m_lodData.m_lodSelectionRadius = 0.5f*localAabb.GetExtents().GetMaxElement();
@@ -4724,7 +5100,7 @@ index 287b104b37..992b922077 100644
  
              m_cullable.m_cullData.m_boundingSphere = Sphere(center, radius);
              m_cullable.m_cullData.m_boundingObb = localAabb.GetTransformedObb(localToWorld);
-@@ -2872,8 +2989,8 @@ namespace AZ
+@@ -2872,8 +2967,8 @@ namespace AZ
                  objectSrg->Compile();
              }
  
@@ -4736,7 +5112,7 @@ index 287b104b37..992b922077 100644
  
          bool ModelDataInstance::MaterialRequiresForwardPassIblSpecular(Data::Instance<RPI::Material> material) const
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
-index 4635310549..f0d5163d28 100644
+index 4635310549..eb7e4238c7 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
 @@ -186,6 +186,7 @@ namespace AZ
@@ -4755,20 +5131,54 @@ index 4635310549..f0d5163d28 100644
              uint32_t GetLightingChannelMask(const MeshHandle& meshHandle) const override;
  
              void SetMeshLodConfiguration(const MeshHandle& meshHandle, const RPI::Cullable::LodConfiguration& meshLodConfig) override;
-@@ -349,6 +351,7 @@ namespace AZ
+@@ -349,9 +351,12 @@ namespace AZ
              
              
              void ResizePerViewInstanceVectors(size_t viewCount);
+-            void AddVisibleObjectsToBuckets(TaskGraph& addVisibleObjectsToBucketsTG, size_t viewIndex, const RPI::ViewPtr& view);
+-            void SortInstanceBufferBuckets(TaskGraph& sortInstanceBufferBucketsTG, size_t viewIndex);
+-            void BuildInstanceBufferAndDrawCalls(TaskGraph& taskGraph, size_t viewIndex, const RPI::ViewPtr& view);
 +            void MarkChangedShadowViews(const RenderPacket& packet);
-             void AddVisibleObjectsToBuckets(TaskGraph& addVisibleObjectsToBucketsTG, size_t viewIndex, const RPI::ViewPtr& view);
-             void SortInstanceBufferBuckets(TaskGraph& sortInstanceBufferBucketsTG, size_t viewIndex);
-             void BuildInstanceBufferAndDrawCalls(TaskGraph& taskGraph, size_t viewIndex, const RPI::ViewPtr& view);
-@@ -416,6 +419,8 @@ namespace AZ
++            // Adds the tasks that turn the visible objects of a view into instanced draw calls
++            void AddInstancingTasks(TaskGraph& taskGraph, size_t viewIndex, const RPI::ViewPtr& view);
++            void AddVisibleObjectsToBuckets(RPI::View& view, size_t viewIndex, size_t batchStart, size_t batchCount);
++            void PlaceBucketsInInstanceBuffer(size_t viewIndex);
++            void SortBucketAndBuildDrawCalls(const RPI::ViewPtr& view, size_t viewIndex, size_t bucketIndex);
+             void UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view);
+ 
+             // Helper function for BuildDispatchDrawItemList()
+@@ -388,12 +393,14 @@ namespace AZ
+             {
+                 AZStd::atomic<uint32_t> m_currentElementIndex{};
+                 AZStd::vector<SortInstanceData> m_sortInstanceData{};
++                uint32_t m_instanceBufferStart = 0; // where this bucket starts in the instance buffer of the view
+ 
+                 InstanceGroupBucket() = default;
+ 
+                 InstanceGroupBucket(const InstanceGroupBucket& rhs)
+                     : m_currentElementIndex(rhs.m_currentElementIndex.load())
+                     , m_sortInstanceData(rhs.m_sortInstanceData)
++                    , m_instanceBufferStart(rhs.m_instanceBufferStart)
+                 {
+                 }
+ 
+@@ -401,6 +408,7 @@ namespace AZ
+                 {
+                     m_currentElementIndex = rhs.m_currentElementIndex.load();
+                     m_sortInstanceData = rhs.m_sortInstanceData;
++                    m_instanceBufferStart = rhs.m_instanceBufferStart;
+                 }
+             };
+             
+@@ -416,6 +424,11 @@ namespace AZ
              RPI::MeshDrawPacketLods m_emptyDrawPacketLods;
              RHI::Ptr<FlagRegistry> m_flagRegistry = nullptr;
              AZ::RHI::Handle<uint32_t> m_meshMovedFlag;
 +            // A hash of the visible objects of every shadow view in the last frame. The views are only compared, never used.
 +            AZStd::unordered_map<const RPI::View*, size_t> m_shadowViewObjects;
++            // The same hash for every view of this frame
++            AZStd::unique_ptr<AZStd::atomic<size_t>[]> m_perViewObjectHashes;
++            size_t m_perViewObjectHashCount = 0;
              RHI::DrawListTag m_meshMotionDrawListTag;
              RHI::DrawListTag m_transparentDrawListTag;
              bool m_forceRebuildDrawPackets = false;

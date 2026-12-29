@@ -121,6 +121,7 @@ namespace AZ
                 InstanceGroupHandle m_instanceGroupHandle;
                 uint32_t m_instanceGroupPageIndex;
                 TransformServiceFeatureProcessorInterface::ObjectId m_objectId;
+                bool m_isTransparent = false; // the same as in the instance group, which is slow to read for every visible object
             };
 
             using PostCullingInstanceDataList = AZStd::vector<PostCullingInstanceData>;
