@@ -2536,6 +2536,35 @@ index 0000000000..68a1380e34
 +        }
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Bindless.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Bindless.azsli
+index 275e494dc7..b38d9cdeaa 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Bindless.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Bindless.azsli
+@@ -34,6 +34,9 @@ partial ShaderResourceGroup Bindless : SRG_Bindless
+     ByteAddressBuffer m_ByteAddressBuffer[UNBOUNDED_SIZE];
+     RWByteAddressBuffer m_RWByteAddressBuffer[UNBOUNDED_SIZE];
+     TextureCube m_TextureCube[UNBOUNDED_SIZE];
++    // For the shaders of the host. The names must not contain those of the other arrays, see RHI::Device::InitBindlessSrg.
++    Texture2DArray<float4> m_HostTextureArray[UNBOUNDED_SIZE];
++    Texture3D<float4> m_HostTexture3D[UNBOUNDED_SIZE];
+ 
+     Texture2D<float4> GetTexture2D(uint index)
+     {
+@@ -60,4 +63,14 @@ partial ShaderResourceGroup Bindless : SRG_Bindless
+         return m_TextureCube[NonUniformResourceIndex(index)];
+     }
+ 
++    Texture2DArray<float4> GetHostTextureArray(uint index)
++    {
++        return m_HostTextureArray[NonUniformResourceIndex(index)];
++    }
++
++    Texture3D<float4> GetHostTexture3D(uint index)
++    {
++        return m_HostTexture3D[NonUniformResourceIndex(index)];
++    }
++
+ };
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli
 index 220df82566..9d7039d7ae 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli
@@ -4135,10 +4164,10 @@ index 0000000000..08610be454
 +#endif
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli
 new file mode 100644
-index 0000000000..9f9dff9255
+index 0000000000..f61c766d92
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,134 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -4242,6 +4271,8 @@ index 0000000000..9f9dff9255
 +    result += SceneSrg::m_hostTime.xyxy;
 +    const Texture2D<float4> image = Bindless::GetTexture2D(buffer);
 +    result += Bindless::GetTextureCube(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
++    result += Bindless::GetHostTextureArray(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
++    result += Bindless::GetHostTexture3D(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
 +    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv, 0);
 +    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearClamp, uv, 0);
 +    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapClamp, uv, 0);
@@ -14207,6 +14238,19 @@ index 69418c9657..0185c2efd6 100644
      }
  
      ImageDescriptor ImageDescriptor::Create1D(
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/Device.cpp b/Gems/Atom/RHI/Code/Source/RHI/Device.cpp
+index 7f28f4519b..5a63bd5a15 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/Device.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/Device.cpp
+@@ -357,7 +357,7 @@ namespace AZ::RHI
+                 }
+             }
+             AZ_Assert(
+-                (bindlessSrgLayout->GetGroupSizeForImageUnboundedArrays() + bindlessSrgLayout->GetGroupSizeForBufferUnboundedArrays()) == static_cast<uint32_t>(BindlessResourceType::Count),
++                (bindlessSrgLayout->GetGroupSizeForImageUnboundedArrays() + bindlessSrgLayout->GetGroupSizeForBufferUnboundedArrays()) >= static_cast<uint32_t>(BindlessResourceType::Count),
+                 "Number of resource types supported in the shader mismatches with the BindlessResourceType enum");
+         }
+ 
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/DeviceDrawPacket.cpp b/Gems/Atom/RHI/Code/Source/RHI/DeviceDrawPacket.cpp
 index f0e6467647..207abc0faf 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/DeviceDrawPacket.cpp

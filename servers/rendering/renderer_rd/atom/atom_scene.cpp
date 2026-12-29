@@ -408,8 +408,8 @@ static uint8_t _to_signed(uint8_t p_value) {
 }
 
 // Fills the description and data with a color texture. Block compressed data is passed on unchanged.
-static bool _convert_color(const Ref<Image> &p_image, bool p_srgb, Vector<uint8_t> &r_data, SpeedAtomSceneTexture &r_description) {
-	const bool whole_blocks = p_image->get_width() % 4 == 0 && p_image->get_height() % 4 == 0;
+static bool _convert_color(const Ref<Image> &p_image, bool p_srgb, Vector<uint8_t> &r_data, SpeedAtomSceneTexture &r_description, bool p_allow_blocks = true) {
+	const bool whole_blocks = p_allow_blocks && p_image->get_width() % 4 == 0 && p_image->get_height() % 4 == 0;
 	const Image::Format format = p_image->get_format();
 	if (whole_blocks && (format == Image::FORMAT_DXT1 || format == Image::FORMAT_DXT5 || format == Image::FORMAT_BPTC_RGBA)) {
 		r_data = p_image->get_data();
@@ -477,6 +477,117 @@ static bool _convert_data(const Ref<Image> &p_image, bool p_normal, uint32_t p_c
 	return true;
 }
 
+// A SpeedAtomTextureKind, or UINT32_MAX for one that Atom does not have.
+static uint32_t _get_texture_kind(RID p_texture) {
+	TextureStorage::TextureLayout texture;
+	if (!TextureStorage::get_singleton()->texture_get_layout(p_texture, texture)) {
+		return UINT32_MAX;
+	}
+	if (texture.type == TextureStorage::TYPE_3D) {
+		return SPEED_ATOM_TEXTURE_KIND_3D;
+	}
+	if (texture.type != TextureStorage::TYPE_LAYERED) {
+		return SPEED_ATOM_TEXTURE_KIND_2D;
+	}
+	switch (texture.layered_type) {
+		case RSE::TEXTURE_LAYERED_2D_ARRAY:
+			return SPEED_ATOM_TEXTURE_KIND_ARRAY;
+		case RSE::TEXTURE_LAYERED_CUBEMAP:
+			return SPEED_ATOM_TEXTURE_KIND_CUBE;
+		default:
+			return UINT32_MAX;
+	}
+}
+
+// The kind that a uniform of a shader needs.
+static uint32_t _get_sampler_kind(ShaderLanguage::DataType p_type) {
+	switch (p_type) {
+		case ShaderLanguage::TYPE_SAMPLER2DARRAY:
+			return SPEED_ATOM_TEXTURE_KIND_ARRAY;
+		case ShaderLanguage::TYPE_SAMPLER3D:
+			return SPEED_ATOM_TEXTURE_KIND_3D;
+		case ShaderLanguage::TYPE_SAMPLERCUBE:
+			return SPEED_ATOM_TEXTURE_KIND_CUBE;
+		default:
+			return SPEED_ATOM_TEXTURE_KIND_2D;
+	}
+}
+
+// Fills the description and data with an array, a cubemap or a 3D texture.
+static bool _convert_layers(RID p_texture, uint32_t p_kind, bool p_srgb, Vector<uint8_t> &r_data, SpeedAtomSceneTexture &r_description) {
+	const TextureStorage *storage = TextureStorage::get_singleton();
+	TextureStorage::TextureLayout texture;
+	if (!storage->texture_get_layout(p_texture, texture)) {
+		return false;
+	}
+	r_description.kind = p_kind;
+	r_description.width = texture.width;
+	r_description.height = texture.height;
+	if (p_kind == SPEED_ATOM_TEXTURE_KIND_3D) {
+		// All slices of the first mip, then those of the second.
+		const Vector<Ref<Image>> slices = storage->texture_3d_get(texture.texture);
+		for (const Ref<Image> &slice : slices) {
+			Vector<uint8_t> data;
+			if (!_convert_color(slice, p_srgb, data, r_description, false)) {
+				return false;
+			}
+			r_data.append_array(data);
+		}
+		r_description.depth = texture.depth;
+		r_description.mip_count = texture.mipmaps;
+		return !slices.is_empty();
+	}
+
+	LocalVector<Vector<uint8_t>> layers;
+	layers.resize(texture.layers);
+	for (uint32_t i = 0; i < layers.size(); i++) {
+		const Ref<Image> image = storage->texture_2d_layer_get(texture.texture, i);
+		if (image.is_null() || image->is_empty() || !_convert_color(image, p_srgb, layers[i], r_description) || layers[i].size() != layers[0].size()) {
+			return false;
+		}
+		r_description.mip_count = image->get_mipmap_count() + 1;
+	}
+	if (layers.is_empty()) {
+		return false;
+	}
+	r_description.depth = p_kind == SPEED_ATOM_TEXTURE_KIND_ARRAY ? layers.size() : 0;
+	Image::Format format = Image::FORMAT_RGBA8;
+	switch (r_description.format) {
+		case SPEED_ATOM_TEXTURE_BC1:
+		case SPEED_ATOM_TEXTURE_BC1_SRGB:
+			format = Image::FORMAT_DXT1;
+			break;
+		case SPEED_ATOM_TEXTURE_BC3:
+		case SPEED_ATOM_TEXTURE_BC3_SRGB:
+			format = Image::FORMAT_DXT5;
+			break;
+		case SPEED_ATOM_TEXTURE_BC7:
+		case SPEED_ATOM_TEXTURE_BC7_SRGB:
+			format = Image::FORMAT_BPTC_RGBA;
+			break;
+		case SPEED_ATOM_TEXTURE_R32F:
+			format = Image::FORMAT_RF;
+			break;
+		case SPEED_ATOM_TEXTURE_RGBA16F:
+			format = Image::FORMAT_RGBAH;
+			break;
+		case SPEED_ATOM_TEXTURE_RGBA32F:
+			format = Image::FORMAT_RGBAF;
+			break;
+		default:
+			break;
+	}
+	// Godot keeps the mips of a layer together, Atom the layers of a mip.
+	for (uint32_t mip = 0; mip < r_description.mip_count; mip++) {
+		const int64_t begin = Image::get_image_mipmap_offset(texture.width, texture.height, format, mip);
+		const int64_t end = mip + 1 < r_description.mip_count ? Image::get_image_mipmap_offset(texture.width, texture.height, format, mip + 1) : layers[0].size();
+		for (const Vector<uint8_t> &layer : layers) {
+			r_data.append_array(layer.slice(begin, end));
+		}
+	}
+	return true;
+}
+
 uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material) {
 	const RID texture = p_texture;
 	if (!TextureStorage::get_singleton()->owns_texture(texture)) {
@@ -496,6 +607,22 @@ uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float
 	}
 
 	uint64_t id = 0;
+	const uint32_t kind = _get_texture_kind(texture);
+	if (kind != SPEED_ATOM_TEXTURE_KIND_2D) {
+		Vector<uint8_t> data;
+		SpeedAtomSceneTexture description = {};
+		description.struct_size = sizeof(description);
+		// Only shaders can use the other kinds.
+		if (kind != UINT32_MAX && (p_use == TEXTURE_COLOR || p_use == TEXTURE_RAW) && _convert_layers(texture, kind, p_use == TEXTURE_COLOR, data, description)) {
+			description.data = data.ptr();
+			description.data_size = data.size();
+			if (_check(api->texture_set(api->instance, next_texture_id, &description), "texture")) {
+				id = next_texture_id++;
+			}
+		}
+		textures[key] = id;
+		return id;
+	}
 	const Ref<Image> image = TextureStorage::get_singleton()->texture_2d_get(texture);
 	if (image.is_valid() && !image->is_empty()) {
 		Vector<uint8_t> data;
@@ -621,7 +748,7 @@ static uint32_t _get_blend_flags(const SpatialShaderData *shader) {
 }
 
 // The texture that Godot uses for a shader parameter without one.
-uint64_t AtomScene::_get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint) {
+uint64_t AtomScene::_get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint, uint32_t p_kind) {
 	Color color = Color(1, 1, 1);
 	switch (p_hint) {
 		case ShaderLanguage::ShaderNode::Uniform::HINT_DEFAULT_BLACK:
@@ -640,17 +767,24 @@ uint64_t AtomScene::_get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hi
 		default:
 			break;
 	}
-	const uint32_t key = color.to_rgba32();
+	const uint64_t key = uint64_t(p_kind) << 32 | color.to_rgba32();
 	if (const uint64_t *found = default_textures.getptr(key)) {
 		return *found;
 	}
-	uint8_t pixel[4] = { uint8_t(color.get_r8()), uint8_t(color.get_g8()), uint8_t(color.get_b8()), uint8_t(color.get_a8()) };
+	constexpr uint32_t CUBE_LAYERS = 6;
+	const uint8_t pixel[4] = { uint8_t(color.get_r8()), uint8_t(color.get_g8()), uint8_t(color.get_b8()), uint8_t(color.get_a8()) };
+	uint8_t pixels[CUBE_LAYERS * 4];
+	for (uint32_t i = 0; i < sizeof(pixels); i++) {
+		pixels[i] = pixel[i % 4];
+	}
 	SpeedAtomSceneTexture description = {};
 	description.struct_size = sizeof(description);
 	description.format = SPEED_ATOM_TEXTURE_RGBA8;
 	description.width = description.height = description.mip_count = 1;
-	description.data = pixel;
-	description.data_size = sizeof(pixel);
+	description.kind = p_kind;
+	description.depth = p_kind == SPEED_ATOM_TEXTURE_KIND_ARRAY || p_kind == SPEED_ATOM_TEXTURE_KIND_3D ? 1 : 0;
+	description.data = pixels;
+	description.data_size = p_kind == SPEED_ATOM_TEXTURE_KIND_CUBE ? sizeof(pixels) : sizeof(pixel);
 	const uint64_t id = _check(api->texture_set(api->instance, next_texture_id, &description), "texture") ? next_texture_id++ : 0;
 	default_textures[key] = id;
 	return id;
@@ -715,14 +849,15 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 		} else if (const Variant *parameter = p_material->params.getptr(texture.name)) {
 			value = *parameter;
 		}
-		if (!TextureStorage::get_singleton()->owns_texture(value)) {
+		const uint32_t kind = _get_sampler_kind(texture.type);
+		if (_get_texture_kind(value) != kind) {
 			const HashMap<int, RID> *defaults = p_material->shader->default_texture_parameter.getptr(texture.name);
 			const RID *texture_default = defaults ? defaults->getptr(0) : nullptr;
-			value = texture_default ? *texture_default : RID();
+			value = texture_default && _get_texture_kind(*texture_default) == kind ? *texture_default : RID();
 		}
 		uint64_t id = _get_texture(value, texture.use_color ? TEXTURE_COLOR : TEXTURE_RAW, 1.0, r_entry);
 		if (id == 0) {
-			id = _get_default_texture(texture.hint);
+			id = _get_default_texture(texture.hint, kind);
 		}
 		texture_ids.push_back(id);
 	}
@@ -1689,6 +1824,7 @@ void AtomScene::_update_color_correction(RID p_texture, bool p_1d) {
 	description.format = SPEED_ATOM_TEXTURE_RGBA8;
 	description.width = size.x;
 	description.height = p_1d ? 1 : size.y; // Godot reads the first row only.
+	description.kind = SPEED_ATOM_TEXTURE_KIND_3D;
 	description.depth = depth;
 	description.mip_count = 1;
 	description.data = data.ptr();

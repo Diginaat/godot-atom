@@ -151,7 +151,7 @@ namespace
     }
 
     // data holds, for every mip, all layers of that mip. The size must match exactly.
-    Data::Asset<RPI::StreamingImageAsset> CreateImageAsset(const RHI::ImageDescriptor& descriptor, const void* data, size_t dataSize)
+    Data::Asset<RPI::StreamingImageAsset> CreateImageAsset(const RHI::ImageDescriptor& descriptor, const void* data, size_t dataSize, bool isArray = false)
     {
         RPI::ImageMipChainAssetCreator mipCreator;
         mipCreator.Begin(Uuid::CreateRandom(), descriptor.m_mipLevels, descriptor.m_arraySize);
@@ -185,6 +185,12 @@ namespace
         if (descriptor.m_isCubemap)
         {
             creator.SetImageViewDescriptor(RHI::ImageViewDescriptor::CreateCubemap());
+        }
+        else if (isArray)
+        {
+            RHI::ImageViewDescriptor view;
+            view.m_isArray = 1; // also with a single layer
+            creator.SetImageViewDescriptor(view);
         }
         creator.AddMipChainAsset(*mipChain.Get());
         creator.SetFlags(RPI::StreamingImageFlags::NotStreamable);
@@ -831,7 +837,10 @@ SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& 
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid texture description");
     }
     uint32_t fullChain = 1;
-    for (uint32_t size = AZStd::max(texture.width, texture.height); size > 1; size >>= 1)
+    const bool is3D = texture.kind == SPEED_ATOM_TEXTURE_KIND_3D;
+    const bool isArray = texture.kind == SPEED_ATOM_TEXTURE_KIND_ARRAY;
+    const bool isCube = texture.kind == SPEED_ATOM_TEXTURE_KIND_CUBE;
+    for (uint32_t size = AZStd::max(AZStd::max(texture.width, texture.height), is3D ? texture.depth : 1u); size > 1; size >>= 1)
     {
         ++fullChain;
     }
@@ -840,17 +849,23 @@ SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& 
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid texture size or mip count (%ux%u, %u mips)", texture.width, texture.height, texture.mip_count);
     }
-    if (texture.depth != 0 &&
-        (isBlockFormat || texture.mip_count != 1 || texture.width > kMaxTextureSize3D || texture.height > kMaxTextureSize3D ||
-            texture.depth > kMaxTextureSize3D))
+    if (texture.kind > SPEED_ATOM_TEXTURE_KIND_CUBE || texture.reserved != 0 || texture.depth > kMaxTextureSize3D ||
+        (texture.depth != 0) != (is3D || isArray) || (isCube && texture.width != texture.height) ||
+        (is3D && (isBlockFormat || texture.width > kMaxTextureSize3D || texture.height > kMaxTextureSize3D)))
     {
-        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid 3D texture (%ux%ux%u)", texture.width, texture.height, texture.depth);
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid texture of kind %u (%ux%ux%u)", texture.kind, texture.width, texture.height,
+            texture.depth);
     }
-    RHI::ImageDescriptor descriptor = texture.depth != 0
+    RHI::ImageDescriptor descriptor = is3D
         ? RHI::ImageDescriptor::Create3D(RHI::ImageBindFlags::ShaderRead, texture.width, texture.height, texture.depth, format)
-        : RHI::ImageDescriptor::Create2D(RHI::ImageBindFlags::ShaderRead, texture.width, texture.height, format);
+        : (isCube ? RHI::ImageDescriptor::CreateCubemap(RHI::ImageBindFlags::ShaderRead, texture.width, format)
+                  : RHI::ImageDescriptor::Create2D(RHI::ImageBindFlags::ShaderRead, texture.width, texture.height, format));
+    if (isArray)
+    {
+        descriptor.m_arraySize = static_cast<uint16_t>(texture.depth);
+    }
     descriptor.m_mipLevels = static_cast<uint16_t>(texture.mip_count);
-    const auto asset = CreateImageAsset(descriptor, texture.data, texture.data_size);
+    const auto asset = CreateImageAsset(descriptor, texture.data, texture.data_size, isArray);
     Data::Instance<RPI::Image> image = asset.IsReady() ? RPI::StreamingImage::FindOrCreate(asset) : nullptr;
     if (!image)
     {

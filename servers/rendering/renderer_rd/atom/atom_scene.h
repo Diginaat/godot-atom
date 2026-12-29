@@ -293,13 +293,13 @@ class AtomScene {
 	bool _update_shader_material(const RendererRD::MaterialStorage::Material *p_material, MaterialEntry &r_entry, SpeedAtomSceneMaterial &r_description);
 	bool _has_new_shared_values(const RendererRD::MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const;
 	void _update_shaders();
-	uint64_t _get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint);
+	uint64_t _get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint, uint32_t p_kind);
 
 	AtomShaders *shaders = memnew(AtomShaders);
 	Size2 viewport_size = Size2(1, 1);
 	Vector<uint8_t> shared_values;
 	uint64_t next_shader_id = 1;
-	HashMap<uint32_t, uint64_t> default_textures; // By color.
+	HashMap<uint64_t, uint64_t> default_textures; // By color and SpeedAtomTextureKind.
 	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
 	void _update_instance(RID p_instance);
 	void _prepare_moves(uint32_t p_batch, void *p_unused);

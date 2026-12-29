@@ -593,6 +593,19 @@ public:
 	// Whether the GPU can change the contents without changed_textures knowing: textures of viewports and Texture2DRD.
 	bool texture_is_written_by_gpu(RID p_texture) const;
 
+	struct TextureLayout {
+		RID texture; // The one with the contents, which is another one for a proxy.
+		TextureType type = TYPE_2D;
+		RSE::TextureLayeredType layered_type = RSE::TEXTURE_LAYERED_2D_ARRAY;
+		int width = 0;
+		int height = 0;
+		int depth = 0;
+		int layers = 0;
+		int mipmaps = 0;
+	};
+	// Returns false when it is not a texture.
+	bool texture_get_layout(RID p_texture, TextureLayout &r_layout) const;
+
 	virtual RID texture_allocate() override;
 	virtual void texture_free(RID p_rid) override;
 

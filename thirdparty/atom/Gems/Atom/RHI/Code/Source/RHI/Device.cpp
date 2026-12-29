@@ -357,7 +357,7 @@ namespace AZ::RHI
                 }
             }
             AZ_Assert(
-                (bindlessSrgLayout->GetGroupSizeForImageUnboundedArrays() + bindlessSrgLayout->GetGroupSizeForBufferUnboundedArrays()) == static_cast<uint32_t>(BindlessResourceType::Count),
+                (bindlessSrgLayout->GetGroupSizeForImageUnboundedArrays() + bindlessSrgLayout->GetGroupSizeForBufferUnboundedArrays()) >= static_cast<uint32_t>(BindlessResourceType::Count),
                 "Number of resource types supported in the shader mismatches with the BindlessResourceType enum");
         }
 

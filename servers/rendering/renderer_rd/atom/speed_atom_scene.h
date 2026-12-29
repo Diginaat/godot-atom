@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 20u
+#define SPEED_ATOM_SCENE_VERSION 21u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -56,16 +56,26 @@ enum SpeedAtomTextureFormat {
     SPEED_ATOM_TEXTURE_RGBA32F = 12
 };
 
-/* data holds the mips from large to small, tightly packed. Block formats need sizes divisible by 4. */
+enum SpeedAtomTextureKind {
+    SPEED_ATOM_TEXTURE_KIND_2D = 0,
+    SPEED_ATOM_TEXTURE_KIND_ARRAY = 1,
+    SPEED_ATOM_TEXTURE_KIND_3D = 2,
+    SPEED_ATOM_TEXTURE_KIND_CUBE = 3 /* six square layers: +X, -X, +Y, -Y, +Z, -Z */
+};
+
+/* data holds the mips from large to small, tightly packed, and each mip has all its layers or slices. Block formats need sizes
+ * divisible by 4, and cannot be 3D. */
 typedef struct SpeedAtomSceneTexture {
     uint32_t struct_size;
     uint32_t format; /* SpeedAtomTextureFormat */
     uint32_t width;  /* 1..16384 */
     uint32_t height;
     uint32_t mip_count; /* 1..full chain */
-    uint32_t depth;     /* 0 = 2D texture; else 3D: 1..2048, with one mip of at most 2048x2048 */
+    uint32_t depth;     /* layers of an array or slices of a 3D texture: 1..2048. Else 0 */
     const void* data;
     uint64_t data_size;
+    uint32_t kind;     /* SpeedAtomTextureKind */
+    uint32_t reserved; /* 0 */
 } SpeedAtomSceneTexture;
 
 enum SpeedAtomOpacityMode {

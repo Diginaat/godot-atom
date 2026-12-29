@@ -421,7 +421,20 @@ static String _wrap_stage(const String &p_hlsl, const String &p_name, const Atom
 	}
 	for (int i = 0; i < p_shader.textures.size(); i++) {
 		const ShaderCompiler::GeneratedCode::Texture &texture = p_shader.textures[i];
-		const char *array = texture.type == ShaderLanguage::TYPE_SAMPLERCUBE ? "TextureCube" : "Texture2D";
+		const char *array = "Texture2D";
+		switch (texture.type) {
+			case ShaderLanguage::TYPE_SAMPLERCUBE:
+				array = "TextureCube";
+				break;
+			case ShaderLanguage::TYPE_SAMPLER2DARRAY:
+				array = "HostTextureArray";
+				break;
+			case ShaderLanguage::TYPE_SAMPLER3D:
+				array = "HostTexture3D";
+				break;
+			default:
+				break;
+		}
 		replaced["m_" + String(texture.name)] = vformat("::Bindless_m_%s[NonUniformResourceIndex(::Bindless_m_ByteAddressBuffer[NonUniformResourceIndex(host_buffer)].Load(%d))]",
 				array, p_shader.texture_table_offset + i * 4);
 	}
@@ -503,8 +516,9 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 		return false;
 	}
 	for (const ShaderCompiler::GeneratedCode::Texture &texture : code.texture_uniforms) {
-		if ((texture.type != ShaderLanguage::TYPE_SAMPLER2D && texture.type != ShaderLanguage::TYPE_SAMPLERCUBE) || texture.array_size > 0) {
-			r_error = "it has a texture that is not 2D or a cubemap: " + String(texture.name);
+		const bool is_supported = texture.type == ShaderLanguage::TYPE_SAMPLER2D || texture.type == ShaderLanguage::TYPE_SAMPLERCUBE || texture.type == ShaderLanguage::TYPE_SAMPLER2DARRAY || texture.type == ShaderLanguage::TYPE_SAMPLER3D;
+		if (!is_supported || texture.array_size > 0) {
+			r_error = "it has an array of uniforms, cubemaps or whole numbers as a texture: " + String(texture.name);
 		}
 	}
 	if (!r_error.is_empty()) {

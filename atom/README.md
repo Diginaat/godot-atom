@@ -49,16 +49,15 @@ control it when they have these names: `rayleigh`, `rayleigh_color`, `mie`, `mie
 
 **Custom shaders:** a `ShaderMaterial` with a spatial shader works, and is lit by Atom. The first time, it is gray for a moment while
 it compiles in the background; after that it comes from the shader cache of the project.
-Transparent materials can read the screen, depth and normals, which refraction and proximity fade of standard materials use too. Custom shaders can have their own `light()` function, write `DEPTH` and use instance uniforms.
+Transparent materials can read the screen, depth and normals, which refraction and proximity fade of standard materials use too. Custom shaders can have their own `light()` function, write `DEPTH`, and use instance uniforms, texture arrays, 3D textures and cubemaps.
 
 ## What does not work yet
 
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
-- Custom shaders with texture arrays or 3D textures. These stay gray, and the output says why.
+- Custom shaders with arrays of cubemaps, textures of whole numbers (`isampler`, `usampler`) or arrays of texture uniforms. These stay gray, and the output says why.
 - In a `light()` function: area lights are lit by Atom itself, and writing `ALPHA` has no effect.
 - Known problem: once in many test runs, a mesh that was unused for a while did not come back when an object used it again. There was no error message, and the cause is not known yet.
-- Known problem: a large test map takes about 0.4 ms per frame longer than before custom shaders got `light()`, `DEPTH` and instance uniforms (13.0 instead of 12.6 ms), although it uses none of them. Small unrelated changes to the code make the difference disappear, and the cause is not known yet.
 - SSIL and `CompositorEffect`.
 - In volumetric fog: fog shaders, the density texture of `FogMaterial`, and light from SDFGI or PXTGI.
 - One 3D world with one environment at a time. Orthogonal views, debug views, thumbnails and viewports with a transparent
