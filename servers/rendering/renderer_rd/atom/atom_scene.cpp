@@ -1620,18 +1620,20 @@ void AtomScene::_update_visibility_ranges(const Vector3 &p_camera_position) {
 
 /* LIGHTING */
 
-void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, float p_exposure) {
+void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, uint32_t p_visible_layers, float p_exposure) {
 	const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(p_light_instance);
 	ERR_FAIL_NULL(instance);
 	LightStorage *storage = LightStorage::get_singleton();
 	const RID light = instance->base;
 	const uint64_t version = storage->light_get_change_version(light);
 	const bool physical = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units");
+	const bool visible = (instance->layer_mask & p_visible_layers) != 0;
 	// A light with a distance fade also depends on the camera.
-	if (p_entry.light == light && p_entry.version == version && p_entry.transform == instance->transform && p_entry.exposure == p_exposure &&
+	if (p_entry.visible == visible && p_entry.light == light && p_entry.version == version && p_entry.transform == instance->transform && p_entry.exposure == p_exposure &&
 			p_entry.physical == physical && !storage->light_is_distance_fade_enabled(light)) {
 		return;
 	}
+	p_entry.visible = visible;
 	p_entry.light = light;
 	p_entry.version = version;
 	p_entry.transform = instance->transform;
@@ -1654,8 +1656,9 @@ void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const V
 	const float cos_outer = Math::cos(description.cone_outer);
 	const float cos_half = 1.0f - Math::pow(0.5f, MAX(param(RSE::LIGHT_PARAM_SPOT_ATTENUATION), 0.001f)) * (1.0f - cos_outer);
 	description.cone_inner = Math::acos(CLAMP(2.0f * cos_half - cos_outer, cos_outer, 1.0f));
-	description.layers = storage->light_get_cull_mask(light);
-	description.fog_energy = MAX(param(RSE::LIGHT_PARAM_VOLUMETRIC_FOG_ENERGY), 0.0f);
+	// A light that this camera does not show stays, as another camera may show it in the same frame, but it reaches nothing.
+	description.layers = visible ? storage->light_get_cull_mask(light) : 0;
+	description.fog_energy = visible ? MAX(param(RSE::LIGHT_PARAM_VOLUMETRIC_FOG_ENERGY), 0.0f) : 0.0f;
 
 	// Godot's plain energy is the light reflected by a white surface, so a light of energy 1 is pi lux.
 	float energy = param(RSE::LIGHT_PARAM_ENERGY) * p_exposure * (physical ? param(RSE::LIGHT_PARAM_INTENSITY) : float(Math::PI));
@@ -2319,7 +2322,7 @@ void AtomScene::_clear_world(World *p_world) {
 	world->scenario = RID();
 }
 
-bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, float p_fixed_scale, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
+bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, float p_fixed_scale, uint32_t p_visible_layers, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame) {
 	const bool published = bridge->publish_textures(p_frame);
 	bridge->wait_idle();
 	frame = p_frame;
@@ -2371,7 +2374,7 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 
 	if (sync_lighting) {
 		for (KeyValue<RID, LightEntry> &E : world->lights) {
-			_update_light(E.key, E.value, p_camera.origin, p_exposure);
+			_update_light(E.key, E.value, p_camera.origin, p_visible_layers, p_exposure);
 		}
 		_update_environment(p_environment);
 		world->probes->update(p_exposure, p_frame);

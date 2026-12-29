@@ -69,7 +69,7 @@ Transparent materials can read the screen, depth and normals, which refraction a
 - At most four 3D worlds at a time, each with at most four different environments. Debug views and thumbnails are drawn by Forward+.
 - Orthogonal cameras have no ambient occlusion, screen-space reflections or PXTGI light. Forward+ does have the first two.
 - Cameras with a frustum offset have no volumetric fog.
-- The cull mask of a camera applies to objects and their shadows, not yet to lights and fog volumes.
+- `CAMERA_VISIBLE_LAYERS` in a shader has all layers.
 
 ## Working on Atom itself
 

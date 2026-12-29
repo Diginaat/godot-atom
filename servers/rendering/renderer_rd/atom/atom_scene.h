@@ -218,6 +218,7 @@ class AtomScene {
 
 	struct LightEntry {
 		Vector<uint8_t> sent; // The last description, empty when Atom does not have this light.
+		bool visible = true; // For the camera of this frame.
 		// What the description was made from.
 		RID light;
 		uint64_t version = 0;
@@ -356,7 +357,7 @@ class AtomScene {
 	void _update_range_state(RID p_instance, const RendererSceneCull::Instance *p_source);
 	void _update_visibility_ranges(const Vector3 &p_camera_position);
 	void _update_users(RID p_material);
-	void _update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, float p_exposure);
+	void _update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, uint32_t p_visible_layers, float p_exposure);
 	void _update_environment(const AtomEnvironment &p_environment);
 	void _update_color_correction(RID p_texture, bool p_1d);
 	void _remove_changed_textures();
@@ -382,7 +383,7 @@ public:
 	void set_viewport_size(const Size2i &p_size) { viewport_size = p_size; }
 	// Brings Atom up to date with the scenario, and selects its world. Returns false when there are too many worlds.
 	// p_viewer is the same number for every frame of one view.
-	bool sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, float p_fixed_scale, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame);
+	bool sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_camera, float p_fixed_scale, uint32_t p_visible_layers, RID p_environment_rid, const AtomEnvironment &p_environment, float p_exposure, float p_lod_threshold, uint64_t p_frame);
 
 	// Call these after sync, for the same scenario.
 	uint32_t get_world_index() const { return world->index; }

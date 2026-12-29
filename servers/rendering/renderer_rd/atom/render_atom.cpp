@@ -393,7 +393,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	const float exposure = p_render_data->camera_attributes.is_valid() ? RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes) : 1.0f;
 	const AtomEnvironment environment = _get_environment(p_render_data->environment, p_default_bg_color, exposure, transparent);
 	atom_scene->set_viewport_size(rb->get_internal_size());
-	if (!atom_scene->sync(scenario, rb->get_instance_id(), p_render_data->scene_data->cam_transform, camera.orthogonal ? half_height : 0.0f, p_render_data->environment, environment, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
+	if (!atom_scene->sync(scenario, rb->get_instance_id(), p_render_data->scene_data->cam_transform, camera.orthogonal ? half_height : 0.0f, camera.visible_layers, p_render_data->environment, environment, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
 		WARN_PRINT_ONCE(vformat("Atom draws at most %d 3D worlds at a time. Viewports with another world are rendered with Forward+.", SPEED_ATOM_SCENE_MAX_WORLDS));
 		return false;
 	}
