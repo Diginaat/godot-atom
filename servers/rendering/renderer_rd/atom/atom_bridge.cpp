@@ -587,6 +587,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 	}
 	SpeedAtomStatus status = SPEED_ATOM_OK;
 	SpeedAtomFrame frame = {};
+	AtomCamera frame_camera = p_camera;
 	const uint32_t antialiasing = (p_antialiasing.taa ? SPEED_ATOM_AA_TAA : 0) | (p_antialiasing.smaa ? SPEED_ATOM_AA_SMAA : 0);
 	data.viewport_set_antialiasing(data.instance, state->viewport, antialiasing, p_antialiasing.msaa_samples);
 	data.msaa_samples[state->viewport] = p_antialiasing.msaa_samples;
@@ -599,6 +600,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 		// The frame that was started during the previous Godot frame.
 		state->frame_started = false;
 		status = state->started_status;
+		frame_camera = started_camera;
 	} else {
 		status = data.viewport_set_camera(data.instance, state->viewport, &camera);
 		if (status == SPEED_ATOM_OK) {
@@ -623,6 +625,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 			}
 			state->held_slot = frame.slot_index;
 			state->held_since_frame = p_frame;
+			image_camera = frame_camera;
 			state->light_has_frame = p_needs_light;
 			state->frames++;
 			state->render_usec += OS::get_singleton()->get_ticks_usec() - start;
@@ -640,6 +643,7 @@ RID AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const
 	}
 	if (data.thread.is_started() && data.viewport_set_camera(data.instance, state->viewport, &camera) == SPEED_ATOM_OK) {
 		state->frame_started = true;
+		started_camera = p_camera;
 		data.start_frame(state->viewport, &state->started_status);
 	}
 	// Without a new frame the held one stays valid, because it has not been recycled.

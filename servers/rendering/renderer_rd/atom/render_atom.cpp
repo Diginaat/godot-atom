@@ -225,6 +225,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 
 	AtomCamera camera;
 	camera.transform = p_render_data->scene_data->cam_transform;
+	camera.projection = p_render_data->scene_data->cam_projection;
 	camera.fov_y_degrees = Math::rad_to_deg(2.0 * Math::atan(1.0 / Math::abs(p_render_data->scene_data->cam_projection.columns[1][1])));
 	camera.z_near = p_render_data->scene_data->z_near;
 	camera.z_far = p_render_data->scene_data->z_far;
@@ -297,6 +298,15 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	if (texture.is_null()) {
 		return false;
 	}
+	// Everything below is drawn over this image or uses its depth, so it needs the camera of the image.
+	const AtomCamera &image_camera = viewport->get_image_camera();
+	RenderSceneDataRD *scene_data = p_render_data->scene_data;
+	scene_data->cam_transform = image_camera.transform;
+	scene_data->main_cam_transform = image_camera.transform;
+	scene_data->cam_projection = image_camera.projection;
+	scene_data->view_projection[0] = image_camera.projection;
+	scene_data->z_near = image_camera.z_near;
+	scene_data->z_far = image_camera.z_far;
 	if (has_light) {
 		const AtomLightImages images = viewport->begin_light();
 		if (images.is_valid() && light.render(p_render_data, scenario, images)) {
