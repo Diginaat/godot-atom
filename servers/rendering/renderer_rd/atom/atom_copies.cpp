@@ -49,6 +49,7 @@ enum {
 	FLAG_SRGB_COLOR = 16,
 	FLAG_LOOP_FRAMES = 32,
 	FLAG_TRACK_MOTION = 64,
+	FLAG_CUSTOM_SHADER = 128,
 };
 
 struct AtomCopies::Api {
@@ -213,7 +214,7 @@ void AtomCopies::draw(Group &r_group, const Source &p_source, const AtomPlacemen
 	params.custom_offset = p_source.custom_offset;
 	params.flags = (p_source.transform_2d ? FLAG_2D : 0) | (p_source.track_motion ? FLAG_TRACK_MOTION : 0) |
 			(p_placement.keep_scale ? FLAG_KEEP_SCALE : 0) | (p_placement.fixed_size ? FLAG_FIXED_SIZE : 0) |
-			(p_placement.srgb_color ? FLAG_SRGB_COLOR : 0) | (p_placement.loop_frames ? FLAG_LOOP_FRAMES : 0);
+			(p_placement.custom_shader ? FLAG_CUSTOM_SHADER : 0) | (p_placement.srgb_color ? FLAG_SRGB_COLOR : 0) | (p_placement.loop_frames ? FLAG_LOOP_FRAMES : 0);
 	params.billboard = p_placement.billboard;
 	params.frames[0] = p_placement.frames[0];
 	params.frames[1] = p_placement.frames[1];

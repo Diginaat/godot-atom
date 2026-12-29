@@ -17,6 +17,179 @@ index 273ab6c99f..9a2f5dea98 100644
          // Save the previous "are threads allowed to have per-thread locale?" setting:
          m_previousThreadLocalSetting = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
  
+diff --git a/Code/Framework/AzFramework/AzFramework/Visibility/IVisibilitySystem.h b/Code/Framework/AzFramework/AzFramework/Visibility/IVisibilitySystem.h
+index dff8e73163..ec18428d3b 100644
+--- a/Code/Framework/AzFramework/AzFramework/Visibility/IVisibilitySystem.h
++++ b/Code/Framework/AzFramework/AzFramework/Visibility/IVisibilitySystem.h
+@@ -60,6 +60,8 @@ namespace AzFramework
+         {
+             const AZ::Aabb m_bounds;
+             const AZStd::vector<VisibilityEntry*>& m_entries;
++            //! The bounding volumes of m_entries in the same order, or null. Reading these is much faster than following the pointers.
++            const AZStd::vector<AZ::Aabb>* m_entryBounds = nullptr;
+         };
+         using EnumerateCallback = AZStd::function<void(const NodeData&)>;
+ 
+diff --git a/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.cpp b/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.cpp
+index 62f13f1d92..70303f820e 100644
+--- a/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.cpp
++++ b/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.cpp
+@@ -25,6 +25,7 @@ namespace AzFramework
+ 
+     AZ_CVAR(bool,     bg_octreeUseQuadtree,        false, nullptr, AZ::ConsoleFunctorFlags::ReadOnly, "If set to true, the visibility octrees will degenerate to a quadtree split along the X/Y plane");
+     AZ_CVAR(float, bg_octreeMaxWorldExtents, DefaultOctreeRootHalfExtent, nullptr, AZ::ConsoleFunctorFlags::Null, "Initial root half extent, captured per scene. The root grows automatically to contain supported finite bounds");
++    AZ_CVAR(float, bg_octreeRootOffset, 0.0f, nullptr, AZ::ConsoleFunctorFlags::Null, "Moves the root by this part of its half extent, captured per scene. Objects on a plane where nodes are split end up in large nodes that every query visits. At 1/3 the planes through the origin, such as the ground, are never close to a split");
+     AZ_CVAR(uint32_t, bg_octreeNodeMaxEntries,        64, nullptr, AZ::ConsoleFunctorFlags::Null, "Maximum number of entries to allow in any node before forcing a split");
+     AZ_CVAR(uint32_t, bg_octreeNodeMinEntries,        32, nullptr, AZ::ConsoleFunctorFlags::Null, "Minimum number of entries to allow in a node resulting from a merge operation");
+ 
+@@ -195,6 +196,7 @@ namespace AzFramework
+         m_parent = rhs.m_parent;
+         m_children = rhs.m_children;
+         m_entries = AZStd::move(rhs.m_entries);
++        m_entryBounds = AZStd::move(rhs.m_entryBounds);
+ 
+         // Correct internal node pointers
+         for (VisibilityEntry* entry : m_entries)
+@@ -215,10 +217,19 @@ namespace AzFramework
+         rhs.m_parent = nullptr;
+         rhs.m_children = nullptr;
+         rhs.m_entries.clear();
++        rhs.m_entryBounds.clear();
+ 
+         return *this;
+     }
+ 
++    void OctreeNode::AddEntry(VisibilityEntry* entry)
++    {
++        entry->m_internalNode = this;
++        entry->m_internalNodeIndex = aznumeric_cast<uint32_t>(m_entries.size());
++        m_entries.push_back(entry);
++        m_entryBounds.push_back(entry->m_boundingVolume);
++    }
++
+     void OctreeNode::Insert(OctreeScene& octreeScene, VisibilityEntry* entry)
+     {
+         AZ_Assert(entry->m_internalNode == nullptr, "Double-insertion: Insert invoked for an entry already bound to the OctreeScene");
+@@ -266,9 +277,7 @@ namespace AzFramework
+         }
+         else
+         {
+-            m_entries.push_back(entry);
+-            entry->m_internalNode = this;
+-            entry->m_internalNodeIndex = aznumeric_cast<uint32_t>(m_entries.size() - 1);
++            AddEntry(entry);
+         }
+     }
+ 
+@@ -282,6 +291,7 @@ namespace AzFramework
+             // Entry moved, but is still fully contained within the current node
+             // We can only do this for leaf nodes, otherwise entries can get 'stuck' in non-leaf nodes
+             // even when one of the child nodes would be an adequate fit, due to this early out check
++            m_entryBounds[entry->m_internalNodeIndex] = boundingVolume;
+             return;
+         }
+ 
+@@ -319,8 +329,10 @@ namespace AzFramework
+         {
+             AZStd::swap(m_entries[removeIndex], m_entries.back());
+             m_entries[removeIndex]->m_internalNodeIndex = removeIndex;
++            m_entryBounds[removeIndex] = m_entryBounds.back();
+         }
+         m_entries.pop_back();
++        m_entryBounds.pop_back();
+ 
+         if (m_parent != nullptr)
+         {
+@@ -375,7 +387,7 @@ namespace AzFramework
+             // Invoke the callback for the current node
+             if (!m_entries.empty())
+             {
+-                callback({ m_bounds, m_entries });
++                callback({ m_bounds, m_entries, &m_entryBounds });
+             }
+ 
+             if (m_children != nullptr)
+@@ -395,7 +407,7 @@ namespace AzFramework
+         // Invoke the callback for the current node
+         if (!m_entries.empty())
+         {
+-            callback({m_bounds, m_entries});
++            callback({ m_bounds, m_entries, &m_entryBounds });
+         }
+ 
+         if (m_children != nullptr)
+@@ -411,7 +423,7 @@ namespace AzFramework
+ 
+     void OctreeNode::Enumerate(const IVisibilityScene::EnumerateCallback& callback) const
+     {
+-        callback({ m_bounds, m_entries });
++        callback({ m_bounds, m_entries, &m_entryBounds });
+ 
+         if (m_children)
+         {
+@@ -473,7 +485,7 @@ namespace AzFramework
+         // Invoke the callback for the current node
+         if (!m_entries.empty())
+         {
+-            callback({m_bounds, m_entries});
++            callback({ m_bounds, m_entries, &m_entryBounds });
+         }
+ 
+         if (m_children != nullptr)
+@@ -517,6 +529,8 @@ namespace AzFramework
+ 
+         // Re-partition our entry set across ourself and our child nodes
+         AZStd::vector<VisibilityEntry*> entrySet(AZStd::move(m_entries));
++        m_entries.clear();
++        m_entryBounds.clear();
+         for (VisibilityEntry* entry : entrySet)
+         {
+             entry->m_internalNode = nullptr;
+@@ -537,11 +551,10 @@ namespace AzFramework
+         {
+             for (VisibilityEntry* childEntry : m_children[child].m_entries)
+             {
+-                childEntry->m_internalNode = this;
+-                childEntry->m_internalNodeIndex = aznumeric_cast<uint32_t>(m_entries.size());
+-                m_entries.push_back(childEntry);
++                AddEntry(childEntry);
+             }
+             m_children[child].m_entries.clear();
++            m_children[child].m_entryBounds.clear();
+         }
+ 
+         octreeScene.ReleaseChildNodes(m_childNodeIndex);
+@@ -562,7 +575,8 @@ namespace AzFramework
+             AZ_Warning("OctreeScene", false, "Invalid bg_octreeMaxWorldExtents value %f. Using the default value %f", initialRootHalfExtent, DefaultOctreeRootHalfExtent);
+             initialRootHalfExtent = DefaultOctreeRootHalfExtent;
+         }
+-        m_root.m_bounds = AZ::Aabb::CreateCenterHalfExtents(AZ::Vector3::CreateZero(), AZ::Vector3(initialRootHalfExtent));
++        m_root.m_bounds = AZ::Aabb::CreateCenterHalfExtents(
++            AZ::Vector3(initialRootHalfExtent * AZ::GetClamp<float>(bg_octreeRootOffset, -0.5f, 0.5f)), AZ::Vector3(initialRootHalfExtent));
+     }
+ 
+     OctreeScene::~OctreeScene()
+diff --git a/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.h b/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.h
+index e101dea0da..6649ab7e96 100644
+--- a/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.h
++++ b/Code/Framework/AzFramework/AzFramework/Visibility/OctreeSystemComponent.h
+@@ -74,6 +74,8 @@ namespace AzFramework
+         bool IsLeaf() const;
+ 
+     private:
++        void AddEntry(VisibilityEntry* entry);
++
+         void TryMerge(OctreeScene& octreeScene);
+ 
+         template <typename T>
+@@ -90,6 +92,7 @@ namespace AzFramework
+         OctreeNode* m_parent = nullptr; //< This is a pointer to an array of GetChildNodeCount() nodes, or nullptr if this is a leaf node
+         OctreeNode* m_children = nullptr;
+         AZStd::vector<VisibilityEntry*> m_entries;
++        AZStd::vector<AZ::Aabb> m_entryBounds; //< Copies of the bounding volumes of m_entries, in the same order
+ 
+         friend class OctreeScene;
+     };
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material b/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material
 new file mode 100644
 index 0000000000..b8f0e26eb0
@@ -729,6 +902,60 @@ index 220df82566..9d7039d7ae 100644
      if(o_meshInstancingIsEnabled)
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + instanceId]);
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
+index a54898a5ea..0891f7d396 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
+@@ -19,6 +19,15 @@
+ #include <Atom/Features/PBR/Lights/ReflectionProbeData.azsli>
+ #include <Atom/Features/PBR/LightingUtils.azsli>
+ 
++// Set to 1 when the PassSrg has the indirect light of the host.
++#ifndef IBL_USES_HOST_LIGHT
++#define IBL_USES_HOST_LIGHT 0
++#endif
++
++#if IBL_USES_HOST_LIGHT
++#include <Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli>
++#endif
++
+ #ifndef ENABLE_REFLECTIONPROBE_PARALLAXCORRECTION
+ #define ENABLE_REFLECTIONPROBE_PARALLAXCORRECTION 1
+ #endif
+@@ -115,9 +124,21 @@ void ApplyIBL(Surface surface, inout LightingData lightingData, bool useDiffuseI
+     {
+         real globalIblExposure = pow(2.0, real(SceneSrg::m_iblExposure));
+ 
++        float4 hostAmbient = float4(0.0, 0.0, 0.0, 0.0);
++        float4 hostReflection = float4(0.0, 0.0, 0.0, 0.0);
++#if IBL_USES_HOST_LIGHT
++        if (useDiffuseIbl)
++        {
++            // This is the light of what is behind the surface. Without it, glass in a closed room shows the sky.
++            SampleHostLight(surface.position, surface.GetDiffuseNormal(), hostAmbient, hostReflection);
++            hostReflection += hostAmbient * (1.0 - hostReflection.a);
++        }
++#endif
++
+         if(useDiffuseIbl)
+         {
+             real3 iblDiffuse = GetIblDiffuse(surface.GetDiffuseNormal(), surface.albedo, lightingData.diffuseResponse);
++            iblDiffuse = iblDiffuse * real(1.0 - hostAmbient.a) + real3(hostAmbient.rgb) * surface.albedo * lightingData.diffuseResponse;
+             lightingData.diffuseLighting += (iblDiffuse * globalIblExposure * lightingData.diffuseAmbientOcclusion);
+         }
+ 
+@@ -128,6 +149,11 @@ void ApplyIBL(Surface surface, inout LightingData lightingData, bool useDiffuseI
+             for (uint viewIndex = 0; viewIndex < GET_SHADING_VIEW_COUNT; ++viewIndex)
+             {
+                 real3 iblSpecular = GetIblSpecular(surface.position, surface.GetSpecularNormal(), surface.GetSpecularF0(), surface.roughnessLinear, lightingData.dirToCamera[viewIndex], lightingData.brdf[viewIndex], reflectionProbe, reflectionProbeCubemap);
++                if (!reflectionProbe.m_useReflectionProbe)
++                {
++                    const real2 hostBrdf = lightingData.brdf[viewIndex];
++                    iblSpecular = iblSpecular * real(1.0 - hostReflection.a) + real3(hostReflection.rgb) * (surface.GetSpecularF0() * hostBrdf.x + hostBrdf.y);
++                }
+                 iblSpecular *= lightingData.multiScatterCompensation;
+ 
+ #if ENABLE_CLEAR_COAT
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli
 index 0142277353..2771e7eee5 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli
@@ -743,18 +970,37 @@ index 0142277353..2771e7eee5 100644
  
          DirectionalLightUtil light = DirectionalLightUtil::Init(srgLight, surface);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
-index 6a8f18a3e7..5c1e8c6595 100644
+index 6a8f18a3e7..b2126ed0e8 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
-@@ -10,6 +10,7 @@
+@@ -10,16 +10,22 @@
  
  // This file provides exentions to Ibl.azsli that are specific to forward render pipelines.
  
+-#include <Atom/Features/PBR/Lights/Ibl.azsli>
+-
+-option bool o_meshUseForwardPassIBLSpecular = false;
+-option bool o_materialUseForwardPassIBLSpecular = false;
 +#include <Atom/Features/PBR/LightingOptions.azsli>
- #include <Atom/Features/PBR/Lights/Ibl.azsli>
  
- option bool o_meshUseForwardPassIBLSpecular = false;
-@@ -32,8 +33,9 @@ void ApplyIbl_ForwardPass(Surface surface, inout LightingData lightingData)
+ #ifndef PIPELINE_HAS_OBJECT_SRG
+ // assume by default that we have an object-srg
+ #define PIPELINE_HAS_OBJECT_SRG 1
+ #endif
+ 
++// Only transparent surfaces need it, the fullscreen passes add it to the others.
++#if !FORCE_IBL_IN_FORWARD_PASS && PIPELINE_HAS_OBJECT_SRG && !defined(IBL_USES_HOST_LIGHT)
++#define IBL_USES_HOST_LIGHT 1
++#endif
++#include <Atom/Features/PBR/Lights/Ibl.azsli>
++
++option bool o_meshUseForwardPassIBLSpecular = false;
++option bool o_materialUseForwardPassIBLSpecular = false;
++
+ #if PIPELINE_HAS_OBJECT_SRG
+ void ApplyIbl_ForwardPass(Surface surface, inout LightingData lightingData)
+ {
+@@ -32,8 +38,9 @@ void ApplyIbl_ForwardPass(Surface surface, inout LightingData lightingData)
      #else
          bool isTransparent = (o_opacity_mode == OpacityMode::Blended || o_opacity_mode == OpacityMode::TintedTransparent);
      #endif
@@ -820,8 +1066,24 @@ index 5e95eb7e24..b9c4fb740e 100644
      if(o_meshInstancingIsEnabled)
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
+index 41355ce27c..be1b2967ab 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
+@@ -44,6 +44,11 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+     StructuredBuffer<uint> m_lightListRemapped;
+     Texture2D<float> m_linearDepthTexture;
+ 
++    // Indirect light for transparent surfaces, see HostLight.azsli
++    Texture2DArray<float4> m_hostLight;
++    row_major float4x4 m_hostLightWorldToClip;
++    uint m_hostLightEnabled;
++
+     // Whether the m_linearDepthTexture is linear depth or original depth
+     // This is useful for render pipeline which doesn't have a pass to convert original depth to linear depth
+     // We can use m_linearDepthTexture for original depth and set this flag to true. 
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli
-index 032e7f38a5..07197023f3 100644
+index 032e7f38a5..b8d44b2e27 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli
 @@ -69,6 +69,10 @@
@@ -835,7 +1097,31 @@ index 032e7f38a5..07197023f3 100644
  
  #if MATERIAL_USES_VERTEX_COLOR && MATERIAL_USES_VERTEX_BLENDMASK
  #error("Only one of MATERIAL_USES_VERTEX_BLENDMASK and MATERIAL_USES_VERTEX_COLOR can be active at once")
-@@ -128,6 +132,9 @@ struct VsInput_ForwardPass
+@@ -86,6 +90,9 @@
+ #if MATERIAL_USES_VERTEX_BLENDMASK
+     option bool o_blendMask_isBound = false;
+ #endif
++#if MATERIAL_USES_HOST_SHADER
++    option bool o_uv1_isBound = false;
++#endif
+ #if MATERIAL_USES_VERTEX_PREV_POSITION
+     option bool o_prevPosition_isBound = false;
+ #endif
+@@ -110,8 +117,13 @@ struct VsInput_ForwardPass
+ 
+ #if MATERIAL_USES_VERTEX_UV
+     float2 uv0 : UV0;
++#if MATERIAL_USES_HOST_SHADER
++    // The host expects zero, and not the first UV set, when a mesh does not have a second one.
++    float2 m_optional_uv1 : UV1;
++#else
+     float2 uv1 : UV1;
+ #endif
++#endif
+ 
+ #if MATERIAL_USES_VERTEX_PREV_POSITION
+     float3 m_optional_prevPosition : POSITIONT;
+@@ -128,6 +140,9 @@ struct VsInput_ForwardPass
      // There is a soft naming convention that associates this with o_blendMask_isBound, which will be set to true whenever m_optional_blendMask is available.
      float4 m_optional_blendMask : COLOR0;
  #endif
@@ -845,7 +1131,7 @@ index 032e7f38a5..07197023f3 100644
  
  };
  
-@@ -184,6 +191,9 @@ struct VsOutput_ForwardPass
+@@ -184,6 +199,9 @@ struct VsOutput_ForwardPass
  #if MATERIAL_USES_VERTEX_BLENDMASK
      float4 blendFactors: UV8;
  #endif
@@ -857,10 +1143,10 @@ index 032e7f38a5..07197023f3 100644
      uint m_instanceId : SV_InstanceID;
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli
 new file mode 100644
-index 0000000000..5c12281d5a
+index 0000000000..dd72be28d5
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,149 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -883,6 +1169,8 @@ index 0000000000..5c12281d5a
 +#define GODOT_TONEMAP_FILMIC 2
 +#define GODOT_TONEMAP_ACES 3
 +#define GODOT_TONEMAP_AGX 4
++// Not a curve of Godot: the ACES transforms of DisplayMapper.azsl, followed by the adjustments of Godot.
++#define GODOT_TONEMAP_ATOM_ACES 5
 +
 +float3 GodotTonemapReinhard(float3 color, float whiteSquared)
 +{
@@ -987,6 +1275,13 @@ index 0000000000..5c12281d5a
 +    return lerp(low, high, step(0.0031308, color));
 +}
 +
++float3 GodotSrgbToLinear(float3 color)
++{
++    const float3 low = color / 12.92;
++    const float3 high = pow((max(color, 0.0) + 0.055) / 1.055, 2.4); // max avoids NaN for negative colors
++    return lerp(low, high, step(0.04045, color));
++}
++
 +// Contrast and saturation of an sRGB encoded color. Brightness applies to the linear one.
 +float3 GodotAdjust(float3 color, float contrast, float saturation)
 +{
@@ -1001,6 +1296,20 @@ index 0000000000..5c12281d5a
 +    const float3 dither = frac(dot(float2(171.0, 231.0), pixel) / float3(103.0, 71.0, 97.0));
 +    return (dither - 0.5) / 255.0;
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli
+index ec60bc117b..4f9c1011bb 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli
+@@ -16,7 +16,8 @@
+ float2 ComputeReceiverPlaneDepthBias(float3 projCoordsDDX, float3 projCoordsDDY)
+ {
+     float denom = ((projCoordsDDX.x * projCoordsDDY.y) - (projCoordsDDX.y * projCoordsDDY.x));
+-    if(denom < EPSILON)
++    // It is negative when the shadowmap is seen from the other side, and far below EPSILON with large shadowmaps.
++    if(abs(denom) < 1.0e-20)
+     {
+         return float2(0.0,0.0);
+     }
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
 index 8cdc5bbfa2..1294cd5328 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
@@ -1464,10 +1773,10 @@ index b5fb88f37a..259d812f05 100644
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
 new file mode 100644
-index 0000000000..30fa53f3ed
+index 0000000000..fe5df4e79b
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,126 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -1510,7 +1819,7 @@ index 0000000000..30fa53f3ed
 +    v.normal = IN.normal;
 +    v.tangent = IN.tangent;
 +    v.uv = IN.uv0;
-+    v.uv2 = IN.uv1;
++    v.uv2 = o_uv1_isBound ? IN.m_optional_uv1 : float2(0, 0);
 +    v.color = o_color0_isBound ? IN.m_optional_color0 : float4(1, 1, 1, 1);
 +    v.vertexId = IN.vertexId;
 +    v.instanceId = SV.m_instanceId;
@@ -1518,8 +1827,7 @@ index 0000000000..30fa53f3ed
 +    if(IsHostCopy())
 +    {
 +        v.color *= SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 3);
-+        const float4 copyUv = SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 7);
-+        v.uv = v.uv * copyUv.zw + copyUv.xy;
++        v.instanceCustom = SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 7);
 +    }
 +#endif
 +    v.time = SceneSrg::m_hostTime.x;
@@ -2052,7 +2360,7 @@ index b5741581f8..40b5de9290 100644
      // Clamp CoC
      cocGather = clamp(cocGather, -1.0f, 1.0f);
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl
-index 5bd96a446d..a9e04718e2 100644
+index 5bd96a446d..725371175e 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl
 @@ -13,6 +13,7 @@
@@ -2063,7 +2371,24 @@ index 5bd96a446d..a9e04718e2 100644
  #include <Atom/Features/PostProcessing/Shapers.azsli>
  #include <Atom/Features/ColorManagement/TransformColor.azsli>
  
-@@ -39,10 +40,22 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
+@@ -32,17 +33,39 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
+         AddressW = Clamp;
+     };
+ 
++    // GODOT_TONEMAP_ATOM_ACES; the same as in DisplayMapper.azsl. These come first because of their alignment.
++    SegmentedSplineParamsC9 m_acesSplineParams;
++    row_major float3x3 m_XYZtoDisplayPrimaries;
++
+     // Reference white and black luminance values
+     float2 m_cinemaLimits;
+ 
++    // GODOT_TONEMAP_ATOM_ACES
++    int m_outputDisplayTransformFlags;
++    int m_outputDisplayTransformMode;
++    float m_surroundGamma;
++    float m_gamma;
++
+     // LDR color grading
      int m_shaperType;
      float m_shaperBias;
      float m_shaperScale;
@@ -2087,17 +2412,43 @@ index 5bd96a446d..a9e04718e2 100644
  // Option shader variable to select transfer function.
  option enum class TransferFunctionType {None, Gamma22, PerceptualQuantizer} o_transferFunctionType = TransferFunctionType::None;
  // Option to enable color grading
-@@ -61,6 +74,37 @@ float3 NormalizedToCinemaLimits(const float3 inputColor)
+@@ -61,6 +84,59 @@ float3 NormalizedToCinemaLimits(const float3 inputColor)
      return linearColor;
  }
  
-+// From linear sRGB primaries to the sRGB encoded color for the display.
++// From ACEScg to the sRGB encoded color for the display.
++float3 ApplyAtomAces(float3 color)
++{
++    OutputTransformParameters parameters;
++    parameters.outputDisplayTransformFlags = PassSrg::m_outputDisplayTransformFlags;
++    parameters.outputDisplayTransformMode = PassSrg::m_outputDisplayTransformMode;
++    parameters.cinemaLimits = PassSrg::m_cinemaLimits;
++    parameters.acesSplineParams = PassSrg::m_acesSplineParams;
++    parameters.XYZtoDisplayPrimaries = PassSrg::m_XYZtoDisplayPrimaries;
++    parameters.surroundGamma = PassSrg::m_surroundGamma;
++    parameters.gamma = PassSrg::m_gamma;
++    return OutputDeviceTransform(ReferenceRenderingTransform(mul(AP1ToAP0Mat, color)), parameters);
++}
++
++// From ACEScg to the sRGB encoded color for the display.
 +float3 ApplyGodotTonemap(float3 color, float2 pixel)
 +{
-+    color = GodotTonemap(color, PassSrg::m_godotCurve, PassSrg::m_godotCurveParameters);
-+    if (PassSrg::m_godotFlags & GODOT_FLAG_ADJUSTMENTS)
++    const bool adjust = (PassSrg::m_godotFlags & GODOT_FLAG_ADJUSTMENTS) != 0;
++    if (PassSrg::m_godotCurve == GODOT_TONEMAP_ATOM_ACES)
 +    {
-+        color = GodotLinearToSrgb(color * PassSrg::m_godotAdjustments.x);
++        color = ApplyAtomAces(color);
++        if (adjust && PassSrg::m_godotAdjustments.x != 1.0)
++        {
++            color = GodotLinearToSrgb(GodotSrgbToLinear(color) * PassSrg::m_godotAdjustments.x);
++        }
++    }
++    else
++    {
++        color = GodotTonemap(AcesCg_To_LinearSrgb(color), PassSrg::m_godotCurve, PassSrg::m_godotCurveParameters);
++        color = GodotLinearToSrgb(adjust ? color * PassSrg::m_godotAdjustments.x : color);
++    }
++    if (adjust)
++    {
 +        color = GodotAdjust(color, PassSrg::m_godotAdjustments.y, PassSrg::m_godotAdjustments.z);
 +        if (PassSrg::m_godotFlags & GODOT_FLAG_COLOR_CORRECTION_CURVES)
 +        {
@@ -2111,10 +2462,6 @@ index 5bd96a446d..a9e04718e2 100644
 +            color = PassSrg::m_godotColorCorrection.SampleLevel(PassSrg::LinearSampler, color, 0).rgb;
 +        }
 +    }
-+    else
-+    {
-+        color = GodotLinearToSrgb(color);
-+    }
 +    if (PassSrg::m_godotFlags & GODOT_FLAG_DITHER)
 +    {
 +        color += GodotDither(pixel);
@@ -2125,12 +2472,12 @@ index 5bd96a446d..a9e04718e2 100644
  PSOutput MainPS(VSOutput IN)
  {
      PSOutput OUT;
-@@ -105,6 +149,9 @@ PSOutput MainPS(VSOutput IN)
+@@ -105,6 +181,9 @@ PSOutput MainPS(VSOutput IN)
          case ToneMapperType::PbrNeutral:
              color = TonemapPbrNeutral(AcesCg_To_LinearSrgb(color));
              break;
 +        case ToneMapperType::Godot:
-+            color = ApplyGodotTonemap(AcesCg_To_LinearSrgb(color), IN.m_position.xy);
++            color = ApplyGodotTonemap(color, IN.m_position.xy);
 +            break;
          default:
              break;
@@ -3069,6 +3416,70 @@ index 5d28927e44..cf16667e5f 100644
      float linearDepth;
      
  #if HAS_LINEAR_DEPTH
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl
+index 0a1d21e45a..e29814cbf0 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl
+@@ -81,10 +81,10 @@ option enum class MsaaMode { MsaaNone, Msaa2x, Msaa4x, Msaa8x, Msaa16x } o_msaaM
+ #endif
+ {
+     const float2 pixelSize = rcp(PassSrg::m_constantData.m_screenSize.xy);  // How big a pixel is in screen UV space
+-    const float2 centerRatio = float2(0.5, 0.5);
+-    const float2 pixelCenter = pixelSize * centerRatio;
++    const float2 pixelCenter = pixelSize * 0.5;
+ 
+-    float2 pixelSamplePosition = pixelCenter;
++    // From the center of the pixel to the sample that the depth was read from, in screen UV space
++    float2 sampleOffset = float2(0.0, 0.0);
+ 
+     // Msaa sample positions for dx12 and metal are documented to follow the dx11 standard here
+     // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_standard_multisample_quality_levels
+@@ -92,16 +92,16 @@ option enum class MsaaMode { MsaaNone, Msaa2x, Msaa4x, Msaa8x, Msaa16x } o_msaaM
+     switch (o_msaaMode)
+     {
+         case MsaaMode::Msaa2x:
+-            pixelSamplePosition = pixelSize * (centerRatio + float2(4.0, 4.0) / 16.0);
++            sampleOffset = pixelSize * float2(4.0, 4.0) / 16.0;
+             break;
+         case MsaaMode::Msaa4x:
+-            pixelSamplePosition = pixelSize * (centerRatio + float2(-2.0, 6.0) / 16.0);
++            sampleOffset = pixelSize * float2(-2.0, -6.0) / 16.0;
+             break;
+         case MsaaMode::Msaa8x:
+-            pixelSamplePosition = pixelSize * (centerRatio + float2(1.0, -3.0) / 16.0);
++            sampleOffset = pixelSize * float2(1.0, -3.0) / 16.0;
+             break;
+         case MsaaMode::Msaa16x:
+-            pixelSamplePosition = pixelSize * (centerRatio + float2(1.0, 1.0) / 16.0);
++            sampleOffset = pixelSize * float2(1.0, 1.0) / 16.0;
+             break;
+         default:
+             // defaults to pixel center.
+@@ -109,18 +109,18 @@ option enum class MsaaMode { MsaaNone, Msaa2x, Msaa4x, Msaa8x, Msaa16x } o_msaaM
+     }
+ 
+ #if USING_COMPUTE_SHADER_DIRECTIONAL_LIGHT
+-    const float2 screenUV  = screenPos * pixelSize + pixelSamplePosition;             // The UV value [0, 1] of the screen pixel
++    const float2 centerUV  = screenPos * pixelSize + pixelCenter;
+ #else
+-    const int2   screenPos = IN.m_position.xy;                     // The coordinates of the screen pixel being shaded
+-    const float2 centerOffset = pixelCenter - pixelSamplePosition; // full screeen triangle pass is going to be based on pixel center already, so offset from that.
+-    const float2 screenUV  = IN.m_texCoord.xy + centerOffset;      // The UV value [0, 1] of the screen pixel
++    const float2 centerUV  = IN.m_texCoord.xy;
+ #endif
++    const float2 screenUV  = centerUV + sampleOffset;                                 // The UV value [0, 1] of the depth sample
+ 
+     // Do 2 depth gather ops to get 5 depth values (cross centered on pixel being shaded). Reminder that gather is laid out like so:
+     //  W Z
+     //  X Y
+-    float4 depthUpLeft = PassSrg::m_depthLinear.Gather(PassSrg::PointSampler, screenUV - pixelSamplePosition);
+-    float4 depthBottomRight = PassSrg::m_depthLinear.Gather(PassSrg::PointSampler, screenUV + pixelSamplePosition);
++    // These use the center of the pixel, because the offset of the sample could make them select other pixels.
++    float4 depthUpLeft = PassSrg::m_depthLinear.Gather(PassSrg::PointSampler, centerUV - pixelCenter);
++    float4 depthBottomRight = PassSrg::m_depthLinear.Gather(PassSrg::PointSampler, centerUV + pixelCenter);
+ 
+     float3 positionVS = ViewSrg::GetViewSpacePosition(screenUV, depthUpLeft.y);
+ 
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 index 89be0f5315..774b7b36ec 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
@@ -3162,7 +3573,7 @@ index b76cba25db..c2c9c0f0a7 100644
  
          enum class TransferFunctionType
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
-index 7012f8fd48..4a8f20fd19 100644
+index 7012f8fd48..8472a790af 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
 +++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
 @@ -13,6 +13,7 @@
@@ -3181,7 +3592,7 @@ index 7012f8fd48..4a8f20fd19 100644
 +        //! Changing them takes effect in the next frame that is rendered, without rebuilding passes.
 +        struct GodotTonemapParameters final
 +        {
-+            uint32_t m_curve = 0; //!< Godot's EnvironmentToneMapper; 0 is linear.
++            uint32_t m_curve = 0; //!< Godot's EnvironmentToneMapper; 0 is linear, 5 is Atom's own ACES.
 +            float m_curveParameters[4] = { 1.0f, 0.0f, 0.0f, 0.0f }; //!< Calculated by Godot; see TonemapGodot.azsli.
 +            bool m_adjustmentsEnabled = false; //!< For everything below except the dithering.
 +            float m_brightness = 1.0f;
@@ -3607,10 +4018,10 @@ index 8b923eca52..b2af48804a 100644
  
              // Return true if it needs a separate ldr color grading pass
 diff --git a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp
-index 0e80ca7042..052b02a3e9 100644
+index 0e80ca7042..80892d6b0d 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp
-@@ -83,10 +83,32 @@ namespace AZ
+@@ -83,10 +83,40 @@ namespace AZ
              CompileShaderVariant(m_shaderResourceGroup);
  
              m_shaderResourceGroup->SetConstant(m_shaderInputCinemaLimitsIndex, m_displayMapperParameters.m_cinemaLimits);
@@ -3638,12 +4049,20 @@ index 0e80ca7042..052b02a3e9 100644
 +            m_shaderResourceGroup->SetConstant(m_godotCurveIndex, parameters.m_curve);
 +            m_shaderResourceGroup->SetConstant(m_godotFlagsIndex, flags);
 +            m_shaderResourceGroup->SetImage(m_godotColorCorrectionIndex, parameters.m_colorCorrection);
++
++            const DisplayMapperParameters& aces = m_displayMapperParameters;
++            m_shaderResourceGroup->SetConstantRaw(m_acesSplineParamsIndex, &aces.m_acesSplineParams, sizeof(aces.m_acesSplineParams));
++            m_shaderResourceGroup->SetConstant(m_XYZtoDisplayPrimariesIndex, aces.m_XYZtoDisplayPrimaries);
++            m_shaderResourceGroup->SetConstant(m_outputDisplayTransformFlagsIndex, aces.m_OutputDisplayTransformFlags);
++            m_shaderResourceGroup->SetConstant(m_outputDisplayTransformModeIndex, aces.m_OutputDisplayTransformMode);
++            m_shaderResourceGroup->SetConstant(m_surroundGammaIndex, aces.m_surroundGamma);
++            m_shaderResourceGroup->SetConstant(m_gammaIndex, aces.m_gamma);
 +        }
 +
          void OutputTransformPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)
          {
              AZ_Assert(m_shaderResourceGroup != nullptr, "LookModificationPass %s has a null shader resource group when calling Execute.", GetPathName().GetCStr());
-@@ -145,6 +167,11 @@ namespace AZ
+@@ -145,6 +175,11 @@ namespace AZ
              }
          }
  
@@ -3655,7 +4074,7 @@ index 0e80ca7042..052b02a3e9 100644
          void OutputTransformPass::InitializeShaderVariant()
          {
              AZ_Assert(m_shader != nullptr, "OutputTransformPass %s has a null shader when calling InitializeShaderVariant.", GetPathName().GetCStr());
-@@ -159,7 +186,8 @@ namespace AZ
+@@ -159,7 +194,8 @@ namespace AZ
                                                                   AZ::Name("ToneMapperType::AgxGolden"),
                                                                   AZ::Name("ToneMapperType::AgxPunchy"),
                                                                   AZ::Name("ToneMapperType::AgxWarm"),
@@ -3665,7 +4084,7 @@ index 0e80ca7042..052b02a3e9 100644
              AZStd::vector<AZ::Name> transferFunctionVariationTypes = {
                  AZ::Name("TransferFunctionType::None"),
                  AZ::Name("TransferFunctionType::Gamma22"),
-@@ -228,6 +256,9 @@ namespace AZ
+@@ -228,6 +264,9 @@ namespace AZ
              case ToneMapperType::PbrNeutral:
                  shaderOption.SetValue(m_toneMapperShaderVariantOptionName, AZ::Name("ToneMapperType::PbrNeutral"));
                  break;
@@ -3676,7 +4095,7 @@ index 0e80ca7042..052b02a3e9 100644
                  shaderOption.SetValue(m_toneMapperShaderVariantOptionName, AZ::Name("ToneMapperType::None"));
                  break;
 diff --git a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h
-index d2ac84a859..29609705ac 100644
+index d2ac84a859..e2e3d3214f 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h
 @@ -43,6 +43,7 @@ namespace AZ
@@ -3695,7 +4114,7 @@ index d2ac84a859..29609705ac 100644
  
              const AZ::Name m_toneMapperShaderVariantOptionName;
              const AZ::Name m_transferFunctionShaderVariantOptionName;
-@@ -72,6 +74,13 @@ namespace AZ
+@@ -72,6 +74,19 @@ namespace AZ
              bool m_needToUpdateShaderVariant = false;
              RHI::ShaderInputConstantIndex m_shaderInputCinemaLimitsIndex;
              RHI::ShaderInputNameIndex m_exposureControlBufferInputIndex = "m_exposureControl";
@@ -3704,6 +4123,12 @@ index d2ac84a859..29609705ac 100644
 +            RHI::ShaderInputNameIndex m_godotCurveIndex = "m_godotCurve";
 +            RHI::ShaderInputNameIndex m_godotFlagsIndex = "m_godotFlags";
 +            RHI::ShaderInputNameIndex m_godotColorCorrectionIndex = "m_godotColorCorrection";
++            RHI::ShaderInputNameIndex m_acesSplineParamsIndex = "m_acesSplineParams";
++            RHI::ShaderInputNameIndex m_XYZtoDisplayPrimariesIndex = "m_XYZtoDisplayPrimaries";
++            RHI::ShaderInputNameIndex m_outputDisplayTransformFlagsIndex = "m_outputDisplayTransformFlags";
++            RHI::ShaderInputNameIndex m_outputDisplayTransformModeIndex = "m_outputDisplayTransformMode";
++            RHI::ShaderInputNameIndex m_surroundGammaIndex = "m_surroundGamma";
++            RHI::ShaderInputNameIndex m_gammaIndex = "m_gamma";
 +
 +            GodotTonemapParameters m_godotTonemapParameters;
  
@@ -3910,7 +4335,7 @@ index 00d45e380e..911991e7eb 100644
              RHI::ShaderInputNameIndex m_fallbackPBRMaterialIndex = "m_fallbackPBRMaterial";
              RHI::ShaderInputNameIndex m_nullCubeMapIndex = "m_nullCubeMapIndex";
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-index 287b104b37..e4fd124619 100644
+index 287b104b37..992b922077 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 @@ -449,6 +449,7 @@ namespace AZ
@@ -4255,6 +4680,15 @@ index 287b104b37..e4fd124619 100644
                      {
                          drawPacket.SetShaderOption(s_o_meshInstancingIsEnabled_Name, AZ::RPI::ShaderOptionValue{ true });
                      }
+@@ -2427,7 +2541,7 @@ namespace AZ
+                     stencilRef |= blockSilhouettes ? Render::StencilRefs::BlockSilhouettes : 0;
+ 
+                     drawPacket.SetStencilRef(stencilRef);
+-                    drawPacket.SetSortKey(m_sortKey);
++                    drawPacket.SetSortKey(m_sortKey + material->GetSortKeyOffset());
+                     drawPacket.SetEnableDraw(meshMotionDrawListTag, m_flags.m_isDrawMotion);
+                     // Note: do not add drawPacket.Update() here. It's not needed.It may cause issue with m_shaderVariantHandler which captures 'this' pointer.
+ 
 @@ -2440,6 +2554,7 @@ namespace AZ
                          MeshInstanceGroupData& instanceGroupData = meshInstanceManager[instanceGroupInsertResult.m_handle];
                          instanceGroupData.m_drawPacket = AZStd::move(drawPacket);
@@ -4263,6 +4697,15 @@ index 287b104b37..e4fd124619 100644
  
                          // We're going to need an interval for the root constant data that we update every frame for each draw item, so cache that here
                          CacheRootConstantInterval(instanceGroupData);
+@@ -2575,7 +2690,7 @@ namespace AZ
+                     {
+                         for (auto& drawPacket : drawPacketList)
+                         {
+-                            drawPacket.SetSortKey(sortKey);
++                            drawPacket.SetSortKey(sortKey + drawPacket.GetMaterial()->GetSortKeyOffset());
+                         }
+                     }
+                 }
 @@ -2749,7 +2864,7 @@ namespace AZ
                  }
              }
@@ -5816,10 +6259,22 @@ index 2adc1e7078..fee9d5138b 100644
              LodData m_lodData;
  
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h
-index e30134488c..bdd947dcc1 100644
+index e30134488c..017415b484 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h
-@@ -162,6 +162,10 @@ namespace AZ
+@@ -137,6 +137,11 @@ namespace AZ
+             //! Do not set this in the shipping runtime unless you know what you are doing.
+             void SetPsoHandlingOverride(MaterialPropertyPsoHandling psoHandlingOverride);
+ 
++            //! Added to the sort key of every mesh with this material, to order the materials of one mesh. Transparent objects with a
++            //! higher value are drawn on top. Set it before the material is assigned to a mesh.
++            void SetSortKeyOffset(RHI::DrawItemSortKey offset) { m_sortKeyOffset = offset; }
++            RHI::DrawItemSortKey GetSortKeyOffset() const { return m_sortKeyOffset; }
++
+             Data::Instance<RPI::ShaderResourceGroup> GetShaderResourceGroup() const;
+             Data::Instance<MaterialShaderParameter> GetMaterialShaderParameter() const;
+             // Index of the Bindless Read-Index of the MaterialParameterBuffer for this Material-Type: Materials created from the same
+@@ -162,6 +167,10 @@ namespace AZ
              //! This is a thread safe function.
              void ConnectEvent(OnMaterialShaderVariantReadyEvent::Handler& handler);
  
@@ -5830,7 +6285,7 @@ index e30134488c..bdd947dcc1 100644
          private:
              Material();
  
-@@ -203,10 +207,6 @@ namespace AZ
+@@ -203,10 +212,6 @@ namespace AZ
              void ProcessInternalDirectConnections();
              void ProcessInternalMaterialFunctors();
  
@@ -5841,6 +6296,15 @@ index e30134488c..bdd947dcc1 100644
              static constexpr const char* s_debugTraceName = "Material";
  
              //! The corresponding material asset that provides material type data and initial property values.
+@@ -235,6 +240,8 @@ namespace AZ
+ 
+             bool m_isInitializing = false;
+ 
++            RHI::DrawItemSortKey m_sortKeyOffset = 0;
++
+             MaterialPropertyPsoHandling m_psoHandling = MaterialPropertyPsoHandling::Warning;
+ 
+             //! AZ::Event is not thread safe, so we have to do our own thread safe code
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
 index f1de7b3eff..453de3ebf2 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
@@ -5897,7 +6361,7 @@ index b2ed564f88..0f9ffcb072 100644
  
              // Shader variants will use this draw list when they don't specify one.
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
-index 6393f30eb8..82dd1c813a 100644
+index 6393f30eb8..e121cab613 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 @@ -14,6 +14,7 @@
@@ -5908,7 +6372,122 @@ index 6393f30eb8..82dd1c813a 100644
  
  #include <AzCore/Casting/numeric_cast.h>
  #include <AzCore/Jobs/Job.h>
-@@ -325,7 +326,10 @@ namespace AZ
+@@ -203,6 +204,72 @@ namespace AZ
+             return resultId;
+         }
+ 
++        // Tests boxes against four planes at a time. Only finds boxes that are completely outside; the others need a precise test.
++        class FastFrustumTest
++        {
++        public:
++            FastFrustumTest() = default;
++
++            explicit FastFrustumTest(const Frustum& frustum)
++            {
++                for (uint32_t group = 0; group < GroupCount; ++group)
++                {
++                    float normals[3][4];
++                    float distances[4];
++                    for (uint32_t i = 0; i < 4; ++i)
++                    {
++                        // The last group repeats planes, because a frustum has six.
++                        const Plane plane = frustum.GetPlane(static_cast<Frustum::PlaneId>((group * 4 + i) % Frustum::PlaneId::MAX));
++                        for (uint32_t axis = 0; axis < 3; ++axis)
++                        {
++                            normals[axis][i] = plane.GetNormal().GetElement(axis);
++                        }
++                        distances[i] = plane.GetDistance() + Tolerance;
++                    }
++                    for (uint32_t axis = 0; axis < 3; ++axis)
++                    {
++                        m_normals[group][axis] = Vec4::LoadUnaligned(normals[axis]);
++                        m_absNormals[group][axis] = Vec4::Abs(m_normals[group][axis]);
++                    }
++                    m_distances[group] = Vec4::LoadUnaligned(distances);
++                }
++            }
++
++            bool IsOutside(const Aabb& bounds) const
++            {
++                // Twice the center and twice the half size; the distance is doubled to match.
++                const Vec4::FloatType minimum = Vec4::FromVec3(bounds.GetMin().GetSimdValue());
++                const Vec4::FloatType maximum = Vec4::FromVec3(bounds.GetMax().GetSimdValue());
++                const Vec4::FloatType center = Vec4::Add(minimum, maximum);
++                const Vec4::FloatType size = Vec4::Sub(maximum, minimum);
++                const Vec4::FloatType centers[3] = { Vec4::SplatIndex0(center), Vec4::SplatIndex1(center), Vec4::SplatIndex2(center) };
++                const Vec4::FloatType sizes[3] = { Vec4::SplatIndex0(size), Vec4::SplatIndex1(size), Vec4::SplatIndex2(size) };
++                for (uint32_t group = 0; group < GroupCount; ++group)
++                {
++                    Vec4::FloatType nearest = Vec4::Add(m_distances[group], m_distances[group]);
++                    for (uint32_t axis = 0; axis < 3; ++axis)
++                    {
++                        nearest = Vec4::Madd(m_normals[group][axis], centers[axis], nearest);
++                        nearest = Vec4::Madd(m_absNormals[group][axis], sizes[axis], nearest);
++                    }
++                    if (!Vec4::CmpAllGtEq(nearest, Vec4::ZeroFloat()))
++                    {
++                        return true;
++                    }
++                }
++                return false;
++            }
++
++        private:
++            using Vec4 = Simd::Vec4;
++            static constexpr uint32_t GroupCount = 2;
++            static constexpr float Tolerance = 0.001f; // keeps rounding from rejecting what the precise test accepts
++
++            Vec4::FloatType m_normals[GroupCount][3];
++            Vec4::FloatType m_absNormals[GroupCount][3];
++            Vec4::FloatType m_distances[GroupCount];
++        };
++
+         struct WorklistData
+         {
+             CullingDebugContext* m_debugCtx = nullptr;
+@@ -210,6 +277,7 @@ namespace AZ
+             AzFramework::EntityContextId m_sceneEntityContextId;
+             View* m_view = nullptr;
+             Frustum m_frustum;
++            FastFrustumTest m_fastFrustumTest; // for m_frustum
+             Frustum m_cameraFrustum;
+             Frustum m_excludeFrustum;
+             AZ::Job* m_parentJob = nullptr;
+@@ -243,6 +311,7 @@ namespace AZ
+             worklistData->m_sceneEntityContextId = GetEntityContextIdForOcclusion(&scene);
+             worklistData->m_view = &view;
+             worklistData->m_frustum = frustum;
++            worklistData->m_fastFrustumTest = FastFrustumTest(frustum);
+             worklistData->m_parentJob = parentJob;
+             worklistData->m_taskGraphEvent = taskGraphEvent;
+             return worklistData;
+@@ -276,7 +345,8 @@ namespace AZ
+             const AZStd::vector<AzFramework::VisibilityEntry*>& entries,
+             bool parentNodeContainedInFrustum = false,
+             s32 startIdx = 0,
+-            s32 endIdx = -1)
++            s32 endIdx = -1,
++            const AZStd::vector<Aabb>* entryBounds = nullptr) // of the entries, in the same order
+         {
+ #ifdef AZ_CULL_DEBUG_ENABLED
+             // These variable are only used for the gathering of debug information.
+@@ -285,8 +355,15 @@ namespace AZ
+ #endif
+             endIdx = (endIdx == -1) ? s32(entries.size()) : endIdx;
+ 
++            const bool useFastTest = entryBounds && !parentNodeContainedInFrustum;
+             for (s32 i = startIdx; i < endIdx; ++i)
+             {
++                // Most entries are rejected here, before anything has to be loaded for them.
++                if (useFastTest && worklistData->m_fastFrustumTest.IsOutside((*entryBounds)[i]))
++                {
++                    continue;
++                }
++
+                 AzFramework::VisibilityEntry* visibleEntry = entries[i];
+ 
+                 if (visibleEntry->m_typeFlags & AzFramework::VisibilityEntry::TYPE_RPI_Cullable ||
+@@ -325,7 +402,10 @@ namespace AZ
                          // is changed in #ifdef but not in #else.
                          [[maybe_unused]] const uint32_t drawPacketCount = AddLodDataToView(
                              c->m_cullData.m_boundingSphere.GetCenter(), c->m_lodData, *worklistData->m_view, visibleEntry->m_typeFlags);
@@ -5920,7 +6499,51 @@ index 6393f30eb8..82dd1c813a 100644
                          worklistData->m_view->ApplyFlags(c->m_flags);
  
  #ifdef AZ_CULL_DEBUG_ENABLED
-@@ -922,6 +926,33 @@ namespace AZ
+@@ -389,6 +469,7 @@ namespace AZ
+ 
+             s32 startIdx = 0, size = s32(nodeData.m_entries.size());
+             const AZStd::vector<AzFramework::VisibilityEntry*>& entries = nodeData.m_entries;
++            const AZStd::vector<Aabb>* entryBounds = nodeData.m_entryBounds;
+ 
+             if (worklistData->m_taskGraphEvent)
+             {
+@@ -401,7 +482,7 @@ namespace AZ
+                 {
+                     taskGraph.AddTask(descriptor, [=, &entries]() -> void
+                         {
+-                            ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob);
++                            ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob, entryBounds);
+                         });
+                     startIdx += s32(r_numEntriesPerCullingJob);
+                 }
+@@ -412,7 +493,7 @@ namespace AZ
+                     taskGraph.Submit(worklistData->m_taskGraphEvent);
+                 }
+ 
+-                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size);
++                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size, entryBounds);
+             }
+             else    // Use job system
+             {
+@@ -420,7 +501,7 @@ namespace AZ
+                 {
+                     auto processEntries = [=, &entries]() -> void
+                     {
+-                        ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob);
++                        ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob, entryBounds);
+                     };
+ 
+                     AZ::Job* job = AZ::CreateJobFunction(AZStd::move(processEntries), true);
+@@ -430,7 +511,7 @@ namespace AZ
+                     startIdx += s32(r_numEntriesPerCullingJob);
+                 }
+ 
+-                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size);
++                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size, entryBounds);
+             }
+ 
+ #ifdef AZ_CULL_DEBUG_ENABLED
+@@ -922,6 +1003,33 @@ namespace AZ
              ProcessCullables(scene, view, nullptr, &taskGraph, &taskGraphEvent);
          }
  
@@ -5954,7 +6577,7 @@ index 6393f30eb8..82dd1c813a 100644
          uint32_t AddLodDataToView(
              const Vector3& pos, const Cullable::LodData& lodData, RPI::View& view, AzFramework::VisibilityEntry::TypeFlags typeFlags)
          {
-@@ -976,6 +1007,15 @@ namespace AZ
+@@ -976,6 +1084,15 @@ namespace AZ
                      const float approxScreenPercentage =
                          ModelLodUtils::ApproxScreenPercentage(pos, lodData.m_lodSelectionRadius, cameraPos, yScale, isPerspective);
  
@@ -5970,6 +6593,20 @@ index 6393f30eb8..82dd1c813a 100644
                      for (uint32_t lodIndex = 0; lodIndex < static_cast<uint32_t>(lodData.m_lods.size()); ++lodIndex)
                      {
                          const Cullable::LodData::Lod& lod = lodData.m_lods[lodIndex];
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp
+index 6ab23552a7..89232fda26 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp
+@@ -243,7 +243,8 @@ namespace AZ
+                     });
+             }
+ 
+-            if (iter == mesh.m_streamInfo.end() && isUv)
++            // An optional stream has its own way to say that it is missing.
++            if (iter == mesh.m_streamInfo.end() && isUv && !contractStreamChannel.m_isOptional)
+             {
+                 iter = defaultUv;
+             }
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
 index fe5ca72abb..1ce3c9a4a9 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp

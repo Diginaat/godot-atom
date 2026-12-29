@@ -127,6 +127,8 @@ typedef struct SpeedAtomSceneMaterial {
     const uint64_t* textures;
     uint32_t values_size;
     uint32_t texture_count;
+    int32_t render_priority; /* blended surfaces with a higher priority are drawn on top, whatever their distance */
+    uint32_t reserved;       /* 0 */
 } SpeedAtomSceneMaterial;
 
 /* A simpler version of a surface that uses the same vertices. */
@@ -279,7 +281,7 @@ enum SpeedAtomTonemapper {
     SPEED_ATOM_TONEMAP_FILMIC = 2,
     SPEED_ATOM_TONEMAP_ACES = 3,
     SPEED_ATOM_TONEMAP_AGX = 4,
-    /* Atom's own ACES. Has no adjustments, color correction or dithering. */
+    /* Atom's own ACES */
     SPEED_ATOM_TONEMAP_ATOM_ACES = 5
 };
 
@@ -292,6 +294,7 @@ enum SpeedAtomTonemapper {
 #define SPEED_ATOM_POST_DEPTH_OF_FIELD 0x20u
 #define SPEED_ATOM_POST_REFLECTIONS 0x40u /* screen space reflections */
 #define SPEED_ATOM_POST_REFLECTIONS_HALF_SIZE 0x80u
+#define SPEED_ATOM_POST_ATOM_GLOW 0x100u /* Atom's own bloom; glow_intensity is relative to its default, and it only uses glow_threshold besides */
 
 enum SpeedAtomAmbientOcclusion {
     SPEED_ATOM_AO_OFF = 0,

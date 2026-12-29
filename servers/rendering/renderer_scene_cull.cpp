@@ -2999,6 +2999,13 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 		bool mesh_visible = false;
 
 		InstanceData &idata = cull_data.scenario->instance_data[i];
+		if (cull_data.skip_meshes && !(idata.flags & InstanceData::FLAG_REDRAW_IF_VISIBLE)) {
+			// Meshes on the editor's own layers, such as gizmos, are still drawn here.
+			const uint32_t mesh_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+			if ((mesh_type == RSE::INSTANCE_MESH || mesh_type == RSE::INSTANCE_MULTIMESH) && (idata.layer_mask & ((1 << 20) - 1))) {
+				continue;
+			}
+		}
 		uint32_t visibility_flags = idata.flags & (InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE | InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN | InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
 		int32_t visibility_check = -1;
 
@@ -3394,6 +3401,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	scene_render->set_scene_pass(render_pass);
 	scene_render->set_scenario(p_scenario);
+	const bool skip_meshes = scene_render->draws_meshes_itself(p_render_buffers, p_camera_data, p_reflection_probe);
+	p_using_shadows = p_using_shadows && !skip_meshes;
 
 	if (p_reflection_probe.is_null()) {
 		//no rendering code here, this is only to set up what needs to be done, request regions, etc.
@@ -3518,6 +3527,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		cull_data.occlusion_buffer = RendererSceneOcclusionCull::get_singleton()->buffer_get_ptr(p_viewport);
 		cull_data.camera_matrix = &p_camera_data->main_projection;
 		cull_data.visibility_viewport_mask = scenario->viewport_visibility_masks.has(p_viewport) ? scenario->viewport_visibility_masks[p_viewport] : 0;
+		cull_data.skip_meshes = skip_meshes;
 #ifdef DEBUG_CULL_TIME
 		uint64_t time_from = OS::get_singleton()->get_ticks_usec();
 #endif
@@ -3548,7 +3558,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		print_line("time taken: " + rtos(time_avg / time_count));
 #endif
 
-		if (scene_cull_result.mesh_instances.size() && !scene_render->poses_meshes(p_render_buffers, p_camera_data, p_reflection_probe)) {
+		if (scene_cull_result.mesh_instances.size() && !skip_meshes) {
 			for (uint64_t i = 0; i < scene_cull_result.mesh_instances.size(); i++) {
 				RSG::mesh_storage->mesh_instance_check_for_update(scene_cull_result.mesh_instances[i]);
 			}

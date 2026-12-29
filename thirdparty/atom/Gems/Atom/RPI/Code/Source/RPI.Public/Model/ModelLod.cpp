@@ -243,7 +243,8 @@ namespace AZ
                     });
             }
 
-            if (iter == mesh.m_streamInfo.end() && isUv)
+            // An optional stream has its own way to say that it is missing.
+            if (iter == mesh.m_streamInfo.end() && isUv && !contractStreamChannel.m_isOptional)
             {
                 iter = defaultUv;
             }

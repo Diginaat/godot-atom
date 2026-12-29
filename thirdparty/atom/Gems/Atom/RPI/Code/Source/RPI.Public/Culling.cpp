@@ -204,6 +204,72 @@ namespace AZ
             return resultId;
         }
 
+        // Tests boxes against four planes at a time. Only finds boxes that are completely outside; the others need a precise test.
+        class FastFrustumTest
+        {
+        public:
+            FastFrustumTest() = default;
+
+            explicit FastFrustumTest(const Frustum& frustum)
+            {
+                for (uint32_t group = 0; group < GroupCount; ++group)
+                {
+                    float normals[3][4];
+                    float distances[4];
+                    for (uint32_t i = 0; i < 4; ++i)
+                    {
+                        // The last group repeats planes, because a frustum has six.
+                        const Plane plane = frustum.GetPlane(static_cast<Frustum::PlaneId>((group * 4 + i) % Frustum::PlaneId::MAX));
+                        for (uint32_t axis = 0; axis < 3; ++axis)
+                        {
+                            normals[axis][i] = plane.GetNormal().GetElement(axis);
+                        }
+                        distances[i] = plane.GetDistance() + Tolerance;
+                    }
+                    for (uint32_t axis = 0; axis < 3; ++axis)
+                    {
+                        m_normals[group][axis] = Vec4::LoadUnaligned(normals[axis]);
+                        m_absNormals[group][axis] = Vec4::Abs(m_normals[group][axis]);
+                    }
+                    m_distances[group] = Vec4::LoadUnaligned(distances);
+                }
+            }
+
+            bool IsOutside(const Aabb& bounds) const
+            {
+                // Twice the center and twice the half size; the distance is doubled to match.
+                const Vec4::FloatType minimum = Vec4::FromVec3(bounds.GetMin().GetSimdValue());
+                const Vec4::FloatType maximum = Vec4::FromVec3(bounds.GetMax().GetSimdValue());
+                const Vec4::FloatType center = Vec4::Add(minimum, maximum);
+                const Vec4::FloatType size = Vec4::Sub(maximum, minimum);
+                const Vec4::FloatType centers[3] = { Vec4::SplatIndex0(center), Vec4::SplatIndex1(center), Vec4::SplatIndex2(center) };
+                const Vec4::FloatType sizes[3] = { Vec4::SplatIndex0(size), Vec4::SplatIndex1(size), Vec4::SplatIndex2(size) };
+                for (uint32_t group = 0; group < GroupCount; ++group)
+                {
+                    Vec4::FloatType nearest = Vec4::Add(m_distances[group], m_distances[group]);
+                    for (uint32_t axis = 0; axis < 3; ++axis)
+                    {
+                        nearest = Vec4::Madd(m_normals[group][axis], centers[axis], nearest);
+                        nearest = Vec4::Madd(m_absNormals[group][axis], sizes[axis], nearest);
+                    }
+                    if (!Vec4::CmpAllGtEq(nearest, Vec4::ZeroFloat()))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+        private:
+            using Vec4 = Simd::Vec4;
+            static constexpr uint32_t GroupCount = 2;
+            static constexpr float Tolerance = 0.001f; // keeps rounding from rejecting what the precise test accepts
+
+            Vec4::FloatType m_normals[GroupCount][3];
+            Vec4::FloatType m_absNormals[GroupCount][3];
+            Vec4::FloatType m_distances[GroupCount];
+        };
+
         struct WorklistData
         {
             CullingDebugContext* m_debugCtx = nullptr;
@@ -211,6 +277,7 @@ namespace AZ
             AzFramework::EntityContextId m_sceneEntityContextId;
             View* m_view = nullptr;
             Frustum m_frustum;
+            FastFrustumTest m_fastFrustumTest; // for m_frustum
             Frustum m_cameraFrustum;
             Frustum m_excludeFrustum;
             AZ::Job* m_parentJob = nullptr;
@@ -244,6 +311,7 @@ namespace AZ
             worklistData->m_sceneEntityContextId = GetEntityContextIdForOcclusion(&scene);
             worklistData->m_view = &view;
             worklistData->m_frustum = frustum;
+            worklistData->m_fastFrustumTest = FastFrustumTest(frustum);
             worklistData->m_parentJob = parentJob;
             worklistData->m_taskGraphEvent = taskGraphEvent;
             return worklistData;
@@ -277,7 +345,8 @@ namespace AZ
             const AZStd::vector<AzFramework::VisibilityEntry*>& entries,
             bool parentNodeContainedInFrustum = false,
             s32 startIdx = 0,
-            s32 endIdx = -1)
+            s32 endIdx = -1,
+            const AZStd::vector<Aabb>* entryBounds = nullptr) // of the entries, in the same order
         {
 #ifdef AZ_CULL_DEBUG_ENABLED
             // These variable are only used for the gathering of debug information.
@@ -286,8 +355,15 @@ namespace AZ
 #endif
             endIdx = (endIdx == -1) ? s32(entries.size()) : endIdx;
 
+            const bool useFastTest = entryBounds && !parentNodeContainedInFrustum;
             for (s32 i = startIdx; i < endIdx; ++i)
             {
+                // Most entries are rejected here, before anything has to be loaded for them.
+                if (useFastTest && worklistData->m_fastFrustumTest.IsOutside((*entryBounds)[i]))
+                {
+                    continue;
+                }
+
                 AzFramework::VisibilityEntry* visibleEntry = entries[i];
 
                 if (visibleEntry->m_typeFlags & AzFramework::VisibilityEntry::TYPE_RPI_Cullable ||
@@ -393,6 +469,7 @@ namespace AZ
 
             s32 startIdx = 0, size = s32(nodeData.m_entries.size());
             const AZStd::vector<AzFramework::VisibilityEntry*>& entries = nodeData.m_entries;
+            const AZStd::vector<Aabb>* entryBounds = nodeData.m_entryBounds;
 
             if (worklistData->m_taskGraphEvent)
             {
@@ -405,7 +482,7 @@ namespace AZ
                 {
                     taskGraph.AddTask(descriptor, [=, &entries]() -> void
                         {
-                            ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob);
+                            ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob, entryBounds);
                         });
                     startIdx += s32(r_numEntriesPerCullingJob);
                 }
@@ -416,7 +493,7 @@ namespace AZ
                     taskGraph.Submit(worklistData->m_taskGraphEvent);
                 }
 
-                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size);
+                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size, entryBounds);
             }
             else    // Use job system
             {
@@ -424,7 +501,7 @@ namespace AZ
                 {
                     auto processEntries = [=, &entries]() -> void
                     {
-                        ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob);
+                        ProcessEntrylist(worklistData, entries, nodeIsContainedInFrustum, startIdx, startIdx + r_numEntriesPerCullingJob, entryBounds);
                     };
 
                     AZ::Job* job = AZ::CreateJobFunction(AZStd::move(processEntries), true);
@@ -434,7 +511,7 @@ namespace AZ
                     startIdx += s32(r_numEntriesPerCullingJob);
                 }
 
-                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size);
+                ProcessEntrylist(worklistData, nodeData.m_entries, nodeIsContainedInFrustum, startIdx, size, entryBounds);
             }
 
 #ifdef AZ_CULL_DEBUG_ENABLED

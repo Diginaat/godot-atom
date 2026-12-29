@@ -32,7 +32,9 @@
 
 #include "servers/rendering/renderer_rd/atom/atom_shader_translator.h"
 
-#include "core/object/worker_thread_pool.h"
+#include "core/os/semaphore.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 
 // Which of Atom's shaders a material needs.
 enum AtomShaderUse {
@@ -59,9 +61,9 @@ class AtomShader {
 	};
 
 	LocalVector<Job> jobs;
-	WorkerThreadPool::GroupID task = WorkerThreadPool::INVALID_TASK_ID;
+	SafeNumeric<uint32_t> unfinished_jobs;
 
-	void _compile(uint32_t p_index, void *p_userdata);
+	void _compile(uint32_t p_index);
 
 public:
 	enum State {
@@ -80,14 +82,26 @@ public:
 	LocalVector<Pass> passes; // When ready.
 	uint64_t id = 0; // In Atom. 0 until the owner of this has sent the passes.
 	State state = COMPILING;
-
-	~AtomShader();
 };
 
 class AtomShaders {
 	AtomShaderTranslator translator;
 	HashMap<String, AtomShader *> shaders; // By the code and use.
 	bool compiling = false;
+
+	// Not in Godot's pool, as running another program would keep its threads from loading the game.
+	struct QueuedJob {
+		AtomShader *shader = nullptr;
+		uint32_t index = 0;
+	};
+	LocalVector<Thread *> threads;
+	Semaphore queued;
+	Mutex queue_mutex;
+	List<QueuedJob> queue;
+	SafeFlag stopping;
+
+	static void _thread_function(void *p_shaders);
+	void _start_threads();
 
 public:
 	// Starts to compile a shader that was not asked for before.

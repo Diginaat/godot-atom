@@ -60,6 +60,8 @@ namespace AzFramework
         {
             const AZ::Aabb m_bounds;
             const AZStd::vector<VisibilityEntry*>& m_entries;
+            //! The bounding volumes of m_entries in the same order, or null. Reading these is much faster than following the pointers.
+            const AZStd::vector<AZ::Aabb>* m_entryBounds = nullptr;
         };
         using EnumerateCallback = AZStd::function<void(const NodeData&)>;
 

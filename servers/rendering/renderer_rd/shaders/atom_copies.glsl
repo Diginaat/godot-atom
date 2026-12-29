@@ -20,6 +20,7 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 #define FLAG_SRGB_COLOR 16u
 #define FLAG_LOOP_FRAMES 32u
 #define FLAG_TRACK_MOTION 64u
+#define FLAG_CUSTOM_SHADER 128u // Takes the color as it is, and custom values instead of texture coordinates.
 
 #define BILLBOARD_DISABLED 0u
 #define BILLBOARD_ENABLED 1u
@@ -100,12 +101,16 @@ void main() {
 		if (bool(params.flags & FLAG_SRGB_COLOR)) {
 			color.rgb = srgb_to_linear(color.rgb);
 		}
-		color.rgb = srgb_to_acescg(color.rgb);
+		if (!bool(params.flags & FLAG_CUSTOM_SHADER)) {
+			color.rgb = srgb_to_acescg(color.rgb);
+		}
 	}
 	vec4 custom = params.custom_offset != NONE ? read(from + params.custom_offset) : vec4(0.0);
 
 	vec4 uv = vec4(0.0, 0.0, 1.0, 1.0);
-	if (params.frames.x * params.frames.y > 1u) {
+	if (bool(params.flags & FLAG_CUSTOM_SHADER)) {
+		uv = custom;
+	} else if (params.frames.x * params.frames.y > 1u) {
 		vec2 frames = vec2(params.frames);
 		float total = frames.x * frames.y;
 		float frame = floor(custom.z * total);

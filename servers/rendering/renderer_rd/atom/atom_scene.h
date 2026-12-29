@@ -44,7 +44,9 @@ struct SpeedAtomSceneInstance;
 
 // The settings of an Environment and its viewport for the finished image.
 struct AtomPostEffects {
-	bool atom_aces = false; // Atom's own tonemapper instead of the one below, without the adjustments.
+	// Atom's own tonemapper, bloom and strength of ambient occlusion. The settings below scale them, but the type of tonemapper,
+	// the blend mode of the glow and its levels are not used.
+	bool atom_look = true;
 	RSE::EnvironmentToneMapper tone_mapper = RSE::ENV_TONE_MAPPER_LINEAR;
 	float curve[4] = {}; // Its parameters.
 	float exposure = 1.0;
@@ -235,6 +237,8 @@ class AtomScene {
 	uint64_t _get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint);
 
 	AtomShaders *shaders = memnew(AtomShaders);
+	Size2 viewport_size = Size2(1, 1);
+	Vector<uint8_t> shared_values;
 	uint64_t next_shader_id = 1;
 	HashMap<uint32_t, uint64_t> default_textures; // By color.
 	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
@@ -272,6 +276,8 @@ public:
 	bool has_scenario() const { return scenario.is_valid(); }
 
 	// Brings Atom up to date with the scenario. Returns false for any scenario but the mirrored one.
+	// Of the view that is drawn next.
+	void set_viewport_size(const Size2i &p_size) { viewport_size = p_size; }
 	bool sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvironment &p_environment, const AtomSky *p_sky, float p_exposure, float p_lod_threshold, uint64_t p_frame);
 
 	// Call after sync.

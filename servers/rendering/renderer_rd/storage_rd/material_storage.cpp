@@ -2621,6 +2621,7 @@ void MaterialStorage::material_set_render_priority(RID p_material, int priority)
 	Material *material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL(material);
 	material->priority = priority;
+	material->change_version++;
 	if (material->data) {
 		material->data->set_render_priority(priority);
 	}

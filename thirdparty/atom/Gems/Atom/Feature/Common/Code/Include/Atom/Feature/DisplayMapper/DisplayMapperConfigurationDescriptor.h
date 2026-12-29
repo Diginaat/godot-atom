@@ -71,7 +71,7 @@ namespace AZ
         //! Changing them takes effect in the next frame that is rendered, without rebuilding passes.
         struct GodotTonemapParameters final
         {
-            uint32_t m_curve = 0; //!< Godot's EnvironmentToneMapper; 0 is linear.
+            uint32_t m_curve = 0; //!< Godot's EnvironmentToneMapper; 0 is linear, 5 is Atom's own ACES.
             float m_curveParameters[4] = { 1.0f, 0.0f, 0.0f, 0.0f }; //!< Calculated by Godot; see TonemapGodot.azsli.
             bool m_adjustmentsEnabled = false; //!< For everything below except the dithering.
             float m_brightness = 1.0f;

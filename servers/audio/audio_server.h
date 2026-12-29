@@ -311,6 +311,7 @@ public:
 	void notify_listener_changed();
 
 	virtual void init();
+	void release_playbacks();
 	virtual void finish();
 	virtual void update();
 	virtual void load_default_bus_layout();

@@ -107,6 +107,14 @@ namespace AZ
             m_shaderResourceGroup->SetConstant(m_godotCurveIndex, parameters.m_curve);
             m_shaderResourceGroup->SetConstant(m_godotFlagsIndex, flags);
             m_shaderResourceGroup->SetImage(m_godotColorCorrectionIndex, parameters.m_colorCorrection);
+
+            const DisplayMapperParameters& aces = m_displayMapperParameters;
+            m_shaderResourceGroup->SetConstantRaw(m_acesSplineParamsIndex, &aces.m_acesSplineParams, sizeof(aces.m_acesSplineParams));
+            m_shaderResourceGroup->SetConstant(m_XYZtoDisplayPrimariesIndex, aces.m_XYZtoDisplayPrimaries);
+            m_shaderResourceGroup->SetConstant(m_outputDisplayTransformFlagsIndex, aces.m_OutputDisplayTransformFlags);
+            m_shaderResourceGroup->SetConstant(m_outputDisplayTransformModeIndex, aces.m_OutputDisplayTransformMode);
+            m_shaderResourceGroup->SetConstant(m_surroundGammaIndex, aces.m_surroundGamma);
+            m_shaderResourceGroup->SetConstant(m_gammaIndex, aces.m_gamma);
         }
 
         void OutputTransformPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)

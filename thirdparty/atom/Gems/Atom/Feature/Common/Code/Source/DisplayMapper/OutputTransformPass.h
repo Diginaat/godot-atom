@@ -79,6 +79,12 @@ namespace AZ
             RHI::ShaderInputNameIndex m_godotCurveIndex = "m_godotCurve";
             RHI::ShaderInputNameIndex m_godotFlagsIndex = "m_godotFlags";
             RHI::ShaderInputNameIndex m_godotColorCorrectionIndex = "m_godotColorCorrection";
+            RHI::ShaderInputNameIndex m_acesSplineParamsIndex = "m_acesSplineParams";
+            RHI::ShaderInputNameIndex m_XYZtoDisplayPrimariesIndex = "m_XYZtoDisplayPrimaries";
+            RHI::ShaderInputNameIndex m_outputDisplayTransformFlagsIndex = "m_outputDisplayTransformFlags";
+            RHI::ShaderInputNameIndex m_outputDisplayTransformModeIndex = "m_outputDisplayTransformMode";
+            RHI::ShaderInputNameIndex m_surroundGammaIndex = "m_surroundGamma";
+            RHI::ShaderInputNameIndex m_gammaIndex = "m_gamma";
 
             GodotTonemapParameters m_godotTonemapParameters;
 

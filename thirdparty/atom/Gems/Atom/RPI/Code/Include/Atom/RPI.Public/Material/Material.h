@@ -137,6 +137,11 @@ namespace AZ
             //! Do not set this in the shipping runtime unless you know what you are doing.
             void SetPsoHandlingOverride(MaterialPropertyPsoHandling psoHandlingOverride);
 
+            //! Added to the sort key of every mesh with this material, to order the materials of one mesh. Transparent objects with a
+            //! higher value are drawn on top. Set it before the material is assigned to a mesh.
+            void SetSortKeyOffset(RHI::DrawItemSortKey offset) { m_sortKeyOffset = offset; }
+            RHI::DrawItemSortKey GetSortKeyOffset() const { return m_sortKeyOffset; }
+
             Data::Instance<RPI::ShaderResourceGroup> GetShaderResourceGroup() const;
             Data::Instance<MaterialShaderParameter> GetMaterialShaderParameter() const;
             // Index of the Bindless Read-Index of the MaterialParameterBuffer for this Material-Type: Materials created from the same
@@ -234,6 +239,8 @@ namespace AZ
             ChangeId m_compiledChangeId = DEFAULT_CHANGE_ID;
 
             bool m_isInitializing = false;
+
+            RHI::DrawItemSortKey m_sortKeyOffset = 0;
 
             MaterialPropertyPsoHandling m_psoHandling = MaterialPropertyPsoHandling::Warning;
 

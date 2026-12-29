@@ -1479,6 +1479,16 @@ void AudioServer::load_default_bus_layout() {
 	}
 }
 
+// Lets go of all sounds. Their classes can come from an extension, so this must happen before extensions are deinitialized.
+void AudioServer::release_playbacks() {
+	lock(); // The audio thread mixes with this lock, so it is not using any playback.
+	for (AudioStreamPlaybackListNode *playback : playback_list) {
+		_delete_stream_playback_list_node(playback);
+	}
+	_cleanup_lists();
+	unlock();
+}
+
 void AudioServer::finish() {
 	for (int i = 0; i < AudioDriverManager::get_driver_count(); i++) {
 		AudioDriverManager::get_driver(i)->finish();

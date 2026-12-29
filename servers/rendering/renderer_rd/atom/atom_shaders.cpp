@@ -87,7 +87,7 @@ static void _save_stage(const String &p_path, const AtomCompiledStage &p_stage, 
 	DirAccess::rename_absolute(p_temporary_path, p_path);
 }
 
-void AtomShader::_compile(uint32_t p_index, void *p_userdata) {
+void AtomShader::_compile(uint32_t p_index) {
 	Job &job = jobs[p_index];
 	const String entry = job.fragment ? "PixelShader" : "VertexShader";
 	const String cache = _get_cache_path().path_join((entry + job.source).sha256_text());
@@ -134,9 +134,34 @@ void AtomShader::_compile(uint32_t p_index, void *p_userdata) {
 	}
 }
 
-AtomShader::~AtomShader() {
-	if (task != WorkerThreadPool::INVALID_TASK_ID) {
-		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(task);
+void AtomShaders::_thread_function(void *p_shaders) {
+	AtomShaders *shaders = static_cast<AtomShaders *>(p_shaders);
+	while (true) {
+		shaders->queued.wait();
+		if (shaders->stopping.is_set()) {
+			return;
+		}
+		QueuedJob job;
+		{
+			MutexLock lock(shaders->queue_mutex);
+			job = shaders->queue.front()->get();
+			shaders->queue.pop_front();
+		}
+		job.shader->_compile(job.index);
+		job.shader->unfinished_jobs.decrement();
+	}
+}
+
+void AtomShaders::_start_threads() {
+	if (!threads.is_empty()) {
+		return;
+	}
+	Thread::Settings settings;
+	settings.priority = Thread::PRIORITY_LOW;
+	const int count = CLAMP(OS::get_singleton()->get_processor_count() - 2, 1, 16);
+	for (int i = 0; i < count; i++) {
+		threads.push_back(memnew(Thread));
+		threads[i]->start(&AtomShaders::_thread_function, this, settings);
 	}
 }
 
@@ -180,7 +205,15 @@ AtomShader *AtomShaders::get_shader(const String &p_code, const String &p_path, 
 		}
 	}
 	compiling = true;
-	shader->task = WorkerThreadPool::get_singleton()->add_template_group_task(shader, &AtomShader::_compile, (void *)nullptr, shader->jobs.size(), -1, false, "Compile a shader for Atom");
+	shader->unfinished_jobs.set(shader->jobs.size());
+	{
+		MutexLock lock(queue_mutex);
+		for (uint32_t i = 0; i < shader->jobs.size(); i++) {
+			queue.push_back({ shader, i });
+		}
+	}
+	queued.post(shader->jobs.size());
+	_start_threads();
 	return shader;
 }
 
@@ -195,12 +228,10 @@ bool AtomShaders::update() {
 		if (shader->state != AtomShader::COMPILING) {
 			continue;
 		}
-		if (!WorkerThreadPool::get_singleton()->is_group_task_completed(shader->task)) {
+		if (shader->unfinished_jobs.get() > 0) {
 			compiling = true;
 			continue;
 		}
-		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(shader->task);
-		shader->task = WorkerThreadPool::INVALID_TASK_ID;
 		shader->state = AtomShader::READY;
 		for (AtomShader::Job &job : shader->jobs) {
 			if (!job.error.is_empty()) {
@@ -222,6 +253,12 @@ bool AtomShaders::update() {
 }
 
 AtomShaders::~AtomShaders() {
+	stopping.set();
+	queued.post(MAX(threads.size(), 1u));
+	for (Thread *thread : threads) {
+		thread->wait_to_finish();
+		memdelete(thread);
+	}
 	for (KeyValue<String, AtomShader *> &E : shaders) {
 		memdelete(E.value);
 	}

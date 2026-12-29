@@ -67,8 +67,8 @@ bool RenderAtom::_can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, 
 	return !p_orthogonal && Math::is_zero_approx(p_projection.columns[2][0]) && Math::is_zero_approx(p_projection.columns[2][1]);
 }
 
-bool RenderAtom::poses_meshes(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const {
-	// Atom starts with the first view that it can render. If that fails, the poses are only one frame late.
+bool RenderAtom::draws_meshes_itself(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const {
+	// Atom starts with the first view that it can render. If that fails, the meshes are only one frame late.
 	return (!atom_scene || atom_scene->mirrors(scenario)) && _can_render(p_render_buffers, p_reflection_probe, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->visible_layers);
 }
 
@@ -120,7 +120,7 @@ AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_c
 
 AtomPostEffects RenderAtom::_get_post_effects(RID p_environment, RID p_camera_attributes, bool p_debanding, float p_z_far) const {
 	AtomPostEffects result;
-	result.atom_aces = use_atom_aces;
+	result.atom_look = use_atom_look;
 	result.debanding = p_debanding;
 	result.default_ssao = default_ssao;
 	if (p_camera_attributes.is_valid() && RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_camera_attributes)) {
@@ -253,6 +253,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	if (bridge->publish_textures(frame) && atom_sky) {
 		atom_sky->begin_frame(frame);
 	}
+	atom_scene->set_viewport_size(rb->get_internal_size());
 	if (!atom_scene->sync(scenario, p_render_data->scene_data->cam_transform, environment, atom_sky, exposure, p_render_data->scene_data->screen_mesh_lod_threshold, frame)) {
 		WARN_PRINT_ONCE("Atom draws one 3D world at a time. Viewports with another world are rendered with Forward+.");
 		return false;
@@ -338,7 +339,7 @@ void RenderAtom::instance_changed(RID p_instance) {
 
 RenderAtom::RenderAtom() {
 	render_in_editor = GLOBAL_GET("rendering/atom/render_in_editor");
-	use_atom_aces = int(GLOBAL_GET("rendering/atom/tonemapper")) == 1;
+	use_atom_look = int(GLOBAL_GET("rendering/atom/look")) == 0;
 	default_ssao = GLOBAL_GET("rendering/atom/default_ambient_occlusion");
 	RendererRD::MeshStorage::get_singleton()->keep_multimesh_buffers = true;
 	RendererRD::MeshStorage::get_singleton()->keep_surface_data = true;

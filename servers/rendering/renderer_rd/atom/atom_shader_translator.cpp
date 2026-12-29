@@ -203,6 +203,7 @@ void main() {
 	vec2 uv2_interp = host_uv2;
 	vec4 color_interp = host_color;
 	vec2 point_coord = vec2(0.0);
+	float streaming_lod = 32.0; // Only for texture streaming, which Atom does by itself.
 	vec3 albedo_highp = vec3(1.0);
 	vec3 backlight = vec3(0.0);
 	vec4 transmittance_color = vec4(0.0, 0.0, 0.0, 1.0);
@@ -283,7 +284,7 @@ String AtomShaderTranslator::_make_glsl(const ShaderCompiler::GeneratedCode &p_c
 	if (p_code.uniform_total_size > 0) {
 		text += "layout(set = 0, binding = 0, std140) readonly buffer MaterialUniforms {\n" + p_code.uniforms + "} material;\n";
 	}
-	text += "layout(set = 0, binding = 1, std430) readonly buffer GlobalShaderUniformData {\nvec4 data[];\n} global_shader_uniforms;\n";
+	text += "layout(set = 0, binding = 1, std430) readonly buffer GlobalShaderUniformData {\nvec4 host_viewport;\nvec4 data[];\n} global_shader_uniforms;\n";
 	for (uint32_t i = 0; i < std_size(SAMPLERS); i++) {
 		text += vformat("layout(set = 0, binding = %d) uniform sampler %s;\n", 2 + i, SAMPLERS[i][0]);
 	}
@@ -385,15 +386,12 @@ static int _get_varying_size(const Varying &p_varying) {
 bool AtomShaderTranslator::translate(const String &p_code, const String &p_path, AtomTranslatedShader &r_shader, String &r_error) {
 	bool writes_modelview = false;
 	bool uses_depth = false;
-	bool uses_screen_uv = false;
 	ShaderCompiler::IdentifierActions actions;
 	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
 	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
 	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
 	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview;
 	actions.write_flag_pointers["DEPTH"] = &uses_depth;
-	actions.usage_flag_pointers["SCREEN_UV"] = &uses_screen_uv;
-	actions.usage_flag_pointers["VIEWPORT_SIZE"] = &uses_screen_uv;
 	actions.uniforms = &r_shader.uniforms;
 
 	ShaderCompiler::GeneratedCode code;
@@ -403,7 +401,7 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	}
 	if (code.code.has("light")) {
 		r_error = "it has a light() function";
-	} else if (code.uses_screen_texture || code.uses_depth_texture || code.uses_normal_roughness_texture || uses_screen_uv) {
+	} else if (code.uses_screen_texture || code.uses_depth_texture || code.uses_normal_roughness_texture) {
 		r_error = "it reads the screen";
 	} else if (uses_depth) {
 		r_error = "it writes DEPTH";
@@ -527,7 +525,7 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.renames["OUTPUT_IS_SRGB"] = "true";
 	actions.renames["CLIP_SPACE_FAR"] = "0.0";
 	actions.renames["IN_SHADOW_PASS"] = "false";
-	actions.renames["VIEWPORT_SIZE"] = "read_viewport_size";
+	actions.renames["VIEWPORT_SIZE"] = "global_shader_uniforms.host_viewport.xy";
 	actions.renames["FRAGCOORD"] = "host_frag_coord";
 	actions.renames["FRONT_FACING"] = "host_front_facing";
 	actions.renames["NORMAL_MAP"] = "normal_map";
@@ -555,7 +553,7 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.renames["EMISSION"] = "emission";
 	actions.renames["POINT_COORD"] = "point_coord";
 	actions.renames["INSTANCE_CUSTOM"] = "instance_custom";
-	actions.renames["SCREEN_UV"] = "screen_uv";
+	actions.renames["SCREEN_UV"] = "(host_frag_coord.xy * global_shader_uniforms.host_viewport.zw)";
 	actions.renames["DEPTH"] = "gl_FragDepth";
 	actions.renames["FOG"] = "fog";
 	actions.renames["RADIANCE"] = "custom_radiance";

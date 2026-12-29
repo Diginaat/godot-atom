@@ -1391,10 +1391,16 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                 pass->SetEnabled(viewport.drawsLightInputs);
             }
         }
-        for (const char* name : { "DiffuseGlobalFullscreenPass", "ReflectionGlobalFullscreenPass" })
+        for (const char* name : { "DiffuseGlobalFullscreenPass", "ReflectionGlobalFullscreenPass", "TransparentPass" })
         {
             const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
-            auto* pass = azrtti_cast<AZ::RPI::RenderPass*>(AZ::RPI::PassSystemInterface::Get()->FindFirstPass(filter));
+            // The parent of the transparent pass has the same name, and does not draw anything itself.
+            AZ::RPI::RenderPass* pass = nullptr;
+            AZ::RPI::PassSystemInterface::Get()->ForEachPass(filter, [&pass](AZ::RPI::Pass* found)
+                {
+                    pass = azrtti_cast<AZ::RPI::RenderPass*>(found);
+                    return pass != nullptr ? AZ::RPI::PassFilterExecutionFlow::StopVisitingPasses : AZ::RPI::PassFilterExecutionFlow::ContinueVisitingPasses;
+                });
             const auto srg = pass != nullptr ? pass->GetShaderResourceGroup() : nullptr;
             if (srg != nullptr)
             {
@@ -1691,6 +1697,9 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         // lods. Must be set before the scene is created. Turn both on again together with ray tracing.
         AZ::Interface<AZ::IConsole>::Get()->PerformCommand("r_meshInfoEnabled false");
         AZ::Interface<AZ::IConsole>::Get()->PerformCommand("r_fallbackPBRMaterialEnabled false");
+
+        // Without this, everything that crosses the ground at height 0 is checked again for every view and shadow.
+        AZ::Interface<AZ::IConsole>::Get()->PerformCommand("bg_octreeRootOffset 0.3333333");
 
         RPI::SceneDescriptor sceneDesc;
         sceneDesc.m_nameId = Name("SpeedAtomProbe");

@@ -74,6 +74,8 @@ namespace AzFramework
         bool IsLeaf() const;
 
     private:
+        void AddEntry(VisibilityEntry* entry);
+
         void TryMerge(OctreeScene& octreeScene);
 
         template <typename T>
@@ -90,6 +92,7 @@ namespace AzFramework
         OctreeNode* m_parent = nullptr; //< This is a pointer to an array of GetChildNodeCount() nodes, or nullptr if this is a leaf node
         OctreeNode* m_children = nullptr;
         AZStd::vector<VisibilityEntry*> m_entries;
+        AZStd::vector<AZ::Aabb> m_entryBounds; //< Copies of the bounding volumes of m_entries, in the same order
 
         friend class OctreeScene;
     };

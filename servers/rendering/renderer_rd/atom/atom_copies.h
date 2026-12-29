@@ -48,6 +48,7 @@ struct AtomPlacement {
 	bool keep_scale = false;
 	bool fixed_size = false;
 	bool uses_color = false;
+	bool custom_shader = false; // Gets the color and custom values of a copy as they are.
 	bool srgb_color = false;
 	bool loop_frames = false;
 	uint32_t frames[2] = { 1, 1 };
@@ -55,7 +56,7 @@ struct AtomPlacement {
 	bool follows_camera() const { return billboard != BILLBOARD_DISABLED || fixed_size; }
 	bool needs_copies() const { return follows_camera() || uses_color || frames[0] * frames[1] > 1; }
 	bool operator==(const AtomPlacement &p_other) const {
-		return billboard == p_other.billboard && keep_scale == p_other.keep_scale && fixed_size == p_other.fixed_size && uses_color == p_other.uses_color && srgb_color == p_other.srgb_color && loop_frames == p_other.loop_frames && frames[0] == p_other.frames[0] && frames[1] == p_other.frames[1];
+		return billboard == p_other.billboard && keep_scale == p_other.keep_scale && fixed_size == p_other.fixed_size && uses_color == p_other.uses_color && custom_shader == p_other.custom_shader && srgb_color == p_other.srgb_color && loop_frames == p_other.loop_frames && frames[0] == p_other.frames[0] && frames[1] == p_other.frames[1];
 	}
 
 	// The place in the world of a single mesh.

@@ -2541,7 +2541,7 @@ namespace AZ
                     stencilRef |= blockSilhouettes ? Render::StencilRefs::BlockSilhouettes : 0;
 
                     drawPacket.SetStencilRef(stencilRef);
-                    drawPacket.SetSortKey(m_sortKey);
+                    drawPacket.SetSortKey(m_sortKey + material->GetSortKeyOffset());
                     drawPacket.SetEnableDraw(meshMotionDrawListTag, m_flags.m_isDrawMotion);
                     // Note: do not add drawPacket.Update() here. It's not needed.It may cause issue with m_shaderVariantHandler which captures 'this' pointer.
 
@@ -2690,7 +2690,7 @@ namespace AZ
                     {
                         for (auto& drawPacket : drawPacketList)
                         {
-                            drawPacket.SetSortKey(sortKey);
+                            drawPacket.SetSortKey(sortKey + drawPacket.GetMaterial()->GetSortKeyOffset());
                         }
                     }
                 }

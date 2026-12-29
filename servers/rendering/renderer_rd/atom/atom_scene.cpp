@@ -656,7 +656,12 @@ void AtomScene::_update_shaders() {
 			count = MAX(count, E.value.buffer_index + E.value.buffer_elements);
 		}
 	}
-	_check(api->shader_globals(api->instance, RendererCompositorRD::get_singleton()->get_total_time(), globals.buffer_values, count * sizeof(MaterialStorage::GlobalShaderUniforms::Value)), "values of shaders");
+	const float viewport[4] = { float(viewport_size.x), float(viewport_size.y), 1.0f / viewport_size.x, 1.0f / viewport_size.y };
+	const uint32_t values_size = count * sizeof(MaterialStorage::GlobalShaderUniforms::Value);
+	shared_values.resize(sizeof(viewport) + values_size);
+	memcpy(shared_values.ptrw(), viewport, sizeof(viewport));
+	memcpy(shared_values.ptrw() + sizeof(viewport), globals.buffer_values, values_size);
+	_check(api->shader_globals(api->instance, RendererCompositorRD::get_singleton()->get_total_time(), shared_values.ptr(), shared_values.size()), "values of shaders");
 }
 
 // Converts Godot's StandardMaterial3D and ORMMaterial3D, which exist here only as a generated shader and its
@@ -679,6 +684,7 @@ void AtomScene::_update_material(RID p_material) {
 	description.normal_strength = 1.0;
 	description.occlusion_strength = 1.0;
 	description.uv_scale[0] = description.uv_scale[1] = 1.0;
+	description.render_priority = material->priority;
 
 	if (material->shader && material->shader->data && material->shader_type == MaterialStorage::SHADER_TYPE_3D) {
 		const SpatialShaderData *shader = static_cast<const SpatialShaderData *>(material->shader->data);
@@ -709,7 +715,19 @@ void AtomScene::_update_material(RID p_material) {
 		}
 
 		const bool orm = has("texture_orm");
-		if (has("albedo") && has("texture_albedo") && has("uv1_scale") && (orm || has("texture_metallic"))) {
+		const bool standard = has("albedo") && has("texture_albedo") && has("uv1_scale") && (orm || has("texture_metallic"));
+		// Atom's StandardPBR cannot do these. Until the shader is ready, or when Atom cannot use it, the material is shown without them.
+		const bool extended = code.contains("triplanar_texture(") || has("texture_detail_albedo") || has("texture_heightmap") || has("grow");
+		if (!standard || extended) {
+			SpeedAtomSceneMaterial with_shader = description;
+			if (_update_shader_material(material, entry, with_shader)) {
+				entry.description = SpeedAtomSceneMaterial();
+				entry.placement.uses_color = true;
+				entry.placement.custom_shader = true;
+				return;
+			}
+		}
+		if (standard) {
 			const Color albedo = Color(get("albedo")).srgb_to_linear();
 			_store_color(albedo, 1.0, description.base_color);
 			description.base_color[3] = albedo.a;
@@ -788,12 +806,6 @@ void AtomScene::_update_material(RID p_material) {
 			} else if (shader->uses_alpha_pass()) {
 				description.opacity_mode = SPEED_ATOM_OPACITY_BLENDED;
 				description.flags |= _get_blend_flags(shader);
-			}
-		} else {
-			SpeedAtomSceneMaterial with_shader = description;
-			if (_update_shader_material(material, entry, with_shader)) {
-				entry.description = SpeedAtomSceneMaterial();
-				return;
 			}
 		}
 	}
@@ -1163,7 +1175,7 @@ void AtomScene::_update_instance(RID p_instance) {
 		// each has its own LOD.
 		const MeshStorage *storage = MeshStorage::get_singleton();
 		const bool as_one = !storage->multimesh_uses_indirect(multimesh) &&
-				(state.moves || placement.follows_camera() || placement.frames[0] * placement.frames[1] > 1 || (placement.uses_color && storage->multimesh_uses_colors(multimesh)));
+				(state.moves || placement.follows_camera() || placement.frames[0] * placement.frames[1] > 1 || (placement.uses_color && storage->multimesh_uses_colors(multimesh)) || (placement.custom_shader && storage->multimesh_uses_custom_data(multimesh)));
 		if (as_one != copied_instances.has(p_instance)) {
 			_remove_instance(p_instance);
 			multimesh_instances[p_instance] = state;
@@ -1500,7 +1512,7 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 	description.struct_size = sizeof(description);
 	description.flags = (p_effects.adjustments ? SPEED_ATOM_POST_ADJUSTMENTS : 0) | (p_effects.debanding ? SPEED_ATOM_POST_DITHER : 0) |
 			(p_effects.color_correction_1d ? SPEED_ATOM_POST_CORRECTION_CURVES : 0);
-	description.tonemapper = p_effects.atom_aces ? uint32_t(SPEED_ATOM_TONEMAP_ATOM_ACES) : uint32_t(p_effects.tone_mapper);
+	description.tonemapper = p_effects.atom_look ? uint32_t(SPEED_ATOM_TONEMAP_ATOM_ACES) : uint32_t(p_effects.tone_mapper);
 	description.exposure = MAX(p_effects.exposure, 0.0f);
 	memcpy(description.curve, p_effects.curve, sizeof(description.curve));
 	description.brightness = p_effects.brightness;
@@ -1513,7 +1525,9 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 		description.ambient_occlusion = SPEED_ATOM_AO_CUSTOM;
 		description.ao_radius = MAX(p_effects.ssao_radius, 0.01f);
 		description.ao_strength = CLAMP(p_effects.ssao_intensity * 0.5f, 0.0f, 1.0f); // Godot's default of 2 is Atom's full strength.
-		description.ao_power = p_effects.ssao_power;
+		// Atom's power of 1 for the default of Godot. The other scale was measured: it makes corners about as dark as in Forward+.
+		constexpr float default_ssao_power = 1.5f;
+		description.ao_power = p_effects.atom_look ? p_effects.ssao_power / default_ssao_power : p_effects.ssao_power * 1.6f;
 	}
 
 	if (p_effects.auto_exposure) {
@@ -1534,6 +1548,12 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 			description.glow_levels[i] = p_effects.glow_levels[i] * strength;
 		}
 		description.glow_intensity = p_effects.glow_intensity;
+		if (p_effects.atom_look) {
+			// Atom's own intensity for the defaults of an Environment.
+			const float default_intensity = p_effects.glow_blend_mode == RSE::ENV_GLOW_BLEND_MODE_MIX ? 0.05f : 0.3f;
+			description.flags |= SPEED_ATOM_POST_ATOM_GLOW;
+			description.glow_intensity *= p_effects.glow_strength / default_intensity;
+		}
 		description.glow_threshold = p_effects.glow_hdr_threshold;
 		description.glow_threshold_range = p_effects.glow_hdr_scale;
 		description.glow_minimum = p_effects.glow_bloom;

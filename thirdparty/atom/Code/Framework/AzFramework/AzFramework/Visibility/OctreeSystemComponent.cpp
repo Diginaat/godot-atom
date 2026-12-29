@@ -25,6 +25,7 @@ namespace AzFramework
 
     AZ_CVAR(bool,     bg_octreeUseQuadtree,        false, nullptr, AZ::ConsoleFunctorFlags::ReadOnly, "If set to true, the visibility octrees will degenerate to a quadtree split along the X/Y plane");
     AZ_CVAR(float, bg_octreeMaxWorldExtents, DefaultOctreeRootHalfExtent, nullptr, AZ::ConsoleFunctorFlags::Null, "Initial root half extent, captured per scene. The root grows automatically to contain supported finite bounds");
+    AZ_CVAR(float, bg_octreeRootOffset, 0.0f, nullptr, AZ::ConsoleFunctorFlags::Null, "Moves the root by this part of its half extent, captured per scene. Objects on a plane where nodes are split end up in large nodes that every query visits. At 1/3 the planes through the origin, such as the ground, are never close to a split");
     AZ_CVAR(uint32_t, bg_octreeNodeMaxEntries,        64, nullptr, AZ::ConsoleFunctorFlags::Null, "Maximum number of entries to allow in any node before forcing a split");
     AZ_CVAR(uint32_t, bg_octreeNodeMinEntries,        32, nullptr, AZ::ConsoleFunctorFlags::Null, "Minimum number of entries to allow in a node resulting from a merge operation");
 
@@ -195,6 +196,7 @@ namespace AzFramework
         m_parent = rhs.m_parent;
         m_children = rhs.m_children;
         m_entries = AZStd::move(rhs.m_entries);
+        m_entryBounds = AZStd::move(rhs.m_entryBounds);
 
         // Correct internal node pointers
         for (VisibilityEntry* entry : m_entries)
@@ -215,8 +217,17 @@ namespace AzFramework
         rhs.m_parent = nullptr;
         rhs.m_children = nullptr;
         rhs.m_entries.clear();
+        rhs.m_entryBounds.clear();
 
         return *this;
+    }
+
+    void OctreeNode::AddEntry(VisibilityEntry* entry)
+    {
+        entry->m_internalNode = this;
+        entry->m_internalNodeIndex = aznumeric_cast<uint32_t>(m_entries.size());
+        m_entries.push_back(entry);
+        m_entryBounds.push_back(entry->m_boundingVolume);
     }
 
     void OctreeNode::Insert(OctreeScene& octreeScene, VisibilityEntry* entry)
@@ -266,9 +277,7 @@ namespace AzFramework
         }
         else
         {
-            m_entries.push_back(entry);
-            entry->m_internalNode = this;
-            entry->m_internalNodeIndex = aznumeric_cast<uint32_t>(m_entries.size() - 1);
+            AddEntry(entry);
         }
     }
 
@@ -282,6 +291,7 @@ namespace AzFramework
             // Entry moved, but is still fully contained within the current node
             // We can only do this for leaf nodes, otherwise entries can get 'stuck' in non-leaf nodes
             // even when one of the child nodes would be an adequate fit, due to this early out check
+            m_entryBounds[entry->m_internalNodeIndex] = boundingVolume;
             return;
         }
 
@@ -319,8 +329,10 @@ namespace AzFramework
         {
             AZStd::swap(m_entries[removeIndex], m_entries.back());
             m_entries[removeIndex]->m_internalNodeIndex = removeIndex;
+            m_entryBounds[removeIndex] = m_entryBounds.back();
         }
         m_entries.pop_back();
+        m_entryBounds.pop_back();
 
         if (m_parent != nullptr)
         {
@@ -375,7 +387,7 @@ namespace AzFramework
             // Invoke the callback for the current node
             if (!m_entries.empty())
             {
-                callback({ m_bounds, m_entries });
+                callback({ m_bounds, m_entries, &m_entryBounds });
             }
 
             if (m_children != nullptr)
@@ -395,7 +407,7 @@ namespace AzFramework
         // Invoke the callback for the current node
         if (!m_entries.empty())
         {
-            callback({m_bounds, m_entries});
+            callback({ m_bounds, m_entries, &m_entryBounds });
         }
 
         if (m_children != nullptr)
@@ -411,7 +423,7 @@ namespace AzFramework
 
     void OctreeNode::Enumerate(const IVisibilityScene::EnumerateCallback& callback) const
     {
-        callback({ m_bounds, m_entries });
+        callback({ m_bounds, m_entries, &m_entryBounds });
 
         if (m_children)
         {
@@ -473,7 +485,7 @@ namespace AzFramework
         // Invoke the callback for the current node
         if (!m_entries.empty())
         {
-            callback({m_bounds, m_entries});
+            callback({ m_bounds, m_entries, &m_entryBounds });
         }
 
         if (m_children != nullptr)
@@ -517,6 +529,8 @@ namespace AzFramework
 
         // Re-partition our entry set across ourself and our child nodes
         AZStd::vector<VisibilityEntry*> entrySet(AZStd::move(m_entries));
+        m_entries.clear();
+        m_entryBounds.clear();
         for (VisibilityEntry* entry : entrySet)
         {
             entry->m_internalNode = nullptr;
@@ -537,11 +551,10 @@ namespace AzFramework
         {
             for (VisibilityEntry* childEntry : m_children[child].m_entries)
             {
-                childEntry->m_internalNode = this;
-                childEntry->m_internalNodeIndex = aznumeric_cast<uint32_t>(m_entries.size());
-                m_entries.push_back(childEntry);
+                AddEntry(childEntry);
             }
             m_children[child].m_entries.clear();
+            m_children[child].m_entryBounds.clear();
         }
 
         octreeScene.ReleaseChildNodes(m_childNodeIndex);
@@ -562,7 +575,8 @@ namespace AzFramework
             AZ_Warning("OctreeScene", false, "Invalid bg_octreeMaxWorldExtents value %f. Using the default value %f", initialRootHalfExtent, DefaultOctreeRootHalfExtent);
             initialRootHalfExtent = DefaultOctreeRootHalfExtent;
         }
-        m_root.m_bounds = AZ::Aabb::CreateCenterHalfExtents(AZ::Vector3::CreateZero(), AZ::Vector3(initialRootHalfExtent));
+        m_root.m_bounds = AZ::Aabb::CreateCenterHalfExtents(
+            AZ::Vector3(initialRootHalfExtent * AZ::GetClamp<float>(bg_octreeRootOffset, -0.5f, 0.5f)), AZ::Vector3(initialRootHalfExtent));
     }
 
     OctreeScene::~OctreeScene()

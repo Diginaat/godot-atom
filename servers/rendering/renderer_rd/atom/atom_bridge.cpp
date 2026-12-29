@@ -706,7 +706,7 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "rendering/atom/sun_illuminance", PROPERTY_HINT_RANGE, "0.01,100,0.01,or_greater,suffix:lx"), 12.0);
 	GLOBAL_DEF_RST("rendering/atom/sun_direction", Vector3(-0.35, -0.56, 0.75));
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/sky_size", PROPERTY_HINT_RANGE, "128,4096,1,suffix:px"), 1024); // Of a cubemap face.
-	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/tonemapper", PROPERTY_HINT_ENUM, "Environment,Atom ACES"), 0);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/look", PROPERTY_HINT_ENUM, "Atom,Forward+"), 0); // Tonemapper, glow and strength of SSAO.
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
 	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
 	GLOBAL_DEF_RST("rendering/atom/render_ahead", false);

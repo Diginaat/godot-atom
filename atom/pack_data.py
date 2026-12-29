@@ -83,6 +83,8 @@ def main():
     types = os.path.join(source, "materials", "types")
     files += [("hostshader/" + name, os.path.join(types, name)) for name in sorted(os.listdir(types)) if HOST_SHADERS.search(name)]
     files += [("compiler/" + name, os.path.join(sys.argv[2], name)) for name in COMPILER]
+    licenses = os.path.join(os.path.dirname(os.path.abspath(__file__)), "compiler_license")
+    files += [("compiler/" + name, os.path.join(licenses, name)) for name in sorted(os.listdir(licenses))]
     size = 0
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for file, path in files:

@@ -1118,7 +1118,8 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid material description");
     }
     MaterialEntry& entry = m_materials[id];
-    const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode || entry.shader != desc.shader;
+    const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode || entry.shader != desc.shader ||
+        entry.material->GetSortKeyOffset() != desc.render_priority;
     if (replace)
     {
         entry.material = RPI::Material::Create(desc.shader != 0 ? m_hostShaderMaterial : m_baseMaterial);
@@ -1142,6 +1143,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
                 });
         }
         SetBlending(*entry.material, desc.flags);
+        entry.material->SetSortKeyOffset(desc.render_priority);
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
         entry.shader = desc.shader;
@@ -2479,6 +2481,25 @@ namespace
         bloom.SetKernelSizeStage3(kernelPixels);
         bloom.SetKernelSizeStage4(kernelPixels * lastWidth);
     }
+
+    // Atom's own bloom. It sets everything that ApplyGlow changes, because the setting can switch between them.
+    void ApplyAtomGlow(Render::BloomSettingsInterface& bloom, const SpeedAtomScenePostEffects& effects, float exposure)
+    {
+        bloom.SetEnabled(true);
+        bloom.SetGodotGlowEnabled(false);
+        bloom.SetIntensity(Render::Bloom::DefaultIntensity * AZStd::max(effects.glow_intensity, 0.0f));
+        bloom.SetThreshold(AZStd::max(effects.glow_threshold, 0.0f) / exposure); // Atom applies the exposure after the bloom
+        bloom.SetTintStage0(Render::Bloom::DefaultTint);
+        bloom.SetTintStage1(Render::Bloom::DefaultTint);
+        bloom.SetTintStage2(Render::Bloom::DefaultTint);
+        bloom.SetTintStage3(Render::Bloom::DefaultTint);
+        bloom.SetTintStage4(Render::Bloom::DefaultTint);
+        bloom.SetKernelSizeStage0(Render::Bloom::DefaultScreenPercentStage0);
+        bloom.SetKernelSizeStage1(Render::Bloom::DefaultScreenPercentStage1);
+        bloom.SetKernelSizeStage2(Render::Bloom::DefaultScreenPercentStage2);
+        bloom.SetKernelSizeStage3(Render::Bloom::DefaultScreenPercentStage3);
+        bloom.SetKernelSizeStage4(Render::Bloom::DefaultScreenPercentStage4);
+    }
 } // namespace
 
 SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effects)
@@ -2513,24 +2534,19 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
     }
 
     Render::DisplayMapperConfigurationDescriptor configuration;
-    if (effects.tonemapper == SPEED_ATOM_TONEMAP_ATOM_ACES)
-    {
-        configuration.m_operationType = Render::DisplayMapperOperationType::Aces;
-    }
-    else
-    {
-        configuration.m_operationType = Render::DisplayMapperOperationType::Godot;
-        Render::GodotTonemapParameters& parameters = configuration.m_godotTonemapParameters;
-        parameters.m_curve = effects.tonemapper;
-        std::memcpy(parameters.m_curveParameters, effects.curve, sizeof(effects.curve));
-        parameters.m_adjustmentsEnabled = (effects.flags & SPEED_ATOM_POST_ADJUSTMENTS) != 0;
-        parameters.m_brightness = effects.brightness;
-        parameters.m_contrast = effects.contrast;
-        parameters.m_saturation = effects.saturation;
-        parameters.m_colorCorrection = correction;
-        parameters.m_colorCorrectionIsCurves = (effects.flags & SPEED_ATOM_POST_CORRECTION_CURVES) != 0;
-        parameters.m_ditherEnabled = (effects.flags & SPEED_ATOM_POST_DITHER) != 0;
-    }
+    // This type also has Atom's ACES. The type Aces has no adjustments.
+    configuration.m_operationType = Render::DisplayMapperOperationType::Godot;
+    static_assert(SPEED_ATOM_TONEMAP_ATOM_ACES == 5, "has to match GODOT_TONEMAP_ATOM_ACES of TonemapGodot.azsli");
+    Render::GodotTonemapParameters& parameters = configuration.m_godotTonemapParameters;
+    parameters.m_curve = effects.tonemapper;
+    std::memcpy(parameters.m_curveParameters, effects.curve, sizeof(effects.curve));
+    parameters.m_adjustmentsEnabled = (effects.flags & SPEED_ATOM_POST_ADJUSTMENTS) != 0;
+    parameters.m_brightness = effects.brightness;
+    parameters.m_contrast = effects.contrast;
+    parameters.m_saturation = effects.saturation;
+    parameters.m_colorCorrection = correction;
+    parameters.m_colorCorrectionIsCurves = (effects.flags & SPEED_ATOM_POST_CORRECTION_CURVES) != 0;
+    parameters.m_ditherEnabled = (effects.flags & SPEED_ATOM_POST_DITHER) != 0;
     m_displayMapperFp->RegisterDisplayMapperConfiguration(configuration);
 
     // Atom's exposure is in stops. The lower limit makes the image black.
@@ -2553,7 +2569,11 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
     m_autoExposureSpeed = autoExposure ? effects.auto_exposure_speed : 0.0f;
 
     Render::BloomSettingsInterface* bloom = m_postSettings->GetOrCreateBloomSettingsInterface();
-    if (glow)
+    if (glow && (effects.flags & SPEED_ATOM_POST_ATOM_GLOW) != 0)
+    {
+        ApplyAtomGlow(*bloom, effects, exposure);
+    }
+    else if (glow)
     {
         // The result of auto exposure is only known on the GPU, so with it the glow assumes an average luminance equal to the target.
         ApplyGlow(*bloom, effects, exposure);
@@ -2570,9 +2590,7 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
         ao->SetAoMethod(Render::Ao::AoMethodType::GTAO);
         ao->SetGtaoWorldRadius(effects.ao_radius);
         ao->SetGtaoStrength(effects.ao_strength);
-        // Measured: makes corners about as dark as Godot's SSAO with the same settings.
-        constexpr float powerScale = 1.6f;
-        ao->SetGtaoPower(effects.ao_power * powerScale);
+        ao->SetGtaoPower(effects.ao_power);
     }
     else
     {

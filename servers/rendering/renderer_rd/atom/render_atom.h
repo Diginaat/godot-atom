@@ -48,7 +48,7 @@ class RenderAtom : public RenderForwardClustered {
 	RID scenario; // Of the viewport being rendered.
 	bool bridge_failed = false;
 	bool render_in_editor = false;
-	bool use_atom_aces = false;
+	bool use_atom_look = true;
 	bool default_ssao = true;
 
 	bool _can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal, uint32_t p_visible_layers) const;
@@ -62,7 +62,7 @@ protected:
 public:
 	virtual void set_scenario(RID p_scenario) override { scenario = p_scenario; }
 	virtual void instance_changed(RID p_instance) override;
-	virtual bool poses_meshes(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const override;
+	virtual bool draws_meshes_itself(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, RID p_reflection_probe) const override;
 
 	RenderAtom();
 	~RenderAtom();
