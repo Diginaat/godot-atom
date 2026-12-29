@@ -34,15 +34,23 @@ An exported game gets the `atom` folder next to it.
 
 **Light from the surroundings:** add a `PXTGI3D` node, or switch on SDFGI in the Environment. Atom has no SDFGI, so PXTGI replaces
 it. It traces what is on screen and the collision shapes of what is not. Objects without collision shapes only count while they
-are visible, except glowing meshes.
+are visible, except glowing meshes. Glass and other transparent objects get the light of the surface behind them.
+
+**The look:** the picture has Atom's own colors (ACES), glow and ambient occlusion, so it has more contrast than Forward+. The
+project setting `rendering/atom/look` can use Godot's tonemappers and glow instead. With Atom's look, the tonemapper of the
+Environment has no effect, and of the glow only on/off, intensity, strength and threshold do. Brightness, contrast, saturation and
+color correction work with both.
+
+**Custom shaders:** a `ShaderMaterial` with a spatial shader works, and is lit by Atom. The first time, it is gray for a moment while
+it compiles in the background; after that it comes from the shader cache of the project.
 
 ## What does not work yet
 
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
-- Custom shaders (`ShaderMaterial`) are gray.
-- SSIL. Transparent objects do not receive light from their surroundings.
-- `CompositorEffect`, volumetric fog and triplanar textures.
+- Custom shaders with a `light()` function, that read the screen, depth or normals, write `DEPTH`, or use instance uniforms, texture
+  arrays or 3D textures. These stay gray, and the output says why.
+- SSIL, `CompositorEffect` and volumetric fog.
 - One 3D world with one environment at a time. Orthogonal views, debug views, thumbnails and viewports with a transparent
   background are drawn by Forward+.
 

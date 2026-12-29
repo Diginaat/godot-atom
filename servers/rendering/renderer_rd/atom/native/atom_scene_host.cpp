@@ -2547,6 +2547,12 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
     parameters.m_colorCorrection = correction;
     parameters.m_colorCorrectionIsCurves = (effects.flags & SPEED_ATOM_POST_CORRECTION_CURVES) != 0;
     parameters.m_ditherEnabled = (effects.flags & SPEED_ATOM_POST_DITHER) != 0;
+    // For tests: SPEED_ATOM_ORIGINAL_ACES=1 uses Atom's own pass for ACES, which should give the same image without adjustments.
+    static const bool originalAces = std::getenv("SPEED_ATOM_ORIGINAL_ACES") != nullptr;
+    if (originalAces && effects.tonemapper == SPEED_ATOM_TONEMAP_ATOM_ACES)
+    {
+        configuration.m_operationType = Render::DisplayMapperOperationType::Aces;
+    }
     m_displayMapperFp->RegisterDisplayMapperConfiguration(configuration);
 
     // Atom's exposure is in stops. The lower limit makes the image black.
