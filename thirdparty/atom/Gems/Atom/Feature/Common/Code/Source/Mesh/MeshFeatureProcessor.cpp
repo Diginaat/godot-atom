@@ -751,15 +751,89 @@ namespace AZ
             m_perViewInstanceData[viewIndex].resize_no_construct(instanceCount);
         }
 
+        namespace
+        {
+            // An instance with its instance group and depth packed in a number, so that sorting does not compare them one by one
+            struct InstanceSortItem
+            {
+                uint64_t m_key = 0; // the index of the group in the high half, the depth in the low half
+                TransformServiceFeatureProcessorInterface::ObjectId m_objectId;
+            };
+
+            // Numbers with the same order as the floats
+            uint32_t DepthToSortBits(float depth)
+            {
+                uint32_t bits;
+                memcpy(&bits, &depth, sizeof(bits));
+                return (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
+            }
+
+            float SortBitsToDepth(uint32_t bits)
+            {
+                bits = (bits & 0x80000000u) != 0 ? bits & 0x7fffffffu : ~bits;
+                float depth;
+                memcpy(&depth, &bits, sizeof(depth));
+                return depth;
+            }
+
+            // Sorts items by their key. The result is in items; scratch is overwritten.
+            void SortInstances(AZStd::vector<InstanceSortItem>& items, AZStd::vector<InstanceSortItem>& scratch)
+            {
+                constexpr size_t SmallCount = 256; // counting costs more than comparing below this
+                if (items.size() <= SmallCount)
+                {
+                    AZStd::sort(
+                        items.begin(), items.end(),
+                        [](const InstanceSortItem& left, const InstanceSortItem& right)
+                        {
+                            return left.m_key < right.m_key;
+                        });
+                    return;
+                }
+
+                // Radix sort, one byte of the key at a time from low to high
+                constexpr size_t ByteCount = sizeof(uint64_t);
+                constexpr size_t ValueCount = 256;
+                AZStd::array<AZStd::array<uint32_t, ValueCount>, ByteCount> offsets{};
+                for (const InstanceSortItem& item : items)
+                {
+                    for (size_t byte = 0; byte < ByteCount; ++byte)
+                    {
+                        ++offsets[byte][(item.m_key >> (byte * 8)) & 0xff];
+                    }
+                }
+                scratch.resize_no_construct(items.size());
+                for (size_t byte = 0; byte < ByteCount; ++byte)
+                {
+                    const size_t shift = byte * 8;
+                    if (offsets[byte][(items.front().m_key >> shift) & 0xff] == items.size())
+                    {
+                        continue; // equal for all items
+                    }
+                    uint32_t next = 0;
+                    for (uint32_t& offset : offsets[byte])
+                    {
+                        const uint32_t count = offset;
+                        offset = next;
+                        next += count;
+                    }
+                    for (const InstanceSortItem& item : items)
+                    {
+                        scratch[offsets[byte][(item.m_key >> shift) & 0xff]++] = item;
+                    }
+                    items.swap(scratch);
+                }
+            }
+        } // namespace
+
         static void AddInstancedDrawPacketToView(
             const RPI::ViewPtr& view,
             size_t viewIndex,
-            ModelDataInstance::InstanceGroupHandle instanceGroupHandle,
+            MeshInstanceGroupData& instanceGroup,
             float accumulatedDepth,
             uint32_t instanceGroupBeginIndex,
             uint32_t instanceGroupEndNonInclusiveIndex)
         {
-            MeshInstanceGroupData& instanceGroup = *instanceGroupHandle;
             if (instanceGroup.m_hostCopies && instanceGroup.m_hostCopies->m_count == 0)
             {
                 return;
@@ -818,30 +892,49 @@ namespace AZ
                 return;
             }
 
-            // m_sortInstanceData was sized for the case that all objects are visible, so cut off the unused elements at the end.
-            bucket.m_sortInstanceData.resize(bucket.m_currentElementIndex);
-            AZStd::sort(bucket.m_sortInstanceData.begin(), bucket.m_sortInstanceData.end());
+            // m_sortInstanceData is sized for the case that all objects are visible.
+            const AZStd::span<const SortInstanceData> instances(bucket.m_sortInstanceData.data(), bucket.m_currentElementIndex);
+
+            // All groups of a bucket are in the same page, which is an array.
+            MeshInstanceGroupData* firstGroup = &*instances.front().m_instanceGroupHandle;
+            for (const SortInstanceData& instance : instances)
+            {
+                firstGroup = AZStd::min(firstGroup, &*instance.m_instanceGroupHandle);
+            }
+
+            // Kept per thread to not allocate them for every bucket of every view
+            static thread_local AZStd::vector<InstanceSortItem> items;
+            static thread_local AZStd::vector<InstanceSortItem> scratch;
+            items.resize_no_construct(instances.size());
+            for (size_t index = 0; index < instances.size(); ++index)
+            {
+                const SortInstanceData& instance = instances[index];
+                const uint64_t groupIndex = static_cast<uint64_t>(&*instance.m_instanceGroupHandle - firstGroup);
+                items[index] = { (groupIndex << 32) | DepthToSortBits(instance.m_depth), instance.m_objectId };
+            }
+            SortInstances(items, scratch);
 
             AZStd::vector<TransformServiceFeatureProcessorInterface::ObjectId>& instanceBuffer = m_perViewInstanceData[viewIndex];
-            ModelDataInstance::InstanceGroupHandle currentInstanceGroup = bucket.m_sortInstanceData.front().m_instanceGroupHandle;
+            uint32_t currentGroup = static_cast<uint32_t>(items.front().m_key >> 32);
             uint32_t groupStart = bucket.m_instanceBufferStart;
             uint32_t instanceIndex = groupStart;
             float accumulatedDepth = 0.0f;
-            for (const SortInstanceData& instance : bucket.m_sortInstanceData)
+            for (const InstanceSortItem& instance : items)
             {
                 // Anytime the instance group changes, submit a draw for the previous group
-                if (instance.m_instanceGroupHandle != currentInstanceGroup)
+                const uint32_t group = static_cast<uint32_t>(instance.m_key >> 32);
+                if (group != currentGroup)
                 {
-                    AddInstancedDrawPacketToView(view, viewIndex, currentInstanceGroup, accumulatedDepth, groupStart, instanceIndex);
+                    AddInstancedDrawPacketToView(view, viewIndex, firstGroup[currentGroup], accumulatedDepth, groupStart, instanceIndex);
                     accumulatedDepth = 0.0f;
                     groupStart = instanceIndex;
-                    currentInstanceGroup = instance.m_instanceGroupHandle;
+                    currentGroup = group;
                 }
                 instanceBuffer[instanceIndex] = instance.m_objectId;
-                accumulatedDepth += instance.m_depth;
+                accumulatedDepth += SortBitsToDepth(static_cast<uint32_t>(instance.m_key));
                 ++instanceIndex;
             }
-            AddInstancedDrawPacketToView(view, viewIndex, currentInstanceGroup, accumulatedDepth, groupStart, instanceIndex);
+            AddInstancedDrawPacketToView(view, viewIndex, firstGroup[currentGroup], accumulatedDepth, groupStart, instanceIndex);
         }
 
         void MeshFeatureProcessor::UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view)
