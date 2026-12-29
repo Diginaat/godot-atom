@@ -49,6 +49,7 @@ namespace AZ
                 const AZ::Vector3& nonUniformScale = AZ::Vector3::CreateOne()) override;
             AZ::Transform GetTransformForId(ObjectId id) const override;
             AZ::Vector3 GetNonUniformScaleForId(ObjectId id) const override;
+            void SetHostInstanceDataForId(ObjectId id, uint32_t value) override;
 
             //! Same as SetTransformForId above, but takes a name for the object (e.g. its asset hint).
             //! The name is used only in diagnostic messages, e.g. when the transform cannot be inverted.
@@ -63,6 +64,9 @@ namespace AZ
                 float m_transform[12] = { 0.0f };
                 uint32_t m_nextFreeSlot;
             };
+
+            // The padding of the first row of a normal transform holds the value of the host, as a float.
+            static constexpr size_t HostInstanceDataElement = 3;
 
             // Flag value for when the buffers have no empty spaces.
             static const uint32_t NoAvailableTransformIndices = std::numeric_limits<uint32_t>::max();

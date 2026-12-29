@@ -247,6 +247,7 @@ namespace AZ
             {
                 modelIndex = m_firstAvailableTransformIndex;
                 m_firstAvailableTransformIndex = m_objectToWorldTransforms.at(m_firstAvailableTransformIndex).m_nextFreeSlot;
+                m_objectToWorldInverseTransposeTransforms.at(modelIndex).m_transform[HostInstanceDataElement] = 0.0f;
             }
             else
             {
@@ -311,7 +312,23 @@ namespace AZ
                 }
                 // Shaders use only the 3x3 part, so fall back to identity normals when the transform is singular.
                 const auto inverseTranspose = inverse.has_value() ? inverse->GetTranspose3x3() : AZ::Matrix3x4::CreateIdentity();
-                inverseTranspose.StoreToRowMajorFloat12(m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform);
+                float* normalTransform = m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform;
+                const float hostInstanceData = normalTransform[HostInstanceDataElement];
+                inverseTranspose.StoreToRowMajorFloat12(normalTransform);
+                normalTransform[HostInstanceDataElement] = hostInstanceData;
+                m_dirtyBlocks[id.GetIndex() / TransformsPerBlock] = 1;
+                m_deviceBufferNeedsUpdate = true;
+            }
+        }
+
+        void TransformServiceFeatureProcessor::SetHostInstanceDataForId(ObjectId id, uint32_t value)
+        {
+            AZ_Error("TransformServiceFeatureProcessor", m_isWriteable, "Transform data cannot be written to during this phase");
+            AZ_Error("TransformServiceFeatureProcessor", id.IsValid(), "Attempting to set a value for an invalid handle.");
+            AZ_Assert(value < (1u << 24), "The value does not fit exactly in a float");
+            if (id.IsValid())
+            {
+                m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform[HostInstanceDataElement] = static_cast<float>(value);
                 m_dirtyBlocks[id.GetIndex() / TransformsPerBlock] = 1;
                 m_deviceBufferNeedsUpdate = true;
             }

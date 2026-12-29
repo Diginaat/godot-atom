@@ -47,8 +47,15 @@ static String _get_cache_path() {
 }
 
 static Error _run(const String &p_program, const List<String> &p_arguments, String &r_output) {
+	// Windows sometimes cannot start a program at first, for example while a virus scanner still looks at it.
+	constexpr int ATTEMPTS = 5;
+	constexpr uint32_t WAIT_USEC = 200000;
 	int exit_code = 0;
-	const Error error = OS::get_singleton()->execute(p_program, p_arguments, &r_output, &exit_code, true);
+	Error error = OS::get_singleton()->execute(p_program, p_arguments, &r_output, &exit_code, true);
+	for (int i = 1; i < ATTEMPTS && error != OK; i++) {
+		OS::get_singleton()->delay_usec(WAIT_USEC * i);
+		error = OS::get_singleton()->execute(p_program, p_arguments, &r_output, &exit_code, true);
+	}
 	return error == OK && exit_code != 0 ? FAILED : error;
 }
 

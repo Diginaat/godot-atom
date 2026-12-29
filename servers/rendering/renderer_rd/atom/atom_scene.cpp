@@ -664,11 +664,13 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 		use = ATOM_SHADER_BLENDED;
 		r_description.opacity_mode = SPEED_ATOM_OPACITY_BLENDED;
 		r_description.flags |= _get_blend_flags(shader);
-	} else if (shader->uses_discard || shader->uses_alpha_clip) {
+	} else if (shader->uses_discard || shader->uses_alpha_clip || shader->writes_depth) {
+		// Also the passes in which the shader decides about the depth.
 		use = ATOM_SHADER_CUTOUT;
 		r_description.opacity_mode = SPEED_ATOM_OPACITY_CUTOUT;
 	}
-	if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_normal_texture) {
+	// A transparent shader that writes DEPTH compares it with that of the opaque objects itself.
+	if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_normal_texture || (use == ATOM_SHADER_BLENDED && shader->writes_depth)) {
 		r_description.flags |= SPEED_ATOM_MATERIAL_READS_SCREEN;
 	}
 	AtomShader *code = shaders->get_shader(p_material->shader->code, p_material->shader->path_hint, use);
@@ -768,6 +770,9 @@ void AtomScene::_update_shaders() {
 			count = MAX(count, E.value.buffer_index + E.value.buffer_elements);
 		}
 	}
+	for (const KeyValue<RID, int32_t> &E : globals.instance_buffer_pos) {
+		count = MAX(count, E.value + int32_t(ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES));
+	}
 	const float viewport[4] = { float(viewport_size.x), float(viewport_size.y), 1.0f / viewport_size.x, 1.0f / viewport_size.y };
 	const uint32_t values_size = count * sizeof(MaterialStorage::GlobalShaderUniforms::Value);
 	shared_values.resize(sizeof(viewport) + values_size);
@@ -824,6 +829,13 @@ void AtomScene::_update_material(RID p_material) {
 		}
 		if (shader->unshaded) {
 			description.flags |= SPEED_ATOM_MATERIAL_UNSHADED;
+		}
+		// Render modes that SpatialShaderData does not keep.
+		if (code.contains("ambient_light_disabled")) {
+			description.flags |= SPEED_ATOM_MATERIAL_NO_AMBIENT;
+		}
+		if (code.contains("shadows_disabled")) {
+			description.flags |= SPEED_ATOM_MATERIAL_NO_RECEIVED_SHADOWS;
 		}
 
 		const bool orm = has("texture_orm");
@@ -971,6 +983,11 @@ static uint32_t _get_shadow_flags(const RendererSceneCull::Instance *p_instance)
 	}
 }
 
+// The place of the values of an instance in the buffer that all shaders share.
+static uint32_t _get_instance_uniforms(const RendererSceneCull::Instance *p_instance) {
+	return MAX(p_instance->instance_uniforms.location(), 0); // -1 without any, or when there is no space left.
+}
+
 bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object) {
 	const MeshStorage *storage = MeshStorage::get_singleton();
 	if (storage->multimesh_uses_indirect(p_multimesh)) {
@@ -1099,6 +1116,7 @@ void AtomScene::_update_copied_instance(RID p_instance) {
 		description.lod_bias = MAX(instance->lod_bias, 0.001f);
 		description.layers = instance->layer_mask;
 		description.flags = SPEED_ATOM_INSTANCE_GPU_COPIES | _get_shadow_flags(instance);
+		description.shader_data = _get_instance_uniforms(instance);
 		bool same_materials = mesh.materials.size() == used_materials.size();
 		for (uint32_t j = 0; same_materials && j < used_materials.size(); j++) {
 			same_materials = mesh.materials[j] == used_materials[j];
@@ -1312,6 +1330,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	}
 	description.layers = instance->layer_mask;
 	description.flags = _get_shadow_flags(instance);
+	description.shader_data = _get_instance_uniforms(instance);
 
 	SpeedAtomScenePose pose = {};
 	pose.struct_size = sizeof(pose);
@@ -1331,7 +1350,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	_update_range_state(p_instance, instance);
 
 	const InstanceEntry *entry = instances.getptr(p_instance);
-	bool only_moved = entry && multimesh.is_null() && entry->mesh == mesh_rid && entry->lod_bias == instance->lod_bias && entry->bone_count == pose.bone_count && entry->shape_count == pose.shape_count && entry->layers == description.layers && entry->flags == description.flags && entry->materials.size() == used_materials.size();
+	bool only_moved = entry && multimesh.is_null() && entry->mesh == mesh_rid && entry->lod_bias == instance->lod_bias && entry->bone_count == pose.bone_count && entry->shape_count == pose.shape_count && entry->layers == description.layers && entry->flags == description.flags && entry->shader_data == description.shader_data && entry->materials.size() == used_materials.size();
 	for (uint32_t i = 0; only_moved && i < used_materials.size(); i++) {
 		only_moved = entry->materials[i] == used_materials[i];
 	}
@@ -1367,6 +1386,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	stored.shape_count = pose.shape_count;
 	stored.layers = description.layers;
 	stored.flags = description.flags;
+	stored.shader_data = description.shader_data;
 	stored.only_transform = multimesh.is_null() && !posed && instance->skeleton.is_null() && instance->mesh_instance.is_null() && !placement.follows_camera();
 }
 

@@ -92,6 +92,7 @@ static const HostValue VERTEX_INPUTS[] = {
 	{ "vec4", "host_instance_custom", "v.instanceCustom" },
 	{ "int", "host_vertex_id", "int(v.vertexId)" },
 	{ "int", "host_instance_id", "int(v.instanceId)" },
+	{ "uint", "host_instance_data", "v.instanceData" },
 	{ "float", "global_time", "v.time" },
 	{ "mat4", "read_model_matrix", "transpose(v.model)" },
 	{ "mat4", "read_view_matrix", "transpose(v.view)" },
@@ -119,6 +120,7 @@ static const HostValue FRAGMENT_INPUTS[] = {
 	{ "vec4", "host_color", "f.color" },
 	{ "vec4", "host_frag_coord", "f.fragCoord" },
 	{ "bool", "host_front_facing", "f.isFrontFace" },
+	{ "uint", "host_instance_data", "f.instanceData" },
 	{ "float", "global_time", "f.time" },
 	{ "mat4", "read_model_matrix", "transpose(f.model)" },
 	{ "mat4", "read_view_matrix", "transpose(f.view)" },
@@ -135,6 +137,22 @@ static const HostValue FRAGMENT_OUTPUTS[] = {
 	{ "float", "host_out_specular", "f.specular" },
 	{ "float", "host_out_ao", "f.ambientOcclusion" },
 	{ "float", "host_out_alpha", "f.alpha" },
+};
+
+// For light(), which is a second way through the code of the fragment shader: the variables of the first one are still there then.
+static const HostValue LIGHT_INPUTS[] = {
+	{ "bool", "host_is_light", "true" },
+	{ "vec3", "host_light_direction", "light.direction" },
+	{ "vec3", "host_light_color", "light.color" },
+	{ "float", "host_light_attenuation", "light.attenuation" },
+	{ "bool", "host_light_is_directional", "light.isDirectional" },
+	{ "vec3", "host_light_diffuse", "light.diffuse" },
+	{ "vec3", "host_light_specular", "light.specular" },
+};
+
+static const HostValue LIGHT_OUTPUTS[] = {
+	{ "vec3", "host_light_diffuse", "light.diffuse" },
+	{ "vec3", "host_light_specular", "light.specular" },
 };
 
 // The same steps as in scene_forward_clustered.glsl. Results are in world space; without changes by the shader, the position does
@@ -209,9 +227,42 @@ void main() {
 }
 )";
 
+static const char *LIGHT_MAIN = R"(
+	if (host_is_light) {
+		vec3 vertex = (read_view_matrix * vec4(host_position, 1.0)).xyz;
+		vec3 view_highp = -normalize(vertex);
+		vec3 normal_highp = normalize(mat3(read_view_matrix) * host_out_normal);
+		vec3 light_highp = normalize(mat3(read_view_matrix) * host_light_direction);
+		vec3 light_color_highp = host_light_color;
+		float attenuation_highp = host_light_attenuation;
+		bool is_directional = host_light_is_directional;
+		// Atom lights area lights itself, as Forward+ does for shaders that do not ask for them.
+		bool is_area = false;
+		vec3 area_diffuse = vec3(1.0);
+		vec3 area_specular = vec3(1.0);
+		float specular_amount_highp = 1.0;
+		vec2 uv_interp = host_uv;
+		vec2 uv2_interp = host_uv2;
+		vec3 albedo_highp = host_out_albedo;
+		float alpha_highp = host_out_alpha;
+		float metallic_highp = host_out_metallic;
+		float roughness_highp = host_out_roughness;
+		vec3 backlight = host_backlight;
+		vec3 diffuse_light_highp = host_light_diffuse;
+		vec3 specular_light_highp = host_light_specular;
+		{
+#LIGHT
+		}
+		host_light_diffuse = diffuse_light_highp;
+		host_light_specular = specular_light_highp;
+		return;
+	}
+)";
+
 static const char *FRAGMENT_MAIN = R"(
 void main() {
 #PROJECTION
+#LIGHT_MAIN
 	mat3 model_normal_matrix = transpose(inverse(mat3(read_model_matrix)));
 	vec3 vertex = (read_view_matrix * vec4(host_position, 1.0)).xyz;
 	vec3 view_highp = -normalize(vertex);
@@ -255,9 +306,18 @@ void main() {
 	vec3 normal_map = vec3(0.5);
 	vec3 bent_normal_map = vec3(0.5);
 	float normal_map_depth = 1.0;
+#ifdef HOST_WRITES_DEPTH
+	host_out_depth = host_frag_coord.z;
+#endif
 	{
 #CODE
 	}
+#ifdef HOST_WRITES_DEPTH
+	// Atom's transparent pass only tests the depth of the mesh. In the other passes this image is empty.
+	if (host_out_depth < texelFetch(depth_buffer, ivec2(host_frag_coord.xy), 0).r) {
+		discard;
+	}
+#endif
 #ifdef ALPHA_SCISSOR_USED
 	if (alpha_highp < alpha_scissor_threshold) {
 		discard;
@@ -277,6 +337,9 @@ void main() {
 	normal_highp = normalize(mix(normal_highp, tangent * normal_map.x + binormal * normal_map.y + normal_highp * normal_map.z, normal_map_depth));
 #endif
 	host_out_albedo = albedo_highp;
+#ifdef HOST_HAS_LIGHT
+	host_backlight = backlight;
+#endif
 #ifdef MODE_UNSHADED
 	host_out_emission = vec3(0.0); // As in Forward+.
 #else
@@ -318,9 +381,17 @@ String AtomShaderTranslator::_make_glsl(const ShaderCompiler::GeneratedCode &p_c
 	}
 	text += NORMAL_ROUGHNESS;
 	text += vertex ? _declare(VERTEX_INPUTS) + _declare(VERTEX_OUTPUTS) : _declare(FRAGMENT_INPUTS) + _declare(FRAGMENT_OUTPUTS);
+	const HashMap<String, String>::ConstIterator light = p_code.code.find("light");
+	const bool has_light = !vertex && light;
+	if (!vertex) {
+		text += "float host_out_depth;\n"; // Only passed on by shaders that write it, see translate().
+	}
+	if (has_light) {
+		text += "#define HOST_HAS_LIGHT\nvec3 host_backlight;\n" + _declare(LIGHT_INPUTS);
+	}
 	text += p_code.stage_globals[p_stage];
 	const HashMap<String, String>::ConstIterator code = p_code.code.find(vertex ? "vertex" : "fragment");
-	return text + String(vertex ? VERTEX_MAIN : FRAGMENT_MAIN).replace("#PROJECTION", PROJECTION).replace("#CODE", code ? code->value : String());
+	return text + String(vertex ? VERTEX_MAIN : FRAGMENT_MAIN).replace("#LIGHT_MAIN", has_light ? String(LIGHT_MAIN).replace("#LIGHT", light->value) : String()).replace("#PROJECTION", PROJECTION).replace("#CODE", code ? code->value : String());
 }
 
 struct Varying {
@@ -417,29 +488,19 @@ static int _get_varying_size(const Varying &p_varying) {
 
 bool AtomShaderTranslator::translate(const String &p_code, const String &p_path, AtomTranslatedShader &r_shader, String &r_error) {
 	bool writes_modelview = false;
-	bool uses_depth = false;
+	bool writes_depth = false;
 	ShaderCompiler::IdentifierActions actions;
 	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
 	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
 	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
 	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview;
-	actions.write_flag_pointers["DEPTH"] = &uses_depth;
+	actions.write_flag_pointers["DEPTH"] = &writes_depth;
 	actions.uniforms = &r_shader.uniforms;
 
 	ShaderCompiler::GeneratedCode code;
 	if (compiler.compile(RSE::SHADER_SPATIAL, p_code, &actions, p_path, code) != OK) {
 		r_error = "it has errors";
 		return false;
-	}
-	if (code.code.has("light")) {
-		r_error = "it has a light() function";
-	} else if (uses_depth) {
-		r_error = "it writes DEPTH";
-	}
-	for (const KeyValue<StringName, ShaderLanguage::ShaderNode::Uniform> &uniform : r_shader.uniforms) {
-		if (uniform.value.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_INSTANCE) {
-			r_error = "it has instance uniforms";
-		}
 	}
 	for (const ShaderCompiler::GeneratedCode::Texture &texture : code.texture_uniforms) {
 		if ((texture.type != ShaderLanguage::TYPE_SAMPLER2D && texture.type != ShaderLanguage::TYPE_SAMPLERCUBE) || texture.array_size > 0) {
@@ -451,6 +512,9 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	}
 	if (writes_modelview) {
 		code.defines.push_back("#define HOST_WRITES_MODELVIEW\n");
+	}
+	if (writes_depth) {
+		code.defines.push_back("#define HOST_WRITES_DEPTH\n");
 	}
 	r_shader.uniform_offsets = code.uniform_offsets;
 	r_shader.textures = code.texture_uniforms;
@@ -491,6 +555,12 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 		r_shader.fragment_body += "HostFragmentCode::" + varying.name + " = varyings." + varying.name + ";\n";
 	}
 	r_shader.fragment_body += "HostFragmentCode::frag_main();\n" + _assign(FRAGMENT_OUTPUTS, "HostFragmentCode", variables[1], false);
+	if (writes_depth) {
+		r_shader.fragment_body += "f.depth = HostFragmentCode::host_out_depth;\n";
+	}
+	if (code.code.has("light")) {
+		r_shader.light_body = _assign(LIGHT_INPUTS, "HostFragmentCode", variables[1], true) + "HostFragmentCode::frag_main();\n" + _assign(LIGHT_OUTPUTS, "HostFragmentCode", variables[1], false) + "light.isDone = true;\n";
+	}
 	return true;
 }
 
@@ -550,6 +620,9 @@ String AtomShaderTranslator::insert(const String &p_template, const AtomTranslat
 	const int functions = text.find("void HostVertexShader(");
 	text = text.insert(functions, (needs_stand_in ? NO_TEXTURE : "") + screen + p_shader.functions);
 	if (!_replace_body(text, "HostVertexShader", p_shader.vertex_body) || !_replace_body(text, "HostFragmentShader", p_shader.fragment_body)) {
+		return String();
+	}
+	if (!p_shader.light_body.is_empty() && !_replace_body(text, "HostLightShader", p_shader.light_body)) {
 		return String();
 	}
 	return p_shader.varyings.is_empty() ? text : text.replace(placeholder, p_shader.varyings);
@@ -621,7 +694,7 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.renames["POINT_COORD"] = "point_coord";
 	actions.renames["INSTANCE_CUSTOM"] = "instance_custom";
 	actions.renames["SCREEN_UV"] = "(host_frag_coord.xy * global_shader_uniforms.host_viewport.zw)";
-	actions.renames["DEPTH"] = "gl_FragDepth";
+	actions.renames["DEPTH"] = "host_out_depth";
 	actions.renames["FOG"] = "fog";
 	actions.renames["RADIANCE"] = "custom_radiance";
 	actions.renames["IRRADIANCE"] = "custom_irradiance";
@@ -643,6 +716,16 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.renames["VIEW_RIGHT"] = "1";
 	actions.renames["EYE_OFFSET"] = "eye_offset";
 	actions.renames["VIEW"] = "view_highp";
+	actions.renames["SPECULAR_AMOUNT"] = "specular_amount_highp";
+	actions.renames["LIGHT_COLOR"] = "light_color_highp";
+	actions.renames["LIGHT_IS_DIRECTIONAL"] = "is_directional";
+	actions.renames["LIGHT_IS_AREA"] = "is_area";
+	actions.renames["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
+	actions.renames["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
+	actions.renames["LIGHT"] = "light_highp";
+	actions.renames["ATTENUATION"] = "attenuation_highp";
+	actions.renames["DIFFUSE_LIGHT"] = "diffuse_light_highp";
+	actions.renames["SPECULAR_LIGHT"] = "specular_light_highp";
 
 	actions.usage_defines["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
 	actions.usage_defines["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
@@ -659,6 +742,6 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.default_filter = ShaderLanguage::FILTER_LINEAR_MIPMAP;
 	actions.default_repeat = ShaderLanguage::REPEAT_ENABLE;
 	actions.global_buffer_array_variable = "global_shader_uniforms.data";
-	actions.instance_uniform_index_variable = "0";
+	actions.instance_uniform_index_variable = "host_instance_data";
 	compiler.initialize(actions);
 }

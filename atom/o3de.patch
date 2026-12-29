@@ -315,6 +315,22 @@ index 0000000000..b8f0e26eb0
 +    "materialType": "Materials/Types/HostShader.materialtype",
 +    "materialTypeVersion": 1
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/DepthPass_CustomZ.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/DepthPass_CustomZ.azsli
+index 99bd0284ca..ed26723e25 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/DepthPass_CustomZ.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/DepthPass_CustomZ.azsli
+@@ -55,7 +55,11 @@ PsOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+     EvaluateSurface(IN, SV, geoData, GetMaterialParameters());
+ 
+     PsOutput OUT;
++#if MATERIAL_USES_HOST_SHADER
++    OUT.m_depth = s_hostDepth;
++#else
+     OUT.m_depth = IN.position.z;
++#endif
+ 
+     return OUT;
+ }
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
 index 9df27befe3..e5fd313f8d 100644
 --- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
@@ -337,12 +353,30 @@ index 9df27befe3..e5fd313f8d 100644
 +
      return OUT;
  }
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
+index 5e7131c9f1..da42e9f917 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
+@@ -118,7 +118,13 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+     // --- Depth ---
+ #if OUTPUT_DEPTH
+     // Can be modified in Parallax calculations in EvaluatePixelGeometry
++#if MATERIAL_USES_HOST_SHADER
++    // The depth pass has calculated the same, but the compiler may have rounded it differently there. A little closer to the camera
++    // keeps every pixel, and is less than a millimeter at a distance of 100 meters.
++    OUT.m_depth = s_hostDepth == IN.position.z ? IN.position.z : s_hostDepth * 1.00001;
++#else
+     OUT.m_depth = IN.position.z;
++#endif
+ #endif
+ 
+     // --- Debug Output ---
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
 new file mode 100644
-index 0000000000..2fb01c85df
+index 0000000000..8eab867f6a
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,97 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -366,6 +400,8 @@ index 0000000000..2fb01c85df
 +    Surface EvaluateSurface(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
 +    {
 +        const HostFragment f = EvaluateHostFragment(IN, SV, geoData, params);
++        s_hostDiffuse = float3(0.0, 0.0, 0.0);
++        s_hostSpecular = float3(0.0, 0.0, 0.0);
 +
 +        Surface surface = (Surface)0;
 +        surface.position = geoData.positionWS;
@@ -400,7 +436,35 @@ index 0000000000..2fb01c85df
 +        return surface;
 +    }
 +
++    // Returns false when Atom has to calculate the light. The intensity is the color multiplied with the attenuation, but without the shadow.
++    // attenuationScale moves a factor from the color to the attenuation.
++    bool ApplyHostLight(float3 dirToLight, float3 color, float3 intensity, float litRatio, bool isDirectional, float attenuationScale)
++    {
++        HostLight light = (HostLight)0;
++        light.direction = WorldToHost(dirToLight);
++        light.color = TransformColor(color / attenuationScale, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB);
++        light.attenuation = dot(intensity, 1.0) / max(dot(color, 1.0), 1e-9) * attenuationScale * litRatio;
++        light.isDirectional = isDirectional;
++        light.diffuse = s_hostDiffuse;
++        light.specular = s_hostSpecular;
++        HostLightShader(light);
++        if(light.isDone)
++        {
++            s_hostDiffuse = light.diffuse;
++            s_hostSpecular = light.specular;
++        }
++        return light.isDone;
++    }
++
++    #define FinalizeLightingData FinalizeLightingData_HostShader
 +    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli>
++
++    void FinalizeLightingData_HostShader(inout Surface surface, inout LightingData lightingData)
++    {
++        lightingData.diffuseLighting += real3(TransformColor(s_hostDiffuse, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg)) * surface.albedo;
++        lightingData.specularLighting[0] += real3(TransformColor(s_hostSpecular, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg));
++        FinalizeLightingData_BasePBR(surface, lightingData);
++    }
 +
 +#elif MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
 +
@@ -2527,6 +2591,42 @@ index 220df82566..9d7039d7ae 100644
      if(o_meshInstancingIsEnabled)
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + instanceId]);
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
+index 093dd82330..173823bd92 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
+@@ -40,6 +40,13 @@ class DirectionalLightUtil_PBR
+     {
+         real3 dirToLight = normalize(real3(-light.m_direction));
+ 
++#if MATERIAL_USES_HOST_SHADER
++        if(ApplyHostLight(dirToLight, light.m_rgbIntensityLux, light.m_rgbIntensityLux, litRatio, true, 1.0))
++        {
++            return;
++        }
++#endif
++
+         // Transmission contribution
+ #if ENABLE_TRANSMISSION
+         // We evaluate translucent backlighting only for one camera
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DiskLight.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DiskLight.azsli
+index cd73f6959d..0e48b5cf32 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DiskLight.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DiskLight.azsli
+@@ -130,6 +130,13 @@ class DiskLightUtil_PBR
+             lightIntensity *= penumbraMask;
+         }
+ 
++#if MATERIAL_USES_HOST_SHADER
++        if(ApplyHostLight(m_posToLightDir, light.m_rgbIntensityCandelas, lightIntensity, litRatio, false, max(0.5 / sqrt(light.m_invAttenuationRadiusSquared), 1.0)))
++        {
++            return;
++        }
++#endif
++
+         // Diffuse contribution
+         lightingData.diffuseLighting += GetDiffuseLighting(surface, lightingData, lightIntensity, m_posToLightDir) * litRatio;
+ 
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
 index a54898a5ea..0891f7d396 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
@@ -2581,6 +2681,24 @@ index a54898a5ea..0891f7d396 100644
                  iblSpecular *= lightingData.multiScatterCompensation;
  
  #if ENABLE_CLEAR_COAT
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/PointLight.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/PointLight.azsli
+index 689b5dd9fb..e2225fdfdf 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/PointLight.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/PointLight.azsli
+@@ -73,6 +73,13 @@ class PointLightUtil_PBR
+         m_lightDistanceSquared = max(0.001 * 0.001, m_lightDistanceSquared); // clamp the light to at least 1mm away to avoid extreme values.
+         m_lightIntensity = (real3(light.m_rgbIntensityCandelas) / m_lightDistanceSquared) * radiusAttenuation;
+ 
++#if MATERIAL_USES_HOST_SHADER
++        if(ApplyHostLight(m_surfaceToLightDirection, light.m_rgbIntensityCandelas, m_lightIntensity, litRatio, false, max(0.5 / sqrt(light.m_invAttenuationRadiusSquared), 1.0)))
++        {
++            return;
++        }
++#endif
++
+         // Diffuse contribution
+         lightingData.diffuseLighting += GetDiffuseLighting(surface, lightingData, m_lightIntensity, m_surfaceToLightDirection) * litRatio;
+ 
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli
 index 0142277353..2771e7eee5 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli
@@ -2638,7 +2756,7 @@ index 6a8f18a3e7..b2126ed0e8 100644
  
      ApplyIBL(surface, lightingData, useDiffuseIbl, useSpecularIbl, ObjectSrg::m_reflectionProbeData, ObjectSrg::m_reflectionProbeCubeMap);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassPipelineCallbacks.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassPipelineCallbacks.azsli
-index 5e95eb7e24..b9c4fb740e 100644
+index 5e95eb7e24..a308463bce 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassPipelineCallbacks.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassPipelineCallbacks.azsli
 @@ -27,8 +27,27 @@
@@ -2680,7 +2798,26 @@ index 5e95eb7e24..b9c4fb740e 100644
      if(o_meshInstancingIsEnabled)
      {
          return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
-@@ -59,6 +82,10 @@ float4x4 GetViewProjectionMatrix(VsSystemValues SV)
+@@ -51,6 +74,18 @@ float3x3 GetObjectToWorldMatrixInverseTranspose(VsSystemValues SV)
+     }
+ }
+ 
++uint GetHostInstanceData(VsSystemValues SV)
++{
++    if(o_meshInstancingIsEnabled && !IsHostCopy())
++    {
++        return SceneSrg::GetHostInstanceData(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
++    }
++    else
++    {
++        return SceneSrg::GetHostInstanceData(ObjectSrg::m_objectId);
++    }
++}
++
+ float4x4 GetViewProjectionMatrix(VsSystemValues SV)
+ {
+     return ViewSrg::m_viewProjectionMatrix;
+@@ -59,6 +94,10 @@ float4x4 GetViewProjectionMatrix(VsSystemValues SV)
  #if MATERIALPIPELINE_USES_PREV_VERTEX_POSITION
  float4x4 GetObjectToWorldMatrixPrev(VsSystemValues SV)
  {
@@ -3162,7 +3299,7 @@ index 0000000000..f24f88823a
 +    return fogMap.SampleLevel(linearSampler, float3(screenUv, gridZ), 0.0);
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
-index 8cdc5bbfa2..1294cd5328 100644
+index 8cdc5bbfa2..6039058fe0 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderResourceGroups/SceneSrg.azsli
 @@ -32,6 +32,16 @@ partial ShaderResourceGroup SceneSrg
@@ -3307,7 +3444,20 @@ index 8cdc5bbfa2..1294cd5328 100644
      Sampler m_samplerEnv
      {
          AddressU = Wrap;
-@@ -96,6 +224,34 @@ partial ShaderResourceGroup SceneSrg
+@@ -88,6 +216,12 @@ partial ShaderResourceGroup SceneSrg
+         );
+     }
+     
++    // The value that the host has given to an object, see TransformServiceFeatureProcessorInterface::SetHostInstanceDataForId.
++    uint GetHostInstanceData(uint objectId)
++    {
++        return uint(m_objectToWorldInverseTransposeBuffer[objectId].m_transform[0].w);
++    }
++
+     float4x4 GetObjectToWorldMatrixPrev(uint objectId)
+     {
+         return float4x4(
+@@ -96,6 +230,34 @@ partial ShaderResourceGroup SceneSrg
              m_objectToWorldHistoryBuffer[objectId].m_transform[2],
              float4(0, 0, 0, 1));
      }
@@ -3847,10 +3997,10 @@ index b5fb88f37a..259d812f05 100644
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
 new file mode 100644
-index 0000000000..fe5df4e79b
+index 0000000000..08610be454
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,132 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -3903,6 +4053,7 @@ index 0000000000..fe5df4e79b
 +        v.color *= SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 3);
 +        v.instanceCustom = SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 7);
 +    }
++    v.instanceData = GetHostInstanceData(SV);
 +#endif
 +    v.time = SceneSrg::m_hostTime.x;
 +    v.model = WorldToHost(GetObjectToWorldMatrix(SV));
@@ -3972,17 +4123,22 @@ index 0000000000..fe5df4e79b
 +    f.projection = ViewSrg::m_projectionMatrix;
 +    f.inverseView = WorldToHost(ViewSrg::m_viewMatrixInverse);
 +    f.normal = f.worldNormal;
++    f.depth = IN.position.z;
++#if defined(PIPELINE_HAS_HOST_COPIES)
++    f.instanceData = GetHostInstanceData(SV);
++#endif
 +    HostFragmentShader(f, IN.varyings, params.m_hostBuffer);
++    s_hostDepth = f.depth;
 +    return f;
 +}
 +
 +#endif
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli
 new file mode 100644
-index 0000000000..47c6705bf1
+index 0000000000..9f9dff9255
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Hooks.azsli
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,132 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -3996,7 +4152,7 @@ index 0000000000..47c6705bf1
 +// The places where the host puts its own shader code. All matrices and vectors are in the space of the host: Y up, and looking along -Z
 +// in view space.
 +//
-+// The code cannot be compiled here. The host replaces the bodies of HostVertexShader and HostFragmentShader and the members of
++// The code cannot be compiled here. The host replaces the bodies of HostVertexShader, HostFragmentShader and HostLightShader and the members of
 +// HostVaryings in the HLSL that azslc makes of this file, so the names in this file have to stay the same.
 +
 +// What the vertex shader passes on to the fragment shader, besides the usual vertex data.
@@ -4016,6 +4172,7 @@ index 0000000000..47c6705bf1
 +    float4 instanceCustom;
 +    uint vertexId;
 +    uint instanceId;
++    uint instanceData;          // the value of the host for this object
 +    float time;
 +    float4x4 model;
 +    float4x4 view;
@@ -4039,6 +4196,7 @@ index 0000000000..47c6705bf1
 +    float4 color;
 +    float4 fragCoord;
 +    bool isFrontFace;
++    uint instanceData;          // the value of the host for this object
 +    float time;
 +    float4x4 model;
 +    float4x4 view;
@@ -4053,6 +4211,27 @@ index 0000000000..47c6705bf1
 +    float specular;
 +    float ambientOcclusion;
 +    float alpha;
++    float depth;                // only used by passes that write their own depth
++};
++
++// HostFragment::depth of this pixel, for the pixel shader of the pass.
++static float s_hostDepth;
++
++// The sum of the lights that the host has calculated for this pixel.
++static float3 s_hostDiffuse;
++static float3 s_hostSpecular;
++
++// One light on the surface that HostFragmentShader has prepared.
++struct HostLight
++{
++    float3 direction;           // to the light, in world space
++    float3 color;               // linear sRGB
++    float attenuation;          // by the distance, the cone and the shadow
++    bool isDirectional;
++    // Results in linear sRGB. They start with those of the previous lights.
++    float3 diffuse;             // still without the color of the surface
++    float3 specular;
++    bool isDone;                // false when the host has no light function, so that Atom does it
 +};
 +
 +// Only keeps every resource that the code of the host may use visible to both stages.
@@ -4086,6 +4265,11 @@ index 0000000000..47c6705bf1
 +void HostFragmentShader(inout HostFragment f, HostVaryings varyings, uint buffer)
 +{
 +    f.albedo = UseHostResources(buffer, f.uv).xyz;
++}
++
++void HostLightShader(inout HostLight light)
++{
++    light.isDone = false;
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli
 index 122d741903..af7f0d3aea 100644
@@ -8552,6 +8736,21 @@ index 5c5cc5fd6c..fd91a2a64a 100644
          };
  
          //! The SpecularReflectionsFeatureProcessorInterface provides an interface to the feature processor for code outside of Atom.
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/TransformService/TransformServiceFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/TransformService/TransformServiceFeatureProcessorInterface.h
+index 574c4c8cb5..d6afbf4a73 100644
+--- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/TransformService/TransformServiceFeatureProcessorInterface.h
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/TransformService/TransformServiceFeatureProcessorInterface.h
+@@ -38,6 +38,10 @@ namespace AZ
+             virtual AZ::Transform GetTransformForId(ObjectId) const = 0;
+             //! Gets the non-uniform scale for a given id. Id must be one reserved earlier.
+             virtual AZ::Vector3 GetNonUniformScaleForId(ObjectId id) const = 0;
++
++            //! Sets a value for the shaders of the host, see SceneSrg::GetHostInstanceData. It is 0 for a new id, stays the same when
++            //! the transform changes, and has to be below 2^24.
++            virtual void SetHostInstanceDataForId(ObjectId id, uint32_t value) = 0;
+         };
+     }
+ }
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
 new file mode 100644
 index 0000000000..c74d13129d
@@ -12934,7 +13133,7 @@ index 0000000000..fb230323f9
 +    };
 +} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp
-index ab3963571f..c20676cf61 100644
+index ab3963571f..30d630f3e7 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp
 @@ -50,6 +50,9 @@ namespace AZ
@@ -13070,7 +13269,15 @@ index ab3963571f..c20676cf61 100644
  
                      m_deviceBufferNeedsUpdate = false;
                      m_historyBufferNeedsUpdate = true;
-@@ -191,6 +254,13 @@ namespace AZ
+@@ -184,6 +247,7 @@ namespace AZ
+             {
+                 modelIndex = m_firstAvailableTransformIndex;
+                 m_firstAvailableTransformIndex = m_objectToWorldTransforms.at(m_firstAvailableTransformIndex).m_nextFreeSlot;
++                m_objectToWorldInverseTransposeTransforms.at(modelIndex).m_transform[HostInstanceDataElement] = 0.0f;
+             }
+             else
+             {
+@@ -191,6 +255,13 @@ namespace AZ
                  m_objectToWorldTransforms.emplace_back();
                  m_objectToWorldInverseTransposeTransforms.emplace_back();
                  m_objectToWorldHistoryTransforms.emplace_back();
@@ -13084,19 +13291,55 @@ index ab3963571f..c20676cf61 100644
              }
              return ObjectId(modelIndex);
          }
-@@ -242,6 +312,7 @@ namespace AZ
+@@ -241,7 +312,24 @@ namespace AZ
+                 }
                  // Shaders use only the 3x3 part, so fall back to identity normals when the transform is singular.
                  const auto inverseTranspose = inverse.has_value() ? inverse->GetTranspose3x3() : AZ::Matrix3x4::CreateIdentity();
-                 inverseTranspose.StoreToRowMajorFloat12(m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform);
+-                inverseTranspose.StoreToRowMajorFloat12(m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform);
++                float* normalTransform = m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform;
++                const float hostInstanceData = normalTransform[HostInstanceDataElement];
++                inverseTranspose.StoreToRowMajorFloat12(normalTransform);
++                normalTransform[HostInstanceDataElement] = hostInstanceData;
++                m_dirtyBlocks[id.GetIndex() / TransformsPerBlock] = 1;
++                m_deviceBufferNeedsUpdate = true;
++            }
++        }
++
++        void TransformServiceFeatureProcessor::SetHostInstanceDataForId(ObjectId id, uint32_t value)
++        {
++            AZ_Error("TransformServiceFeatureProcessor", m_isWriteable, "Transform data cannot be written to during this phase");
++            AZ_Error("TransformServiceFeatureProcessor", id.IsValid(), "Attempting to set a value for an invalid handle.");
++            AZ_Assert(value < (1u << 24), "The value does not fit exactly in a float");
++            if (id.IsValid())
++            {
++                m_objectToWorldInverseTransposeTransforms.at(id.GetIndex()).m_transform[HostInstanceDataElement] = static_cast<float>(value);
 +                m_dirtyBlocks[id.GetIndex() / TransformsPerBlock] = 1;
                  m_deviceBufferNeedsUpdate = true;
              }
          }
 diff --git a/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.h
-index 5f2c2d7f0d..c3fa43b83a 100644
+index 5f2c2d7f0d..c23922f940 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.h
-@@ -73,6 +73,10 @@ namespace AZ
+@@ -49,6 +49,7 @@ namespace AZ
+                 const AZ::Vector3& nonUniformScale = AZ::Vector3::CreateOne()) override;
+             AZ::Transform GetTransformForId(ObjectId id) const override;
+             AZ::Vector3 GetNonUniformScaleForId(ObjectId id) const override;
++            void SetHostInstanceDataForId(ObjectId id, uint32_t value) override;
+ 
+             //! Same as SetTransformForId above, but takes a name for the object (e.g. its asset hint).
+             //! The name is used only in diagnostic messages, e.g. when the transform cannot be inverted.
+@@ -64,6 +65,9 @@ namespace AZ
+                 uint32_t m_nextFreeSlot;
+             };
+ 
++            // The padding of the first row of a normal transform holds the value of the host, as a float.
++            static constexpr size_t HostInstanceDataElement = 3;
++
+             // Flag value for when the buffers have no empty spaces.
+             static const uint32_t NoAvailableTransformIndices = std::numeric_limits<uint32_t>::max();
+ 
+@@ -73,6 +77,10 @@ namespace AZ
              // Create the buffers if they don't exist. Otherwise, resize them if they are not large enough for the matrices
              void PrepareBuffers();
  
@@ -13107,7 +13350,7 @@ index 5f2c2d7f0d..c3fa43b83a 100644
              void UpdateSceneSrg(RPI::ShaderResourceGroup *sceneSrg);
  
              RPI::Scene::PrepareSceneSrgEvent::Handler m_updateSceneSrgHandler;
-@@ -91,6 +95,12 @@ namespace AZ
+@@ -91,6 +99,12 @@ namespace AZ
              static const size_t TransformValueSize = sizeof(decltype(m_objectToWorldTransforms)::value_type);
              static const size_t NormalValueSize = sizeof(decltype(m_objectToWorldInverseTransposeTransforms)::value_type);
  

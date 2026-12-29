@@ -38,6 +38,10 @@ namespace AZ
             virtual AZ::Transform GetTransformForId(ObjectId) const = 0;
             //! Gets the non-uniform scale for a given id. Id must be one reserved earlier.
             virtual AZ::Vector3 GetNonUniformScaleForId(ObjectId id) const = 0;
+
+            //! Sets a value for the shaders of the host, see SceneSrg::GetHostInstanceData. It is 0 for a new id, stays the same when
+            //! the transform changes, and has to be below 2^24.
+            virtual void SetHostInstanceDataForId(ObjectId id, uint32_t value) = 0;
         };
     }
 }

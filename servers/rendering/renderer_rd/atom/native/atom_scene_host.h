@@ -19,6 +19,7 @@
 #include <Atom/RPI.Reflect/Model/MorphTargetMetaAsset.h>
 #include <Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h>
 #include <Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h>
+#include <Atom/Feature/TransformService/TransformServiceFeatureProcessorInterface.h>
 #include <Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Culling.h>
 #include <Atom/RPI.Public/Image/StreamingImage.h>
@@ -168,6 +169,7 @@ private:
         float lodBias = 1.0f;
         uint32_t layers = 1;
         uint32_t flags = 0; // SPEED_ATOM_INSTANCE_*
+        uint32_t shaderData = 0;
         bool visible = true; // as asked by the host
         bool drawable = true; // false while the transform has no volume
         AZStd::vector<uint64_t> materials;
@@ -268,6 +270,7 @@ private:
 
     AZ::RPI::Scene* m_scene = nullptr;
     MeshFp* m_meshFp = nullptr;
+    AZ::Render::TransformServiceFeatureProcessorInterface* m_transformFp = nullptr;
     SkinFp* m_skinFp = nullptr;
     bool m_hasPendingSkins = false;
     DirectionalFp* m_directionalFp = nullptr;

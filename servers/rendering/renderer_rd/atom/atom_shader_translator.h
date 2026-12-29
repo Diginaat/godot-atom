@@ -38,6 +38,7 @@ struct AtomTranslatedShader {
 	String functions; // HLSL of both stages.
 	String vertex_body; // Of HostVertexShader.
 	String fragment_body; // Of HostFragmentShader.
+	String light_body; // Of HostLightShader. Empty when the shader has no light().
 
 	// The values of a material: Godot's uniform block, followed by a bindless index of 4 bytes per texture.
 	HashMap<StringName, ShaderLanguage::ShaderNode::Uniform> uniforms;

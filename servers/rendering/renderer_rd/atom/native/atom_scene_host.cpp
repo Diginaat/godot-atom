@@ -74,6 +74,8 @@ namespace
     // And every material with a shader of the host as a copy of this one.
     constexpr const char* kHostShaderMaterialPath = "materials/hostshader.azmaterial";
     constexpr uint32_t kMaxHostValues = 1024 * 1024;
+    constexpr uint32_t kMaxSharedHostValues = 64 * 1024 * 1024; // also has the values of single instances
+    constexpr uint32_t kMaxShaderData = (1u << 24) - 1;
     constexpr uint32_t kMaxHostTextures = 256;
 
     constexpr uint32_t kMinSkySize = 32; // leaves a texel in the roughest mip
@@ -649,6 +651,7 @@ bool SceneHost::Init(RPI::Scene& scene, std::string& error)
 {
     m_scene = &scene;
     m_meshFp = scene.GetFeatureProcessor<MeshFp>();
+    m_transformFp = scene.GetFeatureProcessor<Render::TransformServiceFeatureProcessorInterface>();
     m_directionalFp = scene.GetFeatureProcessor<DirectionalFp>();
     m_pointFp = scene.GetFeatureProcessor<PointFp>();
     m_diskFp = scene.GetFeatureProcessor<DiskFp>();
@@ -664,7 +667,7 @@ bool SceneHost::Init(RPI::Scene& scene, std::string& error)
     auto* postFp = scene.GetFeatureProcessor<Render::PostProcessFeatureProcessorInterface>();
     // The producer keeps its settings under the same id.
     m_postSettings = postFp ? postFp->GetOrCreateSettingsInterface(EntityId(1)) : nullptr;
-    if (!m_meshFp || !m_skinFp || !m_directionalFp || !m_pointFp || !m_diskFp || !m_quadFp || !m_iblFp || !m_skyFp || !m_displayMapperFp || !m_reflectionsFp ||
+    if (!m_meshFp || !m_transformFp || !m_skinFp || !m_directionalFp || !m_pointFp || !m_diskFp || !m_quadFp || !m_iblFp || !m_skyFp || !m_displayMapperFp || !m_reflectionsFp ||
         !m_probeFp || !m_fogFp || !m_atmosphereFp || !m_postSettings)
     {
         error = "a feature processor needed by the host scene is not available";
@@ -919,6 +922,18 @@ Data::Instance<RPI::Material> SceneHost::CopySimilarMaterial(const SpeedAtomScen
     return RPI::Material::CreateCopy(source->second.material);
 }
 
+// Which kinds of light reach a material.
+static void ApplyLighting(RPI::Material& material, uint32_t flags)
+{
+    const bool lit = (flags & SPEED_ATOM_MATERIAL_UNSHADED) == 0;
+    for (const char* name : { "general.enableDirectionalLights", "general.enablePunctualLights", "general.enableAreaLights" })
+    {
+        SetProperty<bool>(material, name, lit);
+    }
+    SetProperty<bool>(material, "general.enableIBL", lit && (flags & SPEED_ATOM_MATERIAL_NO_AMBIENT) == 0);
+    SetProperty<bool>(material, "general.enableShadows", (flags & SPEED_ATOM_MATERIAL_NO_RECEIVED_SHADOWS) == 0);
+}
+
 void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtomSceneMaterial& desc)
 {
     const auto setTexture = [&](const char* mapName, const char* useName, uint64_t id)
@@ -962,10 +977,7 @@ void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtom
         SetProperty<Color>(material, "emissive.color", Color(emission[0] / strength, emission[1] / strength, emission[2] / strength, 1.0f));
     }
     setTexture("emissive.textureMap", "emissive.useTexture", unshaded ? desc.base_color_texture : desc.emission_texture);
-    for (const char* name : { "general.enableDirectionalLights", "general.enablePunctualLights", "general.enableAreaLights", "general.enableIBL" })
-    {
-        SetProperty<bool>(material, name, !unshaded);
-    }
+    ApplyLighting(material, desc.flags);
 
     // Godot's alpha fades everything out. Without a source for it in the surface this is a pane of glass, which keeps its reflections.
     const bool fades = unshaded || desc.base_color_texture != 0 || (desc.flags & SPEED_ATOM_MATERIAL_VERTEX_COLOR) != 0;
@@ -1156,7 +1168,7 @@ void SceneHost::RemoveShader(uint64_t id)
 
 SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint32_t valuesSize)
 {
-    if (!std::isfinite(time) || !values || valuesSize < 16 || valuesSize % 4 != 0 || valuesSize > kMaxHostValues)
+    if (!std::isfinite(time) || !values || valuesSize < 16 || valuesSize % 4 != 0 || valuesSize > kMaxSharedHostValues)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid values for shaders");
     }
@@ -1208,10 +1220,7 @@ bool SceneHost::ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMateri
     SetEnumProperty(material, "opacity.mode",
         desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT ? "Cutout" : (desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED ? "Blended" : "Opaque"));
     SetProperty<bool>(material, "general.doubleSided", (desc.flags & SPEED_ATOM_MATERIAL_DOUBLE_SIDED) != 0);
-    for (const char* name : { "general.enableDirectionalLights", "general.enablePunctualLights", "general.enableAreaLights", "general.enableIBL" })
-    {
-        SetProperty<bool>(material, name, (desc.flags & SPEED_ATOM_MATERIAL_UNSHADED) == 0);
-    }
+    ApplyLighting(material, desc.flags);
     return true;
 }
 
@@ -1680,6 +1689,7 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
         }
         entry.handle = m_meshFp->AcquireMesh(descriptor);
         m_meshFp->SetLightingChannelMask(entry.handle, entry.layers);
+        m_transformFp->SetHostInstanceDataForId(m_meshFp->GetObjectId(entry.handle), entry.shaderData);
         ApplyLods(entry, mesh->second);
         entry.meshVersion = mesh->second.version;
         entry.mirrored = mirrored;
@@ -1756,7 +1766,7 @@ static SpeedAtomStatus CheckPose(const SpeedAtomScenePose& pose)
 SpeedAtomStatus SceneHost::CheckInstance(const SpeedAtomSceneInstance& object) const
 {
     if (object.material_count > kMaxSurfaces || (object.material_count > 0 && !object.materials) || !AllFinite(object.transform, 12) ||
-        !AllFinite(&object.lod_bias, 1) || object.lod_bias <= 0.0f || object.reserved != 0)
+        !AllFinite(&object.lod_bias, 1) || object.lod_bias <= 0.0f || object.shader_data > kMaxShaderData)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid instance description");
     }
@@ -1779,6 +1789,14 @@ SpeedAtomStatus SceneHost::UpdateInstance(
         ReleaseInstanceMesh(entry);
         entry.layers = object.layers;
         entry.flags = object.flags;
+    }
+    if (entry.shaderData != object.shader_data)
+    {
+        entry.shaderData = object.shader_data;
+        if (entry.handle.IsValid())
+        {
+            m_transformFp->SetHostInstanceDataForId(m_meshFp->GetObjectId(entry.handle), entry.shaderData);
+        }
     }
     const bool materialsChanged = materials != entry.materials;
     const bool biasChanged = entry.lodBias != lodBias;

@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 19u
+#define SPEED_ATOM_SCENE_VERSION 20u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -83,6 +83,8 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_MULTIPLY 0x20u
 #define SPEED_ATOM_MATERIAL_NO_DEPTH_TEST 0x40u /* also visible behind other objects */
 #define SPEED_ATOM_MATERIAL_READS_SCREEN 0x80u /* its shader reads the image, depth or normals of the opaque objects */
+#define SPEED_ATOM_MATERIAL_NO_AMBIENT 0x100u /* not lit by the sky, ambient light and reflections */
+#define SPEED_ATOM_MATERIAL_NO_RECEIVED_SHADOWS 0x200u
 
 /* One of the shaders of Atom's HostShader material type, with the code of the host in it. DXIL; the offsets are pairs of a
  * specialization constant and its place in the code. */
@@ -204,7 +206,7 @@ typedef struct SpeedAtomSceneInstance {
     uint32_t layers;   /* lit by the lights that have one of these bits too */
     const SpeedAtomScenePose* pose; /* NULL = no skeleton or blend shapes. Ignored for copies and rigid meshes */
     uint32_t flags;    /* SPEED_ATOM_INSTANCE_* */
-    uint32_t reserved; /* 0 */
+    uint32_t shader_data; /* for the shaders of the host: HostVertex::instanceData. Below 2^24 */
 } SpeedAtomSceneInstance;
 
 #define SPEED_ATOM_SCENE_MAX_COPIES 1048576u

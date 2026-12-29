@@ -199,6 +199,7 @@ class AtomScene {
 		uint32_t shape_count = 0;
 		uint32_t layers = 0;
 		uint32_t flags = 0;
+		uint32_t shader_data = 0;
 		bool only_transform = false; // Nothing but the transform has to be sent when it moves.
 	};
 
