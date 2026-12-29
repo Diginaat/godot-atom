@@ -3029,13 +3029,8 @@ namespace AZ
                     for (const ModelDataInstance::PostCullingInstanceData& postCullingData : postCullingInstanceDataList)
                     {
                         // If mesh instancing is enabled, get the draw packet from the MeshInstanceManager
-                        const RHI::DrawPacket* rhiDrawPacket = postCullingData.m_instanceGroupHandle->m_drawPacket.GetRHIDrawPacket();
-
-                        if (rhiDrawPacket)
-                        {
-                            // OR-together all the drawListMasks (so we know which views to cull against)
-                            cullData.m_drawListMask |= rhiDrawPacket->GetDrawListMask();
-                        }
+                        // OR-together all the drawListMasks (so we know which views to cull against)
+                        cullData.m_drawListMask |= postCullingData.m_instanceGroupHandle->m_cullMask;
 
                         // Set the user data for the cullable lod to reference the intance group handles for the lod
                         lod.m_visibleObjectUserData = static_cast<void*>(&m_postCullingInstanceDataByLod[lodIndex + m_lodBias]);
@@ -3242,6 +3237,7 @@ namespace AZ
                 handler.Disconnect();
             }
             handler.Connect(m_meshDrawPacketUpdatedEvent);
+            s_hasDrawPacketHandlers = true;
         }
 
     } // namespace Render

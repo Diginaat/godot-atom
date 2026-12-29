@@ -75,6 +75,10 @@ namespace AZ::Render
         // flag shader option flags which are in use
         uint32_t m_shaderOptionFlagMask = 0;
 
+        // The views that can see the objects of this group: the draw lists of the draw packet, and always the one for motion.
+        // Otherwise the first object that moves would change the culling data of all objects of this group.
+        RHI::DrawListMask m_cullMask;
+
         // Update mesh draw packet
         // Return true if DrawPacket was rebuilt
         bool UpdateDrawPacket(const RPI::Scene& parentScene, bool forceUpdate);

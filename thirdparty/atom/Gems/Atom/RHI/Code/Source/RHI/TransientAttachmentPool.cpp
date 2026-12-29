@@ -155,7 +155,8 @@ namespace AZ::RHI
             image->SetDescriptor(deviceImage->GetDescriptor());
             image->Init(image->GetDeviceMask() | MultiDevice::DeviceMask(1 << deviceIndex));
 
-            if (const auto& name = image->GetName(); !name.IsEmpty())
+            // Naming a resource is slow, and this image usually still has its name from the last frame.
+            if (const auto& name = image->GetName(); !name.IsEmpty() && deviceImage->GetName() != name)
             {
                 image->m_deviceObjects[deviceIndex]->SetName(name);
             }
@@ -219,7 +220,7 @@ namespace AZ::RHI
             buffer->SetDescriptor(deviceBuffer->GetDescriptor());
             buffer->Init(buffer->GetDeviceMask() | MultiDevice::DeviceMask(1 << deviceIndex));
 
-            if (const auto& name = buffer->GetName(); !name.IsEmpty())
+            if (const auto& name = buffer->GetName(); !name.IsEmpty() && deviceBuffer->GetName() != name)
             {
                 buffer->m_deviceObjects[deviceIndex]->SetName(name);
             }

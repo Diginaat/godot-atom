@@ -4343,7 +4343,7 @@ index 00d45e380e..911991e7eb 100644
              RHI::ShaderInputNameIndex m_fallbackPBRMaterialIndex = "m_fallbackPBRMaterial";
              RHI::ShaderInputNameIndex m_nullCubeMapIndex = "m_nullCubeMapIndex";
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-index 287b104b37..77c9b2e5ff 100644
+index 287b104b37..60114fd6d2 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 @@ -195,11 +195,12 @@ namespace AZ
@@ -5417,7 +5417,23 @@ index 287b104b37..77c9b2e5ff 100644
                          }
                      }
                  }
-@@ -2749,7 +3043,7 @@ namespace AZ
+@@ -2735,13 +3029,8 @@ namespace AZ
+                     for (const ModelDataInstance::PostCullingInstanceData& postCullingData : postCullingInstanceDataList)
+                     {
+                         // If mesh instancing is enabled, get the draw packet from the MeshInstanceManager
+-                        const RHI::DrawPacket* rhiDrawPacket = postCullingData.m_instanceGroupHandle->m_drawPacket.GetRHIDrawPacket();
+-
+-                        if (rhiDrawPacket)
+-                        {
+-                            // OR-together all the drawListMasks (so we know which views to cull against)
+-                            cullData.m_drawListMask |= rhiDrawPacket->GetDrawListMask();
+-                        }
++                        // OR-together all the drawListMasks (so we know which views to cull against)
++                        cullData.m_drawListMask |= postCullingData.m_instanceGroupHandle->m_cullMask;
+ 
+                         // Set the user data for the cullable lod to reference the intance group handles for the lod
+                         lod.m_visibleObjectUserData = static_cast<void*>(&m_postCullingInstanceDataByLod[lodIndex + m_lodBias]);
+@@ -2749,7 +3038,7 @@ namespace AZ
                  }
              }
  
@@ -5426,7 +5442,7 @@ index 287b104b37..77c9b2e5ff 100644
              if (m_descriptor.m_excludeFromReflectionCubeMaps)
              {
                  cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -2779,6 +3073,8 @@ namespace AZ
+@@ -2779,6 +3068,8 @@ namespace AZ
              localAabb.GetTransformedAabb(localToWorld).GetAsSphere(center, radius);
  
              m_cullable.m_lodData.m_lodSelectionRadius = 0.5f*localAabb.GetExtents().GetMaxElement();
@@ -5435,7 +5451,7 @@ index 287b104b37..77c9b2e5ff 100644
  
              m_cullable.m_cullData.m_boundingSphere = Sphere(center, radius);
              m_cullable.m_cullData.m_boundingObb = localAabb.GetTransformedObb(localToWorld);
-@@ -2872,8 +3168,8 @@ namespace AZ
+@@ -2872,8 +3163,8 @@ namespace AZ
                  objectSrg->Compile();
              }
  
@@ -5446,7 +5462,7 @@ index 287b104b37..77c9b2e5ff 100644
          }
  
          bool ModelDataInstance::MaterialRequiresForwardPassIblSpecular(Data::Instance<RPI::Material> material) const
-@@ -2909,7 +3205,12 @@ namespace AZ
+@@ -2909,7 +3200,12 @@ namespace AZ
  
          void ModelDataInstance::SetVisible(bool isVisible)
          {
@@ -5459,7 +5475,7 @@ index 287b104b37..77c9b2e5ff 100644
              m_cullable.m_isHidden = !isVisible;
          }
  
-@@ -2930,6 +3231,7 @@ namespace AZ
+@@ -2930,6 +3226,7 @@ namespace AZ
          {
              // When the drawpacket is updated, the cullable must be rebuilt to use the latest draw packet
              m_flags.m_cullableNeedsRebuild = true;
@@ -5467,11 +5483,32 @@ index 287b104b37..77c9b2e5ff 100644
              m_meshDrawPacketUpdatedEvent.Signal(*this, lodIndex, meshIndex, meshDrawPacket);
          }
  
+@@ -2940,6 +3237,7 @@ namespace AZ
+                 handler.Disconnect();
+             }
+             handler.Connect(m_meshDrawPacketUpdatedEvent);
++            s_hasDrawPacketHandlers = true;
+         }
+ 
+     } // namespace Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
-index 4635310549..a16b86d5d3 100644
+index 4635310549..222cb61ab9 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
-@@ -186,6 +186,7 @@ namespace AZ
+@@ -89,6 +89,12 @@ namespace AZ
+             void HandleDrawPacketUpdate(uint32_t lodIndex, uint32_t meshIndex, RPI::MeshDrawPacket& meshDrawPacket) override;
+             void ConnectMeshDrawPacketUpdatedHandler(MeshDrawPacketUpdatedEvent::Handler& handler) override;
+ 
++            // Whether ConnectMeshDrawPacketUpdatedHandler was ever used, for any object
++            static bool HasDrawPacketHandlers()
++            {
++                return s_hasDrawPacketHandlers;
++            }
++
+             CustomMaterialInfo GetCustomMaterialWithFallback(const CustomMaterialId& id) const override;
+ 
+         private:
+@@ -186,6 +192,7 @@ namespace AZ
              RPI::Scene* m_scene = nullptr;
              RHI::DrawItemSortKey m_sortKey = 0;
              uint32_t m_lightingChannelMask = 1;
@@ -5479,7 +5516,7 @@ index 4635310549..a16b86d5d3 100644
  
              TransformServiceFeatureProcessorInterface::ObjectId m_objectId;
              AZ::Uuid m_rayTracingUuid;
-@@ -208,6 +209,18 @@ namespace AZ
+@@ -208,6 +215,20 @@ namespace AZ
                  bool m_hasRayTracingReflectionProbe : 1;
                  bool m_keepBufferAssetsInMemory : 1;            // If true, we need to keep BufferAssets referenced by ModelAsset stay in memory. This is needed when editor use RayIntersection
              } m_flags;
@@ -5495,10 +5532,12 @@ index 4635310549..a16b86d5d3 100644
 +                s_updateRequests.fetch_add(1, AZStd::memory_order_relaxed);
 +            }
 +            static inline AZStd::atomic<uint32_t> s_updateRequests{ 1 };
++
++            static inline AZStd::atomic<bool> s_hasDrawPacketHandlers{ false };
          }; //class ModelDataInstance
  
          //! This feature processor handles static and dynamic non-skinned meshes.
-@@ -274,6 +287,7 @@ namespace AZ
+@@ -274,6 +295,7 @@ namespace AZ
              RHI::DrawItemSortKey GetSortKey(const MeshHandle& meshHandle) const override;
  
              void SetLightingChannelMask(const MeshHandle& meshHandle, uint32_t lightingChannelMask) override;
@@ -5506,7 +5545,7 @@ index 4635310549..a16b86d5d3 100644
              uint32_t GetLightingChannelMask(const MeshHandle& meshHandle) const override;
  
              void SetMeshLodConfiguration(const MeshHandle& meshHandle, const RPI::Cullable::LodConfiguration& meshLodConfig) override;
-@@ -348,10 +362,17 @@ namespace AZ
+@@ -348,10 +370,17 @@ namespace AZ
              void ExecuteCombinedJobQueue(AZStd::span<Job*> initQueue, AZStd::span<Job*> updateCullingQueue, Job* parentJob);
              
              
@@ -5527,7 +5566,7 @@ index 4635310549..a16b86d5d3 100644
              void UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view);
  
              // Helper function for BuildDispatchDrawItemList()
-@@ -362,6 +383,12 @@ namespace AZ
+@@ -362,6 +391,12 @@ namespace AZ
              AZStd::concurrency_checker m_meshDataChecker;
              StableDynamicArray<ModelDataInstance> m_modelData;
  
@@ -5540,7 +5579,7 @@ index 4635310549..a16b86d5d3 100644
              MeshInstanceManager m_meshInstanceManager;
              MeshInfoManager m_meshInfoManager;
              FallbackPBR::MaterialManager m_fallbackMaterialManager;
-@@ -373,11 +400,6 @@ namespace AZ
+@@ -373,11 +408,6 @@ namespace AZ
                  ModelDataInstance::InstanceGroupHandle m_instanceGroupHandle;
                  float m_depth = 0.0f;
                  TransformServiceFeatureProcessorInterface::ObjectId m_objectId;
@@ -5552,7 +5591,7 @@ index 4635310549..a16b86d5d3 100644
              };
  
              // An InstanceGroupBucket represents all of the instance groups from a single page in the MeshInstanceManager
-@@ -388,12 +410,14 @@ namespace AZ
+@@ -388,12 +418,14 @@ namespace AZ
              {
                  AZStd::atomic<uint32_t> m_currentElementIndex{};
                  AZStd::vector<SortInstanceData> m_sortInstanceData{};
@@ -5567,7 +5606,7 @@ index 4635310549..a16b86d5d3 100644
                  {
                  }
  
-@@ -401,6 +425,7 @@ namespace AZ
+@@ -401,6 +433,7 @@ namespace AZ
                  {
                      m_currentElementIndex = rhs.m_currentElementIndex.load();
                      m_sortInstanceData = rhs.m_sortInstanceData;
@@ -5575,7 +5614,7 @@ index 4635310549..a16b86d5d3 100644
                  }
              };
              
-@@ -416,6 +441,11 @@ namespace AZ
+@@ -416,6 +449,11 @@ namespace AZ
              RPI::MeshDrawPacketLods m_emptyDrawPacketLods;
              RHI::Ptr<FlagRegistry> m_flagRegistry = nullptr;
              AZ::RHI::Handle<uint32_t> m_meshMovedFlag;
@@ -5620,8 +5659,51 @@ index 57c5c269f3..2cf763411f 100644
              return h;
          }
      };
+diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.cpp
+index 87b7a2e1cb..b622de732c 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.cpp
+@@ -8,6 +8,8 @@
+ 
+ #include <Mesh/MeshFeatureProcessor.h>
+ #include <Mesh/MeshInstanceGroupList.h>
++#include <Atom/Feature/Mesh/MeshCommon.h>
++#include <Atom/RHI/RHISystemInterface.h>
+ #include <AzCore/std/numeric.h>
+ #include <Atom/RPI.Public/Shader/ShaderResourceGroup.h>
+ 
+@@ -19,9 +21,27 @@ namespace AZ::Render
+         {
+             // Clear any cached draw packets, since they need to be re-created
+             m_perViewDrawPackets.clear();
+-            for (auto modelDataInstance : m_associatedInstances)
++
++            RHI::DrawListMask cullMask;
++            if (const RHI::DrawPacket* drawPacket = m_drawPacket.GetRHIDrawPacket())
++            {
++                cullMask = drawPacket->GetDrawListMask();
++                const RHI::DrawListTag motionTag =
++                    RHI::RHISystemInterface::Get()->GetDrawListTagRegistry()->FindTag(MeshCommon::MotionDrawListTagName);
++                if (motionTag.IsValid())
++                {
++                    cullMask.set(motionTag.GetIndex());
++                }
++            }
++
++            // A group can have many thousands of objects, so only visit them when it matters to them.
++            if (cullMask != m_cullMask || ModelDataInstance::HasDrawPacketHandlers())
+             {
+-                modelDataInstance->HandleDrawPacketUpdate(m_key.m_lodIndex, m_key.m_meshIndex, m_drawPacket);
++                m_cullMask = cullMask;
++                for (auto modelDataInstance : m_associatedInstances)
++                {
++                    modelDataInstance->HandleDrawPacketUpdate(m_key.m_lodIndex, m_key.m_meshIndex, m_drawPacket);
++                }
+             }
+             return true;
+         }
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.h b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.h
-index ac014e4ef7..c77f9dd02c 100644
+index ac014e4ef7..0d12d1c9d0 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshInstanceGroupList.h
 @@ -20,6 +20,13 @@ namespace AZ::Render
@@ -5648,6 +5730,17 @@ index ac014e4ef7..c77f9dd02c 100644
          // If the group is transparent, sort depth in reverse
          bool m_isTransparent = false;
  
+@@ -65,6 +75,10 @@ namespace AZ::Render
+         // flag shader option flags which are in use
+         uint32_t m_shaderOptionFlagMask = 0;
+ 
++        // The views that can see the objects of this group: the draw lists of the draw packet, and always the one for motion.
++        // Otherwise the first object that moves would change the culling data of all objects of this group.
++        RHI::DrawListMask m_cullMask;
++
+         // Update mesh draw packet
+         // Return true if DrawPacket was rebuilt
+         bool UpdateDrawPacket(const RPI::Scene& parentScene, bool forceUpdate);
 diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcess/DepthOfField/DepthOfFieldSettings.cpp b/Gems/Atom/Feature/Common/Code/Source/PostProcess/DepthOfField/DepthOfFieldSettings.cpp
 index 982bb68c24..3462bec551 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/PostProcess/DepthOfField/DepthOfFieldSettings.cpp
@@ -6782,6 +6875,29 @@ index eaeb5b309b..ab8bd2ccfa 100644
                  }
  
                  return result;
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/TransientAttachmentPool.cpp b/Gems/Atom/RHI/Code/Source/RHI/TransientAttachmentPool.cpp
+index 742f5e2a4b..0695b03819 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/TransientAttachmentPool.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/TransientAttachmentPool.cpp
+@@ -155,7 +155,8 @@ namespace AZ::RHI
+             image->SetDescriptor(deviceImage->GetDescriptor());
+             image->Init(image->GetDeviceMask() | MultiDevice::DeviceMask(1 << deviceIndex));
+ 
+-            if (const auto& name = image->GetName(); !name.IsEmpty())
++            // Naming a resource is slow, and this image usually still has its name from the last frame.
++            if (const auto& name = image->GetName(); !name.IsEmpty() && deviceImage->GetName() != name)
+             {
+                 image->m_deviceObjects[deviceIndex]->SetName(name);
+             }
+@@ -219,7 +220,7 @@ namespace AZ::RHI
+             buffer->SetDescriptor(deviceBuffer->GetDescriptor());
+             buffer->Init(buffer->GetDeviceMask() | MultiDevice::DeviceMask(1 << deviceIndex));
+ 
+-            if (const auto& name = buffer->GetName(); !name.IsEmpty())
++            if (const auto& name = buffer->GetName(); !name.IsEmpty() && deviceBuffer->GetName() != name)
+             {
+                 buffer->m_deviceObjects[deviceIndex]->SetName(name);
+             }
 diff --git a/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp b/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp
 index d7bd3a9d69..e73ae7d34b 100644
 --- a/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp

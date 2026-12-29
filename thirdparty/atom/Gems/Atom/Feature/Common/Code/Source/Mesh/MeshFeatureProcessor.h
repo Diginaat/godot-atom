@@ -89,6 +89,12 @@ namespace AZ
             void HandleDrawPacketUpdate(uint32_t lodIndex, uint32_t meshIndex, RPI::MeshDrawPacket& meshDrawPacket) override;
             void ConnectMeshDrawPacketUpdatedHandler(MeshDrawPacketUpdatedEvent::Handler& handler) override;
 
+            // Whether ConnectMeshDrawPacketUpdatedHandler was ever used, for any object
+            static bool HasDrawPacketHandlers()
+            {
+                return s_hasDrawPacketHandlers;
+            }
+
             CustomMaterialInfo GetCustomMaterialWithFallback(const CustomMaterialId& id) const override;
 
         private:
@@ -221,6 +227,8 @@ namespace AZ
                 s_updateRequests.fetch_add(1, AZStd::memory_order_relaxed);
             }
             static inline AZStd::atomic<uint32_t> s_updateRequests{ 1 };
+
+            static inline AZStd::atomic<bool> s_hasDrawPacketHandlers{ false };
         }; //class ModelDataInstance
 
         //! This feature processor handles static and dynamic non-skinned meshes.

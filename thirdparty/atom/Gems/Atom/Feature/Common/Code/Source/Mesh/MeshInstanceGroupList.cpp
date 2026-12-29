@@ -8,6 +8,8 @@
 
 #include <Mesh/MeshFeatureProcessor.h>
 #include <Mesh/MeshInstanceGroupList.h>
+#include <Atom/Feature/Mesh/MeshCommon.h>
+#include <Atom/RHI/RHISystemInterface.h>
 #include <AzCore/std/numeric.h>
 #include <Atom/RPI.Public/Shader/ShaderResourceGroup.h>
 
@@ -19,9 +21,27 @@ namespace AZ::Render
         {
             // Clear any cached draw packets, since they need to be re-created
             m_perViewDrawPackets.clear();
-            for (auto modelDataInstance : m_associatedInstances)
+
+            RHI::DrawListMask cullMask;
+            if (const RHI::DrawPacket* drawPacket = m_drawPacket.GetRHIDrawPacket())
             {
-                modelDataInstance->HandleDrawPacketUpdate(m_key.m_lodIndex, m_key.m_meshIndex, m_drawPacket);
+                cullMask = drawPacket->GetDrawListMask();
+                const RHI::DrawListTag motionTag =
+                    RHI::RHISystemInterface::Get()->GetDrawListTagRegistry()->FindTag(MeshCommon::MotionDrawListTagName);
+                if (motionTag.IsValid())
+                {
+                    cullMask.set(motionTag.GetIndex());
+                }
+            }
+
+            // A group can have many thousands of objects, so only visit them when it matters to them.
+            if (cullMask != m_cullMask || ModelDataInstance::HasDrawPacketHandlers())
+            {
+                m_cullMask = cullMask;
+                for (auto modelDataInstance : m_associatedInstances)
+                {
+                    modelDataInstance->HandleDrawPacketUpdate(m_key.m_lodIndex, m_key.m_meshIndex, m_drawPacket);
+                }
             }
             return true;
         }
