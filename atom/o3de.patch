@@ -4701,10 +4701,10 @@ index 0000000000..258a13b67d
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
 new file mode 100644
-index 0000000000..e0ffd75e93
+index 0000000000..183c5b296c
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,148 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -4723,6 +4723,91 @@ index 0000000000..e0ffd75e93
 +
 +#include <Atom/Features/ColorManagement/TransformColor.azsli>
 +
++struct HostLightSum
++{
++    float4 m_ambient;    // rgb is multiplied by alpha
++    float4 m_reflection; // rgb is multiplied by alpha
++    float m_weight;
++};
++
++// How well the surface in this pixel of the previous frame matches a surface with this distance along the view, 0 to 1.
++// Returns -1 for a pixel without a surface.
++float GetHostLightMatch(int2 pixel, float viewDistance, float3 normalWS, float distanceFalloff)
++{
++    const float4 surface = PassSrg::m_hostLight.Load(int4(pixel, 2, 0));
++    if (surface.w <= 0.0f)
++    {
++        return -1.0f;
++    }
++    const float3 normal = float3(surface.x, -surface.z, surface.y); // the host has Y up
++    return exp(-abs(surface.w - viewDistance) / viewDistance * distanceFalloff) * pow(saturate(dot(normal, normalWS)), 8.0f);
++}
++
++void AddHostLight(int2 pixel, float weight, inout HostLightSum sum)
++{
++    const float4 ambient = PassSrg::m_hostLight.Load(int4(pixel, 0, 0));
++    const float4 reflection = PassSrg::m_hostLight.Load(int4(pixel, 1, 0));
++    sum.m_ambient += float4(ambient.rgb * ambient.a, ambient.a) * weight;
++    sum.m_reflection += float4(reflection.rgb * reflection.a, reflection.a) * weight;
++    sum.m_weight += weight;
++}
++
++// Adds the light of the four pixels around a position in the previous frame. Returns how well their surfaces match.
++float AddHostLightAt(float4 clip, float3 normalWS, int2 size, float mismatchWeight, inout HostLightSum sum)
++{
++    // What was outside the previous image gets the light at its edge.
++    const float2 center = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) * size - 0.5f;
++    const int2 first = int2(floor(center));
++    const float2 blend = center - first;
++    float match = 0.0f;
++    for (int i = 0; i < 4; ++i)
++    {
++        const int2 offset = int2(i & 1, i >> 1);
++        const int2 pixel = clamp(first + offset, int2(0, 0), size - 1);
++        const float pixelMatch = GetHostLightMatch(pixel, clip.w, normalWS, 40.0f);
++        if (pixelMatch < 0.0f)
++        {
++            continue;
++        }
++        const float2 bilinear = lerp(1.0f - blend, blend, float2(offset));
++        AddHostLight(pixel, (bilinear.x * bilinear.y + 0.001f) * (pixelMatch + mismatchWeight), sum);
++        match += bilinear.x * bilinear.y * pixelMatch;
++    }
++    return match;
++}
++
++// Adds the light of the nearest pixels around a position in the previous frame that show a similar surface.
++void AddHostLightAround(float4 clip, float3 normalWS, int2 size, inout HostLightSum sum)
++{
++    static const float2 Directions[8] = { float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f),
++        float2(0.7f, 0.7f), float2(-0.7f, 0.7f), float2(0.7f, -0.7f), float2(-0.7f, -0.7f) };
++    const float2 center = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) * size;
++    float radius = size.y * 0.008f;
++    for (int ring = 0; ring < 5; ++ring)
++    {
++        float match = 0.0f;
++        for (int i = 0; i < 8; ++i)
++        {
++            const int2 pixel = int2(floor(center + Directions[i] * radius));
++            if (any(pixel < int2(0, 0)) || any(pixel >= size))
++            {
++                continue;
++            }
++            const float pixelMatch = GetHostLightMatch(pixel, clip.w, normalWS, 10.0f);
++            if (pixelMatch > 0.1f)
++            {
++                AddHostLight(pixel, pixelMatch, sum);
++                match += pixelMatch;
++            }
++        }
++        if (match > 0.5f)
++        {
++            return;
++        }
++        radius *= 2.0f;
++    }
++}
++
 +// Finds the surface at this position in the previous frame. Returns light that is already multiplied by its alpha.
 +void SampleHostLight(float3 positionWS, float3 normalWS, out float4 ambient, out float4 reflection)
 +{
@@ -4740,37 +4825,30 @@ index 0000000000..e0ffd75e93
 +    uint width, height, layers;
 +    PassSrg::m_hostLight.GetDimensions(width, height, layers);
 +    const int2 size = int2(width, height);
-+    // What was outside the previous image gets the light at its edge.
-+    const float2 uv = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f);
-+    const float2 center = uv * size - 0.5f;
-+    const int2 first = int2(floor(center));
-+    const float2 blend = center - first;
-+    float total = 0.0f;
-+    for (int i = 0; i < 4; ++i)
++    // Light of another surface is better than none, which would show the sky inside a building.
++    const float MismatchWeight = 0.0001f;
++    const float EnoughMatch = 0.05f;
++    HostLightSum sum = (HostLightSum)0;
++    if (AddHostLightAt(clip, normalWS, size, MismatchWeight, sum) < EnoughMatch)
 +    {
-+        const int2 offset = int2(i & 1, i >> 1);
-+        const int2 pixel = clamp(first + offset, int2(0, 0), size - 1);
-+        const float4 surface = PassSrg::m_hostLight.Load(int4(pixel, 2, 0));
-+        if (surface.w <= 0.0f)
++        // Something else was in front of this surface. Its light would stay behind as a ghost of it.
++        HostLightSum other = (HostLightSum)0;
++        // An object that moves along with the camera, like a weapon, was at the same place in the image.
++        const float4 currentClip = mul(ViewSrg::m_viewProjectionMatrix, float4(positionWS, 1.0f));
++        if (currentClip.w <= 0.0f || AddHostLightAt(currentClip, normalWS, size, 0.0f, other) < EnoughMatch)
 +        {
-+            continue;
++            other = (HostLightSum)0;
++            AddHostLightAround(clip, normalWS, size, other);
 +        }
-+        const float3 normal = float3(surface.x, -surface.z, surface.y); // the host has Y up
-+        const float2 bilinear = lerp(1.0f - blend, blend, float2(offset));
-+        const float distanceWeight = exp(-abs(surface.w - clip.w) / clip.w * 40.0f);
-+        const float normalWeight = pow(saturate(dot(normal, normalWS)), 8.0f);
-+        // Light of another surface is better than none, which would show the sky inside a building.
-+        const float weight = (bilinear.x * bilinear.y + 0.001f) * (distanceWeight * normalWeight + 0.0001f);
-+        const float4 ambientSample = PassSrg::m_hostLight.Load(int4(pixel, 0, 0));
-+        const float4 reflectionSample = PassSrg::m_hostLight.Load(int4(pixel, 1, 0));
-+        ambient += float4(ambientSample.rgb * ambientSample.a, ambientSample.a) * weight;
-+        reflection += float4(reflectionSample.rgb * reflectionSample.a, reflectionSample.a) * weight;
-+        total += weight;
++        if (other.m_weight > 0.0f)
++        {
++            sum = other;
++        }
 +    }
-+    if (total > 0.0f)
++    if (sum.m_weight > 0.0f)
 +    {
-+        ambient /= total;
-+        reflection /= total;
++        ambient = sum.m_ambient / sum.m_weight;
++        reflection = sum.m_reflection / sum.m_weight;
 +        ambient.rgb = TransformColor(ambient.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
 +        reflection.rgb = TransformColor(reflection.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
 +    }
@@ -6698,6 +6776,303 @@ index fad890d727..3d8802f0e3 100644
 +        {   "StableId": 7, "Options" : { "o_tonemapperType": "ToneMapperType::Godot", "o_transferFunctionType": "TransferFunctionType::None", "o_colorGradingEnabled": "false" } }
      ]  
  }
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/ScreenSpaceSubsurfaceScatteringCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/ScreenSpaceSubsurfaceScatteringCS.azsl
+index 38cc296b98..4138f99f8c 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/ScreenSpaceSubsurfaceScatteringCS.azsl
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/ScreenSpaceSubsurfaceScatteringCS.azsl
+@@ -8,7 +8,6 @@
+ 
+ #include <viewsrg_all.srgi>
+ 
+-#include <Atom/Features/PBR/Hammersley.azsli>
+ #include <Atom/RPI/Math.azsli>
+ 
+ #define GROUP_DIM_X    16
+@@ -85,9 +84,12 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+ // --For more information about Burley's normalized diffusion please refer to: 
+ //     Christensen H.P. Burley B. 2015, Approximate Reflectance Profiles for Efficient Subsurface Scattering
+ //     https://graphics.pixar.com/library/ApproxBSSRDF/paper.pdf
+-float3 Kernel(float l, float r, float3 s, float minS)
++// --The part that only depends on the sample is in SamplePoints
++float3 Kernel(float l, float3 s, float inversePdf)
+ {
+-    return l > 0 ? (exp(-s * l) + exp(-s * l / 3.0)) / (exp(-minS * r) + exp(-minS * r / 3.0)) : float3(0.0, 0.0, 0.0);
++    // exp(-s * l) is the third power of exp(-s * l / 3.0)
++    const float3 e = exp(-s * l / 3.0);
++    return l > 0 ? (e * e * e + e) * inversePdf : float3(0.0, 0.0, 0.0);
+ }
+ 
+ // Helper function of inverse cdf approximation
+@@ -105,11 +107,216 @@ float GetSampleInverseCDFApprox(float u, float s)
+     return 3.0 * log((1.0 + 1.0 / pow(G(uc), oneDivThree) + pow(G(uc), oneDivThree)) / (4.0 * uc)) / s;
+ }
+ 
+-// 1D Spherical fibonacci point set for uniformly sampling azimuth angle
+-float SF(uint index)
++// Low-discrepancy samples of the diffusion profile for s = 1, as they are the same for every pixel except for their scale:
++//     u      = GetVanDerCorputRadicalInverse(index)
++//     radius = GetSampleInverseCDFApprox(u, 1.0)
++//     angle  = 2 * PI * index * 2 / (1 + sqrt(5)), the azimuth of a spherical fibonacci point set
++//     x, y   = radius * cos(angle), radius * sin(angle)
++//     z      = radius
++//     w      = 1.0 / (exp(-radius) + exp(-radius / 3.0)), the inverse of the pdf in Kernel
++static const float4 SamplePoints[NUMBER_OF_SAMPLE] =
+ {
+-    return 2 * PI * index *  2 / (1 + sqrt(5));
+-}
++    float4(0.0000000, 0.0000000, 0.0000000, 0.5000000),
++    float4(-1.1445316, -1.0484847, 1.5521833, 1.2378433),
++    float4(0.0527757, 0.6013517, 0.6036631, 0.7328495),
++    float4(2.0674052, -2.6965639, 3.3978848, 2.8119169),
++    float4(-0.2689126, 0.0475669, 0.2730872, 0.5973653),
++    float4(1.9316002, 1.2287259, 2.2892896, 1.7619315),
++    float4(-0.2638063, -0.9813464, 1.0161862, 0.9305368),
++    float4(-2.4900200, 4.7943820, 5.4024345, 5.8937800),
++    float4(0.1225580, -0.0447580, 0.1304750, 0.5449238),
++    float4(-1.7454551, -0.7204985, 1.8883145, 1.4615230),
++    float4(0.3380709, 0.7224379, 0.7976268, 0.8217392),
++    float4(1.2624870, -4.0250076, 4.2183599, 3.8488898),
++    float4(-0.3719865, 0.2155738, 0.4299372, 0.6591813),
++    float4(2.7144160, 0.5967567, 2.7792396, 2.1831338),
++    float4(-0.7275984, -1.0349338, 1.2651037, 1.0659390),
++    float4(-0.9588985, 7.3997537, 7.4616245, 11.9450792),
++    float4(0.0488110, -0.0411380, 0.0638346, 0.5216193),
++    float4(-1.7118115, -0.0707888, 1.7132745, 1.3419522),
++    float4(0.4946709, 0.4922636, 0.6978701, 0.7751361),
++    float4(-0.1744206, -3.7720073, 3.7760378, 3.2579424),
++    float4(-0.2239804, 0.2684034, 0.3495820, 0.6269638),
++    float4(2.4986392, -0.3361884, 2.5211546, 1.9534639),
++    float4(-0.9328398, -0.6490456, 1.1364199, 0.9943876),
++    float4(1.3725816, 6.1012629, 6.2537500, 7.9187754),
++    float4(0.0995075, -0.1736539, 0.2001435, 0.5701009),
++    float4(-1.9810689, 0.6320150, 2.0794415, 1.6000000),
++    float4(0.8201992, 0.3789528, 0.9035109, 0.8732888),
++    float4(-1.8329255, -4.3796818, 4.7477604, 4.6704079),
++    float4(-0.1741338, 0.4841362, 0.5145002, 0.6943482),
++    float4(2.7166724, -1.4278069, 3.0690294, 2.4631908),
++    float4(-1.3569308, -0.3576826, 1.4032811, 1.1465355),
++    float4(5.1573719, 8.0208983, 9.5358951, 23.9723023),
++    float4(0.0053488, -0.0311232, 0.0315795, 0.5106098),
++    float4(-1.2895879, 0.9987293, 1.6311031, 1.2881468),
++    float4(0.6478864, 0.0536761, 0.6501060, 0.7534885),
++    float4(-2.4311089, -2.6279574, 3.5800071, 3.0203846),
++    float4(0.0015165, 0.3108685, 0.3108722, 0.6118559),
++    float4(1.6140241, -1.7792260, 2.4022321, 1.8535322),
++    float4(-1.0707171, 0.0992338, 1.0753058, 0.9615733),
++    float4(4.6174740, 3.5044982, 5.7967727, 6.7632354),
++    float4(-0.0295172, -0.1622529, 0.1649159, 0.5572655),
++    float4(-1.0554729, 1.6772520, 1.9817158, 1.5281445),
++    float4(0.8195436, -0.2246029, 0.8497636, 0.8468519),
++    float4(-3.9771430, -2.0410041, 4.4702757, 4.2230424),
++    float4(0.1639602, 0.4422544, 0.4716693, 0.6763734),
++    float4(1.1008757, -2.7042738, 2.9197644, 2.3158999),
++    float4(-1.2045133, 0.5708413, 1.3329336, 1.1050110),
++    float4(7.9522842, 2.4517742, 8.3216598, 15.9586026),
++    float4(-0.0489395, -0.0835067, 0.0967907, 0.5330498),
++    float4(-0.3776891, 1.7588321, 1.7989273, 1.3996111),
++    float4(0.6090063, -0.4326095, 0.7470205, 0.7978613),
++    float4(-3.9573769, -0.4932003, 3.9879918, 3.5311823),
++    float4(0.2523041, 0.2964172, 0.3892563, 0.6427257),
++    float4(0.0964511, -2.6448543, 2.6466124, 2.0628738),
++    float4(-0.8420467, 0.8544610, 1.1996442, 1.0291232),
++    float4(6.7871770, -0.3470329, 6.7960432, 9.5317865),
++    float4(-0.1820784, -0.1504423, 0.2361894, 0.5834576),
++    float4(0.3014865, 2.1609072, 2.1818374, 1.6776947),
++    float4(0.5438428, -0.7898281, 0.9589544, 0.9011480),
++    float4(-4.9273418, 1.1337698, 5.0560984, 5.2152079),
++    float4(0.4859124, 0.2752985, 0.5584802, 0.7131556),
++    float4(-0.9960979, -3.0704860, 3.2280173, 2.6274948),
++    float4(-0.6126509, 1.3431823, 1.4763062, 1.1907313),
++    float4(10.6916377, -4.5359384, 11.6140369, 47.9861211),
++    float4(-0.0148057, -0.0052439, 0.0157069, 0.5052562),
++    float4(0.7471611, 1.4049297, 1.5912502, 1.2625776),
++    float4(0.1567874, -0.6067947, 0.6267233, 0.7430470),
++    float4(-2.9240415, 1.9003601, 3.4873181, 2.9128601),
++    float4(0.2878872, 0.0480314, 0.2918665, 0.6045356),
++    float4(-1.4449059, -1.8470205, 2.3450454, 1.8067547),
++    float4(-0.0812382, 1.0423426, 1.0455036, 0.9458413),
++    float4(4.0869206, -3.8179551, 5.5928259, 6.2998876),
++    float4(-0.1475920, 0.0014400, 0.1475991, 0.5510346),
++    float4(1.4391174, 1.2927533, 1.9344947, 1.4942140),
++    float4(-0.0799952, -0.8196044, 0.8234990, 0.8341358),
++    float4(-2.6077350, 3.4709436, 4.3413974, 4.0279992),
++    float4(0.4429928, -0.0828244, 0.4506689, 0.6676825),
++    float4(-2.4182093, -1.5053297, 2.8484651, 2.2478370),
++    float4(0.3493719, 1.2508380, 1.2987134, 1.0851812),
++    float4(3.5547770, -7.0108995, 7.8606076, 13.6661011),
++    float4(-0.0750834, 0.0282536, 0.0802233, 0.5272806),
++    float4(1.6292862, 0.6540148, 1.7556505, 1.3702762),
++    float4(-0.3124982, -0.6511648, 0.7222678, 0.7863594),
++    float4(-1.1250119, 3.7131966, 3.8798815, 3.3896139),
++    float4(0.3176973, -0.1882764, 0.3692960, 0.6347606),
++    float4(-2.5280729, -0.5299867, 2.5830289, 2.0069042),
++    float4(0.6809019, 0.9487032, 1.1677607, 1.0115057),
++    float4(0.7738559, -6.4662050, 6.5123467, 8.6525155),
++    float4(-0.1653620, 0.1421496, 0.2180621, 0.5767122),
++    float4(2.1289710, 0.0672403, 2.1300326, 1.6380760),
++    float4(-0.6663066, -0.6502495, 0.9310150, 0.8870342),
++    float4(0.2739530, 4.8900111, 4.8976789, 4.9287162),
++    float4(0.3396060, -0.4151287, 0.5363432, 0.7036446),
++    float4(-3.1148905, 0.4500867, 3.1472402, 2.5430386),
++    float4(1.1895479, 0.8105477, 1.4394484, 1.1682848),
++    float4(-2.3810745, -10.1218923, 10.3981835, 31.9792005),
++    float4(-0.0232720, 0.0415473, 0.0476210, 0.5160633),
++    float4(1.5876486, -0.5236236, 1.6717685, 1.3145908),
++    float4(-0.6144151, -0.2766335, 0.6738190, 0.7641820),
++    float4(1.4522434, 3.3771582, 3.6761676, 3.1351577),
++    float4(0.1086902, -0.3117025, 0.3301091, 0.6193305),
++    float4(-2.1671003, 1.1660910, 2.4609128, 1.9023897),
++    float4(1.0717869, 0.2713643, 1.1056065, 0.9777496),
++    float4(-3.3030375, -5.0284520, 6.0162602, 7.2970056),
++    float4(-0.0291436, 0.1800865, 0.1824294, 0.5636198),
++    float4(1.5927753, -1.2585855, 2.0300174, 1.5633823),
++    float4(-0.8741027, -0.0638375, 0.8764307, 0.8598989),
++    float4(3.1603535, 3.3500812, 4.6055269, 4.4362760),
++    float4(-0.0072139, -0.4928915, 0.4929443, 0.6852600),
++    float4(-1.9893926, 2.2364799, 2.9932466, 2.3875867),
++    float4(1.3606499, -0.1395066, 1.3677830, 1.1254536),
++    float4(-7.1154081, -5.2917307, 8.8674374, 19.1654340),
++    float4(0.0214107, 0.1115031, 0.1135401, 0.5389299),
++    float4(0.9663988, -1.5694676, 1.8431373, 1.4300083),
++    float4(-0.7426511, 0.2113410, 0.7721371, 0.8096512),
++    float4(3.6664257, 1.8365803, 4.1006956, 3.6838188),
++    float4(-0.1460771, -0.3825254, 0.4094682, 0.6508642),
++    float4(-0.9979795, 2.5216877, 2.7119867, 2.1215515),
++    float4(1.1081811, -0.5384901, 1.2320864, 1.0472605),
++    float4(-6.8146132, -2.0284267, 7.1100962, 10.6050674),
++    float4(0.1308322, 0.2183306, 0.2545296, 0.5903406),
++    float4(0.4478827, -2.1895670, 2.2349055, 1.7189470),
++    float4(-0.7993097, 0.5796082, 0.9873407, 0.9156441),
++    float4(5.1899274, 0.5954490, 5.2239742, 5.5348331),
++    float4(-0.3808312, -0.4386719, 0.5809178, 0.7228882),
++    float4(-0.0883893, 3.3103310, 3.3115109, 2.7169678),
++    float4(1.0520401, -1.0885929, 1.5138767, 1.2139063),
++    float4(-13.6678159, 0.8326155, 13.6931531, 95.9930568),
++    float4(0.0060868, 0.0049301, 0.0078329, 0.5026161),
++    float4(-0.2323426, -1.5543509, 1.5716201, 1.2501085),
++    float4(-0.3439064, 0.5100412, 0.6151534, 0.7379183),
++    float4(3.3468589, -0.8045657, 3.4422072, 2.8616043),
++    float4(-0.2470947, -0.1368267, 0.2824488, 0.6009320),
++    float4(0.7364433, 2.1968398, 2.3169924, 1.7841063),
++    float4(0.4185943, -0.9419643, 1.0307851, 0.9381366),
++    float4(-5.0383598, 2.1957773, 5.4960447, 6.0903697),
++    float4(0.1314836, 0.0451300, 0.1390132, 0.5479644),
++    float4(-0.9138486, -1.6786483, 1.9112769, 1.4777176),
++    float4(-0.1951005, 0.7866826, 0.8105145, 0.8278983),
++    float4(3.5650785, -2.3667677, 4.2791791, 3.9365788),
++    float4(-0.4349534, -0.0682133, 0.4402698, 0.6634085),
++    float4(1.7551452, 2.1990471, 2.8135996, 2.2150809),
++    float4(0.0871286, -1.2788688, 1.2818334, 1.0754881),
++    float4(-5.5421618, 5.2796219, 7.6544082, 12.7484405),
++    float4(0.0719931, -0.0014050, 0.0720068, 0.5244366),
++    float4(-1.3014726, -1.1463619, 1.7343519, 1.3559910),
++    float4(0.0758636, 0.7059606, 0.7100251, 0.7807135),
++    float4(2.2690564, -3.0823241, 3.8274454, 3.3226076),
++    float4(-0.3526256, 0.0694961, 0.3594086, 0.6308414),
++    float4(2.1794798, 1.3273940, 2.5518830, 1.9798784),
++    float4(-0.3207209, -1.1064792, 1.1520235, 1.0028855),
++    float4(-2.8296339, 5.7183854, 6.3801849, 8.2698252),
++    float4(0.1949536, -0.0755398, 0.2090770, 0.5733900),
++    float4(-1.9606650, -0.7649084, 2.1045883, 1.6188506),
++    float4(0.4048910, 0.8230043, 0.9172092, 0.8801163),
++    float4(1.3530169, -4.6279847, 4.8217110, 4.7963088),
++    float4(-0.4493427, 0.2722516, 0.5253854, 0.6989700),
++    float4(3.0477780, 0.6079576, 3.1078229, 2.5025624),
++    float4(-0.8399507, -1.1465248, 1.4212798, 1.1573249),
++    float4(-1.0843851, 9.8767334, 9.9360834, 27.4043196),
++    float4(0.0297606, -0.0260922, 0.0395790, 0.5133239),
++    float4(-1.6509395, -0.0360233, 1.6513325, 1.3012569),
++    float4(0.4782098, 0.4576619, 0.6619207, 0.7588032),
++    float4(-0.2382407, -3.6198075, 3.6276391, 3.0768198),
++    float4(-0.2004827, 0.2500045, 0.3204614, 0.6155736),
++    float4(2.4028831, -0.3711730, 2.4313816, 1.8776927),
++    float4(-0.9070390, -0.6051753, 1.0903930, 0.9696049),
++    float4(1.4080641, 5.7340808, 5.9044328, 7.0203412),
++    float4(0.0833782, -0.1523209, 0.1736479, 0.5604270),
++    float4(-1.8985850, 0.6467794, 2.0057289, 1.5455956),
++    float4(0.7903795, 0.3466252, 0.8630462, 0.8533333),
++    float4(-1.8329160, -4.1503506, 4.5370685, 4.3272280),
++    float4(-0.1543403, 0.4569086, 0.4822721, 0.6807919),
++    float4(2.5894861, -1.4261245, 2.9562255, 2.3512727),
++    float4(-1.3121457, -0.3186309, 1.3502785, 1.1151541),
++    float4(4.7814749, 7.1266743, 8.5820737, 17.4165587),
++    float4(0.0157833, -0.1039510, 0.1051424, 0.5359758),
++    float4(-1.4176275, 1.1428291, 1.8209136, 1.4146735),
++    float4(0.7580190, 0.0479296, 0.7595328, 0.8037196),
++    float4(-2.8034214, -2.9142276, 4.0437476, 3.6060367),
++    float4(0.0097393, 0.3992117, 0.3993305, 0.6467729),
++    float4(1.7609680, -2.0190121, 2.6790704, 2.0918623),
++    float4(-1.2081866, 0.1357986, 1.2157945, 1.0381256),
++    float4(5.6161146, 4.0922159, 6.9488830, 10.0403484),
++    float4(-0.0486118, -0.2404683, 0.2453326, 0.5868816),
++    float4(-1.1394144, 1.8915410, 2.2082103, 1.6981107),
++    float4(0.9332879, -0.2754625, 0.9730909, 0.9083474),
++    float4(-4.6168186, -2.2565750, 5.1387883, 5.3705252),
++    float4(0.2084080, 0.5301695, 0.5696610, 0.7179937),
++    float4(1.1733896, -3.0515945, 3.2694146, 2.6715768),
++    float4(-1.3382167, 0.6664863, 1.4950009, 1.2022257),
++    float4(11.9925347, 3.4426702, 12.4768933, 63.9895876),
++    float4(-0.0123393, -0.0201433, 0.0236223, 0.5079207),
++    float4(-0.3074504, 1.5814685, 1.6110768, 1.2752554),
++    float4(0.5131200, -0.3797751, 0.6383739, 0.7482368),
++    float4(-3.5139772, -0.3684664, 3.5332426, 2.9657600),
++    float4(0.1997601, 0.2256151, 0.3013407, 0.6081768),
++    float4(0.0401999, -2.3731156, 2.3734560, 1.8298915),
++    float4(-0.7293915, 0.7696206, 1.0603432, 0.9536528),
++    float4(5.6788086, -0.4015877, 5.6929904, 6.5236678)
++};
+ 
+ // Cosine value of  pseudo random (hammersley) angle theta,
+ // which used to rotate the direction of diffusion profile, which is a 2d plane at surface point parallel to viewing plane,
+@@ -121,21 +328,18 @@ static const float cosTheta[4] = { 1.0, -1.0,  6.123233995736766e-17, -1.8369701
+ // Same as above but sine value instead
+ static const float sinTheta[4] = { 0.0,  1.2246467991473532e-16, 1.0, -1.0 };
+ 
+-// --Get low-discrepancy 2d sample using sample index 'index' and inverse scatter distance 's'
+-// --Radius 'r' sampled from hammersley sequance (see Hammersley.azsli::GetVanDerCorputRadicalInverse() for more information)
+-// --Planar angle 'phi' sampled from spherical fibonacci's azimuthal component
+-// --Sample rotated using interleaved sample strategy to avoid obvious artifacts, which repeat a 
+-//   2x2 block sampling pattern (generated using 'gridIndex', which from 0-7 to select rotation angle) across the whole image to generate well distributed noise that can be easily filtered 
++// --Get a sample point using sample index 'index' and inverse scatter distance 's', with the radius in z and its inverse pdf in w
++// --Sample rotated using interleaved sample strategy to avoid obvious artifacts, which repeat a
++//   2x2 block sampling pattern (generated using 'gridIndex', which from 0-3 to select rotation angle) across the whole image to generate well distributed noise that can be easily filtered
+ //   by a 2x2 box filter afterwards
+-void GetSample(in uint index, in uint gridIndex, in float s, out float3 sp)
++float4 GetSample(uint index, uint gridIndex, float s)
+ {
+-    float r = GetSampleInverseCDFApprox(GetVanDerCorputRadicalInverse(index), s);
+-    float x = r * cos(SF(index));
+-    float y = r * sin(SF(index));
++    const float4 unitSample = SamplePoints[index];
++    const float2 position = unitSample.xy / s;
+ 
+     // Rotate samples to reduce visible pattern:
+-    sp = float3(x * cosTheta[gridIndex] - y * sinTheta[gridIndex], 
+-                x * sinTheta[gridIndex] + y * cosTheta[gridIndex], r);
++    return float4(position.x * cosTheta[gridIndex] - position.y * sinTheta[gridIndex],
++                  position.x * sinTheta[gridIndex] + position.y * cosTheta[gridIndex], unitSample.z / s, unitSample.w);
+ }
+ 
+ [numthreads(GROUP_DIM_X,GROUP_DIM_Y,1)]
+@@ -265,8 +469,7 @@ void MainCS(
+     float3 weightSum = float3(0.0, 0.0, 0.0);
+     for(uint i = 0; i < numSample; ++i)
+     {
+-        float3 sp;
+-        GetSample(i, sampleGridIndex, minS, sp);
++        const float4 sp = GetSample(i, sampleGridIndex, minS);
+ 
+         // Distance in pixel
+         int u = round(sp.x * profileToScreenX);
+@@ -312,7 +515,7 @@ void MainCS(
+            
+             // As the sample is drawn from the distribution of color channel with longest scatter distance,
+             // the pdf should follows the same rule as well for consistency
+-            float3 weight = Kernel(surfaceDistance, r, s, minS);
++            float3 weight = Kernel(surfaceDistance, s, sp.w);
+ 
+             totalSum  += weight * colorNbr;    
+             weightSum += weight;
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/Taa.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/Taa.azsl
 index a5a68d2ff0..9a4c76b437 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/Taa.azsl
