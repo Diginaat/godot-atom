@@ -220,8 +220,7 @@ namespace AZ
                 // Per-InstanceGroup work must be done after the Init jobs are complete, because the init jobs will determine which instance
                 // group each mesh belongs to and populate those instance groups
                 // Note: the Per-InstanceGroup jobs need to be created after init jobs because it's possible new instance groups are created in init jobs
-                AZStd::vector<Job*> perInstanceGroupJobQueue = CreatePerInstanceGroupJobQueue();
-                ExecuteSimulateJobQueue(perInstanceGroupJobQueue, parentJob);
+                UpdateInstanceGroups(parentJob);
                 // Updating the culling scene must happen after the per-instance group work is done
                 // because the per-instance group work will update the draw packets.
                 // That work can also request more updates; then the next frame looks at all objects again.
@@ -285,33 +284,73 @@ namespace AZ
             }
         }
 
-        AZStd::vector<Job*> MeshFeatureProcessor::CreatePerInstanceGroupJobQueue()
+        void MeshFeatureProcessor::UpdateInstanceGroups(Job* parentJob)
         {
+            // Find the groups that need a new draw packet. Most frames have none.
             const auto instanceManagerRanges = m_meshInstanceManager.GetParallelRanges();
-            AZStd::vector<Job*> perInstanceGroupJobQueue;
-            perInstanceGroupJobQueue.reserve(instanceManagerRanges.size());
-            RPI::Scene* scene = GetParentScene();
-            for (const auto& iteratorRange : instanceManagerRanges)
+            AZStd::vector<AZStd::vector<MeshInstanceGroupData*>> changedGroups(instanceManagerRanges.size());
+            AZStd::vector<Job*> jobQueue;
+            jobQueue.reserve(instanceManagerRanges.size());
+            for (size_t rangeIndex = 0; rangeIndex < instanceManagerRanges.size(); ++rangeIndex)
             {
-                const auto perInstanceGroupJobLambda = [this, scene, iteratorRange]() -> void
+                const auto findGroups = [this, &changedGroups, &instanceManagerRanges, rangeIndex]()
                 {
-                    AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: Simulate: PerInstanceGroupUpdate");
-                    for (auto instanceGroupDataIter = iteratorRange.m_begin; instanceGroupDataIter != iteratorRange.m_end;
-                         ++instanceGroupDataIter)
+                    AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: Simulate: FindChangedInstanceGroups");
+                    const auto& range = instanceManagerRanges[rangeIndex];
+                    for (auto group = range.m_begin; group != range.m_end; ++group)
                     {
-                        if (instanceGroupDataIter->UpdateDrawPacket(*scene, m_forceRebuildDrawPackets))
+                        if (m_forceRebuildDrawPackets || group->m_drawPacket.NeedsUpdate())
                         {
-                            // We're going to need an interval for the root constant data that we update every frame for each draw item, so
-                            // cache that here
-                            CacheRootConstantInterval(*instanceGroupDataIter);
+                            changedGroups[rangeIndex].push_back(&*group);
                         }
                     }
                 };
-                Job* executePerInstanceGroupJob =
-                    aznew JobFunction<decltype(perInstanceGroupJobLambda)>(perInstanceGroupJobLambda, true, nullptr); // Auto-deletes
-                perInstanceGroupJobQueue.push_back(executePerInstanceGroupJob);
+                jobQueue.push_back(aznew JobFunction<decltype(findGroups)>(findGroups, true, nullptr)); // Auto-deletes
             }
-            return perInstanceGroupJobQueue;
+            ExecuteSimulateJobQueue(jobQueue, parentJob);
+
+            // Updating a draw packet can change its material, so groups with the same material have to stay on one thread.
+            constexpr size_t MaxJobs = 32;
+            AZStd::unordered_map<const RPI::Material*, AZStd::vector<MeshInstanceGroupData*>> groupsByMaterial;
+            for (const auto& groups : changedGroups)
+            {
+                for (MeshInstanceGroupData* group : groups)
+                {
+                    groupsByMaterial[group->m_drawPacket.GetMaterial().get()].push_back(group);
+                }
+            }
+            if (groupsByMaterial.empty())
+            {
+                return;
+            }
+            AZStd::vector<AZStd::vector<MeshInstanceGroupData*>> groupsByJob(AZStd::min(MaxJobs, groupsByMaterial.size()));
+            size_t nextJob = 0;
+            for ([[maybe_unused]] const auto& [material, groups] : groupsByMaterial)
+            {
+                auto& jobGroups = groupsByJob[nextJob++ % groupsByJob.size()];
+                jobGroups.insert(jobGroups.end(), groups.begin(), groups.end());
+            }
+
+            RPI::Scene* scene = GetParentScene();
+            jobQueue.clear();
+            for (const auto& groups : groupsByJob)
+            {
+                const auto updateGroups = [this, scene, &groups]()
+                {
+                    AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: Simulate: PerInstanceGroupUpdate");
+                    for (MeshInstanceGroupData* group : groups)
+                    {
+                        if (group->UpdateDrawPacket(*scene, m_forceRebuildDrawPackets))
+                        {
+                            // We're going to need an interval for the root constant data that we update every frame for each draw item, so
+                            // cache that here
+                            CacheRootConstantInterval(*group);
+                        }
+                    }
+                };
+                jobQueue.push_back(aznew JobFunction<decltype(updateGroups)>(updateGroups, true, nullptr)); // Auto-deletes
+            }
+            ExecuteSimulateJobQueue(jobQueue, parentJob);
         }
 
         AZStd::vector<Job*> MeshFeatureProcessor::CreateInitJobQueue()

@@ -364,7 +364,7 @@ namespace AZ
 
             void CheckForInstancingCVarChange();
             AZStd::vector<AZ::Job*> CreateInitJobQueue();
-            AZStd::vector<AZ::Job*> CreatePerInstanceGroupJobQueue();
+            void UpdateInstanceGroups(Job* parentJob);
             AZStd::vector<AZ::Job*> CreateUpdateCullingJobQueue();
             void ExecuteSimulateJobQueue(AZStd::span<Job*> jobQueue, Job* parentJob);
             void ExecuteCombinedJobQueue(AZStd::span<Job*> initQueue, AZStd::span<Job*> updateCullingQueue, Job* parentJob);

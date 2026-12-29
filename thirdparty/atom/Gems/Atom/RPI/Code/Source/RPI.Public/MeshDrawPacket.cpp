@@ -185,6 +185,13 @@ namespace AZ
             m_needUpdate = true;
         }
 
+        bool MeshDrawPacket::NeedsUpdate() const
+        {
+            // See the explanation in Update
+            return m_needUpdate || !m_shaderVariantHandler.IsConnected() ||
+                (!m_material->NeedsCompile() && m_materialChangeId != m_material->GetCurrentChangeId());
+        }
+
         bool MeshDrawPacket::Update(const Scene& parentScene, bool forceUpdate /*= false*/)
         {
             // Setup the Shader variant handler when update this MeshDrawPacket the first time .

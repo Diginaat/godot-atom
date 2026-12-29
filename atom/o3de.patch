@@ -4343,7 +4343,7 @@ index 00d45e380e..911991e7eb 100644
              RHI::ShaderInputNameIndex m_fallbackPBRMaterialIndex = "m_fallbackPBRMaterial";
              RHI::ShaderInputNameIndex m_nullCubeMapIndex = "m_nullCubeMapIndex";
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-index 287b104b37..60114fd6d2 100644
+index 287b104b37..de0d9cc634 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 @@ -195,11 +195,12 @@ namespace AZ
@@ -4362,7 +4362,7 @@ index 287b104b37..60114fd6d2 100644
                  // There's no need for all the init jobs to finish before any of the update culling jobs are run.
                  // Any update culling job can run once it's corresponding init job is done. So instead of separating the jobs
                  // entirely, use individual job dependencies to synchronize them. This performs better than having a big sync between them
-@@ -207,8 +208,15 @@ namespace AZ
+@@ -207,21 +208,68 @@ namespace AZ
              }
              else
              {
@@ -4380,8 +4380,9 @@ index 287b104b37..60114fd6d2 100644
                  // Per-InstanceGroup work must be done after the Init jobs are complete, because the init jobs will determine which instance
                  // group each mesh belongs to and populate those instance groups
                  // Note: the Per-InstanceGroup jobs need to be created after init jobs because it's possible new instance groups are created in init jobs
-@@ -216,12 +224,53 @@ namespace AZ
-                 ExecuteSimulateJobQueue(perInstanceGroupJobQueue, parentJob);
+-                AZStd::vector<Job*> perInstanceGroupJobQueue = CreatePerInstanceGroupJobQueue();
+-                ExecuteSimulateJobQueue(perInstanceGroupJobQueue, parentJob);
++                UpdateInstanceGroups(parentJob);
                  // Updating the culling scene must happen after the per-instance group work is done
                  // because the per-instance group work will update the draw packets.
 -                ExecuteSimulateJobQueue(updateCullingJobQueue, parentJob);
@@ -4435,7 +4436,94 @@ index 287b104b37..60114fd6d2 100644
          void MeshFeatureProcessor::CheckForInstancingCVarChange()
          {
              if (m_enableMeshInstancing != r_meshInstancingEnabled || m_enableMeshInstancingForTransparentObjects != r_meshInstancingEnabledForTransparentObjects)
-@@ -450,63 +499,66 @@ namespace AZ
+@@ -236,33 +284,73 @@ namespace AZ
+             }
+         }
+ 
+-        AZStd::vector<Job*> MeshFeatureProcessor::CreatePerInstanceGroupJobQueue()
++        void MeshFeatureProcessor::UpdateInstanceGroups(Job* parentJob)
+         {
++            // Find the groups that need a new draw packet. Most frames have none.
+             const auto instanceManagerRanges = m_meshInstanceManager.GetParallelRanges();
+-            AZStd::vector<Job*> perInstanceGroupJobQueue;
+-            perInstanceGroupJobQueue.reserve(instanceManagerRanges.size());
++            AZStd::vector<AZStd::vector<MeshInstanceGroupData*>> changedGroups(instanceManagerRanges.size());
++            AZStd::vector<Job*> jobQueue;
++            jobQueue.reserve(instanceManagerRanges.size());
++            for (size_t rangeIndex = 0; rangeIndex < instanceManagerRanges.size(); ++rangeIndex)
++            {
++                const auto findGroups = [this, &changedGroups, &instanceManagerRanges, rangeIndex]()
++                {
++                    AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: Simulate: FindChangedInstanceGroups");
++                    const auto& range = instanceManagerRanges[rangeIndex];
++                    for (auto group = range.m_begin; group != range.m_end; ++group)
++                    {
++                        if (m_forceRebuildDrawPackets || group->m_drawPacket.NeedsUpdate())
++                        {
++                            changedGroups[rangeIndex].push_back(&*group);
++                        }
++                    }
++                };
++                jobQueue.push_back(aznew JobFunction<decltype(findGroups)>(findGroups, true, nullptr)); // Auto-deletes
++            }
++            ExecuteSimulateJobQueue(jobQueue, parentJob);
++
++            // Updating a draw packet can change its material, so groups with the same material have to stay on one thread.
++            constexpr size_t MaxJobs = 32;
++            AZStd::unordered_map<const RPI::Material*, AZStd::vector<MeshInstanceGroupData*>> groupsByMaterial;
++            for (const auto& groups : changedGroups)
++            {
++                for (MeshInstanceGroupData* group : groups)
++                {
++                    groupsByMaterial[group->m_drawPacket.GetMaterial().get()].push_back(group);
++                }
++            }
++            if (groupsByMaterial.empty())
++            {
++                return;
++            }
++            AZStd::vector<AZStd::vector<MeshInstanceGroupData*>> groupsByJob(AZStd::min(MaxJobs, groupsByMaterial.size()));
++            size_t nextJob = 0;
++            for ([[maybe_unused]] const auto& [material, groups] : groupsByMaterial)
++            {
++                auto& jobGroups = groupsByJob[nextJob++ % groupsByJob.size()];
++                jobGroups.insert(jobGroups.end(), groups.begin(), groups.end());
++            }
++
+             RPI::Scene* scene = GetParentScene();
+-            for (const auto& iteratorRange : instanceManagerRanges)
++            jobQueue.clear();
++            for (const auto& groups : groupsByJob)
+             {
+-                const auto perInstanceGroupJobLambda = [this, scene, iteratorRange]() -> void
++                const auto updateGroups = [this, scene, &groups]()
+                 {
+                     AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: Simulate: PerInstanceGroupUpdate");
+-                    for (auto instanceGroupDataIter = iteratorRange.m_begin; instanceGroupDataIter != iteratorRange.m_end;
+-                         ++instanceGroupDataIter)
++                    for (MeshInstanceGroupData* group : groups)
+                     {
+-                        if (instanceGroupDataIter->UpdateDrawPacket(*scene, m_forceRebuildDrawPackets))
++                        if (group->UpdateDrawPacket(*scene, m_forceRebuildDrawPackets))
+                         {
+                             // We're going to need an interval for the root constant data that we update every frame for each draw item, so
+                             // cache that here
+-                            CacheRootConstantInterval(*instanceGroupDataIter);
++                            CacheRootConstantInterval(*group);
+                         }
+                     }
+                 };
+-                Job* executePerInstanceGroupJob =
+-                    aznew JobFunction<decltype(perInstanceGroupJobLambda)>(perInstanceGroupJobLambda, true, nullptr); // Auto-deletes
+-                perInstanceGroupJobQueue.push_back(executePerInstanceGroupJob);
++                jobQueue.push_back(aznew JobFunction<decltype(updateGroups)>(updateGroups, true, nullptr)); // Auto-deletes
+             }
+-            return perInstanceGroupJobQueue;
++            ExecuteSimulateJobQueue(jobQueue, parentJob);
+         }
+ 
+         AZStd::vector<Job*> MeshFeatureProcessor::CreateInitJobQueue()
+@@ -450,63 +538,66 @@ namespace AZ
                  // If necessary, allocate memory up front for the work that needs to be done this frame
                  ResizePerViewInstanceVectors(packet.m_views.size());
  
@@ -4540,7 +4628,7 @@ index 287b104b37..60114fd6d2 100644
              // Initialize the instance data if it hasn't been created yet
              if (m_perViewInstanceData.size() <= viewCount)
              {
-@@ -621,110 +673,220 @@ namespace AZ
+@@ -621,110 +712,220 @@ namespace AZ
          }
  
  
@@ -4836,7 +4924,7 @@ index 287b104b37..60114fd6d2 100644
  
              // Each task is working on a page of instance groups, but
              // there is also one task per-view. So there may be multiple
-@@ -749,15 +911,16 @@ namespace AZ
+@@ -749,15 +950,16 @@ namespace AZ
              // Now that we have a valid cloned draw packet, update it with the latest offset + count
              RHI::Ptr<RHI::DrawPacket> clonedDrawPacket = instanceGroup.m_perViewDrawPackets[viewIndex];
  
@@ -4856,7 +4944,7 @@ index 287b104b37..60114fd6d2 100644
  
              float averageDepth = accumulatedDepth / static_cast<float>(instanceCount);
  
-@@ -770,66 +933,57 @@ namespace AZ
+@@ -770,66 +972,57 @@ namespace AZ
              view->AddDrawPacket(clonedDrawPacket.get(), averageDepth);
          }
  
@@ -4968,7 +5056,7 @@ index 287b104b37..60114fd6d2 100644
          }
  
          void MeshFeatureProcessor::UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view)
-@@ -887,6 +1041,7 @@ namespace AZ
+@@ -887,6 +1080,7 @@ namespace AZ
                              }
  
                              modelHandle.m_flags.m_cullableNeedsRebuild = true;
@@ -4976,7 +5064,7 @@ index 287b104b37..60114fd6d2 100644
                              // [GHI-13619]
                              // Update the draw packets on the cullable, since we just set a shader item.
                              // BuildCullable is a bit overkill here, this could be reduced to just updating the drawPacket specific info
-@@ -961,16 +1116,94 @@ namespace AZ
+@@ -961,16 +1155,94 @@ namespace AZ
                  m_reportShaderOptionFlags = false;
                  PrintShaderOptionFlags();
              }
@@ -5074,7 +5162,7 @@ index 287b104b37..60114fd6d2 100644
          MeshFeatureProcessor::MeshHandle MeshFeatureProcessor::AcquireMesh(const MeshHandleDescriptor& descriptor)
          {
              AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: AcquireMesh");
-@@ -990,7 +1223,9 @@ namespace AZ
+@@ -990,7 +1262,9 @@ namespace AZ
              meshDataHandle->m_meshLoader = AZStd::make_shared<ModelDataInstance::MeshLoader>(descriptor.m_modelAsset, &*meshDataHandle);
              meshDataHandle->m_flags.m_isAlwaysDynamic = descriptor.m_isAlwaysDynamic;
              meshDataHandle->m_flags.m_isDrawMotion = descriptor.m_isAlwaysDynamic;
@@ -5084,7 +5172,7 @@ index 287b104b37..60114fd6d2 100644
              if (descriptor.m_excludeFromReflectionCubeMaps)
              {
                  meshDataHandle->m_cullable.m_cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -1008,6 +1243,15 @@ namespace AZ
+@@ -1008,6 +1282,15 @@ namespace AZ
                  converted->DeInit(this);
                  m_transformService->ReleaseObjectId(converted->m_objectId);
  
@@ -5100,7 +5188,7 @@ index 287b104b37..60114fd6d2 100644
                  AZStd::concurrency_check_scope scopeCheck(m_meshDataChecker);
                  m_modelData.erase(converted);
  
-@@ -1127,6 +1371,7 @@ namespace AZ
+@@ -1127,6 +1410,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_objectSrgNeedsUpdate = true;
@@ -5108,7 +5196,7 @@ index 287b104b37..60114fd6d2 100644
              }
          }
  
-@@ -1149,6 +1394,7 @@ namespace AZ
+@@ -1149,6 +1433,7 @@ namespace AZ
                  }
  
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -5116,7 +5204,7 @@ index 287b104b37..60114fd6d2 100644
              }
          }
  
-@@ -1258,8 +1504,18 @@ namespace AZ
+@@ -1258,8 +1543,18 @@ namespace AZ
              {
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
@@ -5136,7 +5224,7 @@ index 287b104b37..60114fd6d2 100644
  
                  // Only set m_dynamic flag if the model instance is initialized.
                  if (!modelData.m_flags.m_dynamic)
-@@ -1297,6 +1553,14 @@ namespace AZ
+@@ -1297,6 +1592,14 @@ namespace AZ
              }
          }
  
@@ -5151,7 +5239,7 @@ index 287b104b37..60114fd6d2 100644
          void MeshFeatureProcessor::SetLocalAabb(const MeshHandle& meshHandle, const AZ::Aabb& localAabb)
          {
              if (meshHandle.IsValid())
-@@ -1305,6 +1569,7 @@ namespace AZ
+@@ -1305,6 +1608,7 @@ namespace AZ
                  modelData.m_aabb = localAabb;
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -5159,7 +5247,7 @@ index 287b104b37..60114fd6d2 100644
              }
          };
  
-@@ -1437,6 +1702,7 @@ namespace AZ
+@@ -1437,6 +1741,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_isAlwaysDynamic = isAlwaysDynamic;
@@ -5167,7 +5255,7 @@ index 287b104b37..60114fd6d2 100644
              }
          }
  
-@@ -1486,6 +1752,7 @@ namespace AZ
+@@ -1486,6 +1791,7 @@ namespace AZ
                  {
                      // add to ray tracing
                      modelData.m_flags.m_needsSetRayTracingData = true;
@@ -5175,7 +5263,7 @@ index 287b104b37..60114fd6d2 100644
                  }
                  else if (!enabled && modelData.m_descriptor.m_isRayTracingEnabled)
                  {
-@@ -1539,6 +1806,7 @@ namespace AZ
+@@ -1539,6 +1845,7 @@ namespace AZ
                      if (visible)
                      {
                          modelData.m_flags.m_needsSetRayTracingData = true;
@@ -5183,7 +5271,7 @@ index 287b104b37..60114fd6d2 100644
                      }
                  }
              }
-@@ -1551,6 +1819,7 @@ namespace AZ
+@@ -1551,6 +1858,7 @@ namespace AZ
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_descriptor.m_useForwardPassIblSpecular = useForwardPassIblSpecular;
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -5191,7 +5279,7 @@ index 287b104b37..60114fd6d2 100644
  
                  if (modelData.m_model)
                  {
-@@ -1568,6 +1837,7 @@ namespace AZ
+@@ -1568,6 +1876,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_needsSetRayTracingData = true;
@@ -5199,7 +5287,7 @@ index 287b104b37..60114fd6d2 100644
              }
          }
  
-@@ -1599,6 +1869,12 @@ namespace AZ
+@@ -1599,6 +1908,12 @@ namespace AZ
                  if (meshInstance.m_descriptor.m_useForwardPassIblSpecular)
                  {
                      meshInstance.m_flags.m_objectSrgNeedsUpdate = true;
@@ -5212,7 +5300,7 @@ index 287b104b37..60114fd6d2 100644
                  }
  
                  AZ::Transform transform = m_transformService->GetTransformForId(meshInstance.GetObjectId());
-@@ -1848,6 +2124,7 @@ namespace AZ
+@@ -1848,6 +2163,7 @@ namespace AZ
                  Data::Asset<RPI::ModelAsset> clonedAsset;
                  // Assume cloned models will involve some kind of geometry deformation
                  m_parent->m_flags.m_isAlwaysDynamic = true;
@@ -5220,7 +5308,7 @@ index 287b104b37..60114fd6d2 100644
                  if (AZ::RPI::ModelAssetCreator::Clone(m_modelAsset, clonedAsset, newId))
                  {
                      model = RPI::Model::FindOrCreate(clonedAsset);
-@@ -2025,6 +2302,7 @@ namespace AZ
+@@ -2025,6 +2341,7 @@ namespace AZ
          {
              m_model = model;
              m_flags.m_needsInit = true;
@@ -5228,7 +5316,7 @@ index 287b104b37..60114fd6d2 100644
              m_aabb = m_model->GetModelAsset()->GetAabb();
          }
  
-@@ -2288,13 +2566,66 @@ namespace AZ
+@@ -2288,13 +2605,66 @@ namespace AZ
                      continue;
                  }
  
@@ -5296,7 +5384,7 @@ index 287b104b37..60114fd6d2 100644
                  {
                      // See if the object SRG for this mesh is already in our list of object SRGs
                      for (auto& objectSrgIter : m_objectSrgList)
-@@ -2307,7 +2638,7 @@ namespace AZ
+@@ -2307,7 +2677,7 @@ namespace AZ
                  }
  
                  // If the object SRG for this mesh was not already in the list, create it and add it to the list
@@ -5305,7 +5393,7 @@ index 287b104b37..60114fd6d2 100644
                  {
                      auto& shaderAsset = material->GetAsset()->GetMaterialTypeAsset()->GetShaderAssetForObjectSrg(
                          RPI::ShaderCollection::Item::DrawItemType::Raster);
-@@ -2315,6 +2646,10 @@ namespace AZ
+@@ -2315,6 +2685,10 @@ namespace AZ
                      if (!meshObjectSrg)
                      {
                          AZ_Warning("MeshFeatureProcessor", false, "Failed to create a new shader resource group, skipping.");
@@ -5316,7 +5404,7 @@ index 287b104b37..60114fd6d2 100644
                          continue;
                      }
                      // Set the material-Id and materialInstance-Id
-@@ -2334,55 +2669,13 @@ namespace AZ
+@@ -2334,55 +2708,13 @@ namespace AZ
                      m_objectSrgList.push_back(meshObjectSrg);
                  }
  
@@ -5373,7 +5461,7 @@ index 287b104b37..60114fd6d2 100644
                      // Mark the group as transparent so that the depth can be sorted in reverse
                      postCullingData.m_instanceGroupHandle->m_isTransparent = instancingSupport.m_isTransparent;
                      m_postCullingInstanceDataByLod[modelLodIndex].push_back(postCullingData);
-@@ -2396,7 +2689,7 @@ namespace AZ
+@@ -2396,7 +2728,7 @@ namespace AZ
  
                  // If this condition is true, we're dealing with a new, uninitialized draw packet, either because instancing is disabled
                  // or because this was the first object in the instance group. So we need to initialize it
@@ -5382,7 +5470,7 @@ index 287b104b37..60114fd6d2 100644
                  {
                      // setup the mesh draw packet
                      RPI::MeshDrawPacket drawPacket(
-@@ -2408,7 +2701,7 @@ namespace AZ
+@@ -2408,7 +2740,7 @@ namespace AZ
                          AZ_Warning("MeshDrawPacket", false, "Failed to set o_meshUseForwardPassIBLSpecular on mesh draw packet");
                      }
  
@@ -5391,7 +5479,7 @@ index 287b104b37..60114fd6d2 100644
                      {
                          drawPacket.SetShaderOption(s_o_meshInstancingIsEnabled_Name, AZ::RPI::ShaderOptionValue{ true });
                      }
-@@ -2427,7 +2720,7 @@ namespace AZ
+@@ -2427,7 +2759,7 @@ namespace AZ
                      stencilRef |= blockSilhouettes ? Render::StencilRefs::BlockSilhouettes : 0;
  
                      drawPacket.SetStencilRef(stencilRef);
@@ -5400,7 +5488,7 @@ index 287b104b37..60114fd6d2 100644
                      drawPacket.SetEnableDraw(meshMotionDrawListTag, m_flags.m_isDrawMotion);
                      // Note: do not add drawPacket.Update() here. It's not needed.It may cause issue with m_shaderVariantHandler which captures 'this' pointer.
  
-@@ -2440,6 +2733,7 @@ namespace AZ
+@@ -2440,6 +2772,7 @@ namespace AZ
                          MeshInstanceGroupData& instanceGroupData = meshInstanceManager[instanceGroupInsertResult.m_handle];
                          instanceGroupData.m_drawPacket = AZStd::move(drawPacket);
                          instanceGroupData.m_isDrawMotion = m_flags.m_isDrawMotion;
@@ -5408,7 +5496,7 @@ index 287b104b37..60114fd6d2 100644
  
                          // We're going to need an interval for the root constant data that we update every frame for each draw item, so cache that here
                          CacheRootConstantInterval(instanceGroupData);
-@@ -2575,7 +2869,7 @@ namespace AZ
+@@ -2575,7 +2908,7 @@ namespace AZ
                      {
                          for (auto& drawPacket : drawPacketList)
                          {
@@ -5417,7 +5505,7 @@ index 287b104b37..60114fd6d2 100644
                          }
                      }
                  }
-@@ -2735,13 +3029,8 @@ namespace AZ
+@@ -2735,13 +3068,8 @@ namespace AZ
                      for (const ModelDataInstance::PostCullingInstanceData& postCullingData : postCullingInstanceDataList)
                      {
                          // If mesh instancing is enabled, get the draw packet from the MeshInstanceManager
@@ -5433,7 +5521,7 @@ index 287b104b37..60114fd6d2 100644
  
                          // Set the user data for the cullable lod to reference the intance group handles for the lod
                          lod.m_visibleObjectUserData = static_cast<void*>(&m_postCullingInstanceDataByLod[lodIndex + m_lodBias]);
-@@ -2749,7 +3038,7 @@ namespace AZ
+@@ -2749,7 +3077,7 @@ namespace AZ
                  }
              }
  
@@ -5442,7 +5530,7 @@ index 287b104b37..60114fd6d2 100644
              if (m_descriptor.m_excludeFromReflectionCubeMaps)
              {
                  cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -2779,6 +3068,8 @@ namespace AZ
+@@ -2779,6 +3107,8 @@ namespace AZ
              localAabb.GetTransformedAabb(localToWorld).GetAsSphere(center, radius);
  
              m_cullable.m_lodData.m_lodSelectionRadius = 0.5f*localAabb.GetExtents().GetMaxElement();
@@ -5451,7 +5539,7 @@ index 287b104b37..60114fd6d2 100644
  
              m_cullable.m_cullData.m_boundingSphere = Sphere(center, radius);
              m_cullable.m_cullData.m_boundingObb = localAabb.GetTransformedObb(localToWorld);
-@@ -2872,8 +3163,8 @@ namespace AZ
+@@ -2872,8 +3202,8 @@ namespace AZ
                  objectSrg->Compile();
              }
  
@@ -5462,7 +5550,7 @@ index 287b104b37..60114fd6d2 100644
          }
  
          bool ModelDataInstance::MaterialRequiresForwardPassIblSpecular(Data::Instance<RPI::Material> material) const
-@@ -2909,7 +3200,12 @@ namespace AZ
+@@ -2909,7 +3239,12 @@ namespace AZ
  
          void ModelDataInstance::SetVisible(bool isVisible)
          {
@@ -5475,7 +5563,7 @@ index 287b104b37..60114fd6d2 100644
              m_cullable.m_isHidden = !isVisible;
          }
  
-@@ -2930,6 +3226,7 @@ namespace AZ
+@@ -2930,6 +3265,7 @@ namespace AZ
          {
              // When the drawpacket is updated, the cullable must be rebuilt to use the latest draw packet
              m_flags.m_cullableNeedsRebuild = true;
@@ -5483,7 +5571,7 @@ index 287b104b37..60114fd6d2 100644
              m_meshDrawPacketUpdatedEvent.Signal(*this, lodIndex, meshIndex, meshDrawPacket);
          }
  
-@@ -2940,6 +3237,7 @@ namespace AZ
+@@ -2940,6 +3276,7 @@ namespace AZ
                  handler.Disconnect();
              }
              handler.Connect(m_meshDrawPacketUpdatedEvent);
@@ -5492,7 +5580,7 @@ index 287b104b37..60114fd6d2 100644
  
      } // namespace Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
-index 4635310549..222cb61ab9 100644
+index 4635310549..558fd1dc55 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.h
 @@ -89,6 +89,12 @@ namespace AZ
@@ -5545,7 +5633,14 @@ index 4635310549..222cb61ab9 100644
              uint32_t GetLightingChannelMask(const MeshHandle& meshHandle) const override;
  
              void SetMeshLodConfiguration(const MeshHandle& meshHandle, const RPI::Cullable::LodConfiguration& meshLodConfig) override;
-@@ -348,10 +370,17 @@ namespace AZ
+@@ -342,16 +364,23 @@ namespace AZ
+ 
+             void CheckForInstancingCVarChange();
+             AZStd::vector<AZ::Job*> CreateInitJobQueue();
+-            AZStd::vector<AZ::Job*> CreatePerInstanceGroupJobQueue();
++            void UpdateInstanceGroups(Job* parentJob);
+             AZStd::vector<AZ::Job*> CreateUpdateCullingJobQueue();
+             void ExecuteSimulateJobQueue(AZStd::span<Job*> jobQueue, Job* parentJob);
              void ExecuteCombinedJobQueue(AZStd::span<Job*> initQueue, AZStd::span<Job*> updateCullingQueue, Job* parentJob);
              
              
@@ -7236,6 +7331,20 @@ index e30134488c..017415b484 100644
              MaterialPropertyPsoHandling m_psoHandling = MaterialPropertyPsoHandling::Warning;
  
              //! AZ::Event is not thread safe, so we have to do our own thread safe code
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
+index e16c1958bc..ffe32d3c84 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
+@@ -65,6 +65,9 @@ namespace AZ
+ 
+             bool Update(const Scene& parentScene, bool forceUpdate = false);
+ 
++            //! Whether Update has something to do when it is not forced.
++            bool NeedsUpdate() const;
++
+             RHI::DrawPacket* GetRHIDrawPacket() { return m_drawPacket.get(); }
+             const RHI::DrawPacket* GetRHIDrawPacket() const { return m_drawPacket.get(); }
+             const RHI::ConstPtr<RHI::ConstantsLayout> GetRootConstantsLayout() const;
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
 index f1de7b3eff..453de3ebf2 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
@@ -7524,6 +7633,24 @@ index 6393f30eb8..e121cab613 100644
                      for (uint32_t lodIndex = 0; lodIndex < static_cast<uint32_t>(lodData.m_lods.size()); ++lodIndex)
                      {
                          const Cullable::LodData::Lod& lod = lodData.m_lods[lodIndex];
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
+index 75687a01b8..480babd6b3 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
+@@ -185,6 +185,13 @@ namespace AZ
+             m_needUpdate = true;
+         }
+ 
++        bool MeshDrawPacket::NeedsUpdate() const
++        {
++            // See the explanation in Update
++            return m_needUpdate || !m_shaderVariantHandler.IsConnected() ||
++                (!m_material->NeedsCompile() && m_materialChangeId != m_material->GetCurrentChangeId());
++        }
++
+         bool MeshDrawPacket::Update(const Scene& parentScene, bool forceUpdate /*= false*/)
+         {
+             // Setup the Shader variant handler when update this MeshDrawPacket the first time .
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp
 index 6ab23552a7..89232fda26 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp

@@ -65,6 +65,9 @@ namespace AZ
 
             bool Update(const Scene& parentScene, bool forceUpdate = false);
 
+            //! Whether Update has something to do when it is not forced.
+            bool NeedsUpdate() const;
+
             RHI::DrawPacket* GetRHIDrawPacket() { return m_drawPacket.get(); }
             const RHI::DrawPacket* GetRHIDrawPacket() const { return m_drawPacket.get(); }
             const RHI::ConstPtr<RHI::ConstantsLayout> GetRootConstantsLayout() const;
