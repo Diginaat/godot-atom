@@ -8,6 +8,10 @@ env_pxtgi = env_modules.Clone()
 
 module_obj = []
 
+if env["platform"] == "windows" and env["d3d12"]:
+    # For pxtgi_hardware.cpp, which includes the driver.
+    env_pxtgi.Prepend(CPPPATH=["#thirdparty/directx_headers/include/directx", "#thirdparty/directx_headers/include/dxguids", "#thirdparty/d3d12ma"])
+
 if env["rendering_device"]:
     env_pxtgi.add_source_files(module_obj, "*.cpp")
     if env.editor_build:

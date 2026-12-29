@@ -213,6 +213,7 @@ class PXTGI3D : public Node3D {
 	LocalVector<int> entry_slot; // shape -> leaf slot (-1: not in the tree)
 	Vector<float> published_primitives;
 	Vector<float> published_nodes;
+	Vector<float> published_bounds;
 	int published_count = 0;
 	uint64_t primitives_version = 0;
 	int moves_since_build = 0;

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "pxtgi_hardware.h"
 #include "core/math/projection.h"
 #include "core/math/transform_3d.h"
 #include "core/os/mutex.h"
@@ -122,6 +123,7 @@ public:
 		Vector<float> primitives;
 		int primitive_count = 0;
 		uint64_t primitives_version = 0; // primitives and nodes: uploaded only when this changes
+		Vector<float> bounds; // each primitive's bounds in world space, for the ray tracing hardware
 		Vector<float> nodes;
 		int node_count = 0;
 		// Hull planes and mesh trees and triangles (vec4s), shared by the primitives that point into it; uploaded when
@@ -261,6 +263,7 @@ private:
 	RID mesh_walk_shaders[PASS_COUNT];
 	RID mesh_walk_pipelines[PASS_COUNT];
 	bool mesh_walk = false; // this frame's
+	PXTGIHardware *hardware = nullptr; // not without ray tracing hardware
 	RID linear_sampler;
 	RID mip_sampler;
 	RID nearest_sampler;

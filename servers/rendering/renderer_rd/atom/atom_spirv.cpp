@@ -32,11 +32,11 @@
 
 #include "thirdparty/spirv-cross/spirv_hlsl.hpp"
 
-bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error) {
+bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error, uint32_t p_shader_model) {
 	try {
 		spirv_cross::CompilerHLSL compiler((const uint32_t *)p_spirv.ptr(), p_spirv.size() / sizeof(uint32_t));
 		spirv_cross::CompilerHLSL::Options options;
-		options.shader_model = 62;
+		options.shader_model = p_shader_model;
 		compiler.set_hlsl_options(options);
 		const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
 		for (const spirv_cross::SmallVector<spirv_cross::Resource> *list : { &resources.stage_inputs, &resources.stage_outputs }) {

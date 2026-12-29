@@ -35,6 +35,7 @@
 #include "pxtgi_effect.h"
 #include "pxtgi_emission_meter.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -45,6 +46,7 @@
 void initialize_pxtgi_module(ModuleInitializationLevel p_level) {
 #ifdef RD_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GLOBAL_DEF_RST("rendering/pxtgi/hardware_ray_tracing", true);
 		GDREGISTER_CLASS(PXTGI3D);
 		GDREGISTER_CLASS(PXTGIEmissionMeter);
 		GDREGISTER_INTERNAL_CLASS(PXTGIEffect);

@@ -33,7 +33,7 @@
 #include "servers/rendering/rendering_device.h"
 
 #ifndef ATOM_ENABLED
-bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error) {
+bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error, uint32_t p_shader_model) {
 	r_error = "this build does not have Atom";
 	return false;
 }

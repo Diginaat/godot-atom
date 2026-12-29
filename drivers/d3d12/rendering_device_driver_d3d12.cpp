@@ -5984,6 +5984,21 @@ void RenderingDeviceDriverD3D12::set_object_name(ObjectType p_type, ID p_driver_
 	}
 }
 
+ID3D12GraphicsCommandList *RenderingDeviceDriverD3D12::command_buffer_use_native(CommandBufferID p_cmd_buffer) {
+	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	cmd_buf_info->graphics_pso = nullptr;
+	cmd_buf_info->compute_pso = nullptr;
+	cmd_buf_info->graphics_root_signature_crc = 0;
+	cmd_buf_info->compute_root_signature_crc = 0;
+	cmd_buf_info->descriptor_heaps_set = false;
+	return cmd_buf_info->cmd_list.Get();
+}
+
+RenderingDeviceDriverD3D12::NativeTexture RenderingDeviceDriverD3D12::texture_get_native(TextureID p_texture) const {
+	const TextureInfo *tex_info = (const TextureInfo *)p_texture.id;
+	return { tex_info->resource, tex_info->view_descs.srv, tex_info->view_descs.uav };
+}
+
 uint64_t RenderingDeviceDriverD3D12::get_resource_native_handle(DriverResource p_type, ID p_driver_id) {
 	switch (p_type) {
 		case DRIVER_RESOURCE_LOGICAL_DEVICE: {

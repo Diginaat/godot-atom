@@ -2524,10 +2524,22 @@ void PXTGI3D::_update_primitives(PXTGIEffect::Snapshot &r_snapshot) {
 			memcpy(published_nodes.ptrw(), tree_nodes.ptr(), tree_nodes.size() * sizeof(float));
 		}
 		published_count = leaf_order.size();
+		published_bounds.resize(leaf_order.size() * PXTGIHardware::BOUNDS_FLOATS);
+		float *bounds = published_bounds.ptrw();
+		for (uint32_t k = 0; k < leaf_order.size(); k++) {
+			const AABB &box = entry_bounds[leaf_order[k]];
+			for (int a = 0; a < 3; a++) {
+				*bounds++ = box.position[a];
+			}
+			for (int a = 0; a < 3; a++) {
+				*bounds++ = box.position[a] + box.size[a];
+			}
+		}
 		primitives_version = ++versions;
 	}
 	r_snapshot.primitives = published_primitives;
 	r_snapshot.primitive_count = published_count;
+	r_snapshot.bounds = published_bounds;
 	r_snapshot.nodes = published_nodes;
 	r_snapshot.node_count = published_nodes.size() / PXTGIEffect::NODE_FLOATS;
 	r_snapshot.primitives_version = primitives_version;

@@ -63,4 +63,4 @@ public:
 };
 
 // In its own file, as SPIRV-Cross reports errors with C++ exceptions, which Godot is made without.
-bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error);
+bool atom_spirv_to_hlsl(const Vector<uint8_t> &p_spirv, String &r_hlsl, HashSet<String> &r_flat_varyings, String &r_error, uint32_t p_shader_model = 62);

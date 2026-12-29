@@ -959,6 +959,16 @@ public:
 
 	static bool is_in_developer_mode();
 
+	// For driver callbacks that record commands of their own. The list has no pipeline, root signature or descriptor heaps
+	// that can be relied on, and Godot sets its own again for its next command.
+	ID3D12GraphicsCommandList *command_buffer_use_native(CommandBufferID p_cmd_buffer);
+	struct NativeTexture {
+		ID3D12Resource *resource = nullptr;
+		D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
+		D3D12_UNORDERED_ACCESS_VIEW_DESC uav = {};
+	};
+	NativeTexture texture_get_native(TextureID p_texture) const;
+
 private:
 	/*********************/
 	/**** BOOKKEEPING ****/

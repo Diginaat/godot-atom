@@ -34,6 +34,7 @@
 #include "pxtgi_shader_parse.h"
 #include "pxtgi_compositor.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/3d/camera_3d.h"
@@ -807,6 +808,35 @@ int walk_world(vec3 o, vec3 d, inout float t, out vec3 normal, bool any_hit) {
 		}
 		if (!found) {
 			break;
+		}
+	}
+	return hit;
+}
+#elif defined(HARDWARE_WALK)
+layout(set = 0, binding = 20) uniform accelerationStructureEXT shape_boxes; // a box per shape, in the records' order
+// The same as below, with the ray tracing hardware finding the shapes whose boxes the ray enters.
+int walk_world(vec3 o, vec3 d, inout float t, out vec3 normal, bool any_hit) {
+	int hit = -1;
+	normal = vec3(0.0);
+	if (f.counts.y == 0) {
+		return hit;
+	}
+	rayQueryEXT query;
+	rayQueryInitializeEXT(query, shape_boxes, gl_RayFlagsNoneEXT, 0xff, o, 0.0, d, t);
+	while (rayQueryProceedEXT(query)) {
+		int i = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+		if (trace_static_only && prims.p[i].emission.w < 0.5) {
+			continue;
+		}
+		vec3 n;
+		if (hit_primitive(prims.p[i], o, d, t, n)) {
+			hit = i;
+			normal = n;
+			if (any_hit) {
+				rayQueryTerminateEXT(query);
+				return hit;
+			}
+			rayQueryGenerateIntersectionEXT(query, t);
 		}
 	}
 	return hit;
@@ -2893,6 +2923,10 @@ PXTGIEffect::PXTGIEffect() {
 PXTGIEffect::~PXTGIEffect() {
 	// Freed on the render thread, wherever the last reference goes.
 	pxtgi_run_on_render_thread([this]() {
+		if (hardware) {
+			memdelete(hardware);
+			hardware = nullptr;
+		}
 		RenderingDevice *rd = RenderingServer::get_singleton() ? RenderingServer::get_singleton()->get_rendering_device() : nullptr;
 		if (rd == nullptr) {
 			return;
@@ -2920,19 +2954,19 @@ bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
 		return false;
 	}
 	failed = true;
+	const auto get_source = [](int p_pass, const String &p_defines) {
+		// The sky's radiance map is an array (a layer per roughness) or one texture (a mip per roughness), as the
+		// project sets it for Godot's own shaders.
+		const String sky = RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? "#define SKY_OCTMAP_ARRAY\n" : "";
+		return String(SHADERS[p_pass]).replace("@WORLD@", WORLD).replace("@COMMON@", sky + p_defines + COMMON);
+	};
 	for (int i = 0; i < PASS_COUNT; i++) {
 		// The tracing passes twice: walking the shapes alone, and the shapes and the meshes in one loop.
 		const bool traces = i == PASS_TRACE || i == PASS_REFLECT || i == PASS_CACHE;
 		for (int variant = 0; variant < (traces ? 2 : 1); variant++) {
 			Ref<RDShaderFile> file;
 			file.instantiate();
-			// The sky's radiance map is an array (a layer per roughness) or one texture (a mip per roughness), as the
-			// project sets it for Godot's own shaders.
-			String defines = RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? "#define SKY_OCTMAP_ARRAY\n" : "";
-			if (variant == 1) {
-				defines += "#define MESH_WALK\n";
-			}
-			const String source = String(SHADERS[i]).replace("@WORLD@", WORLD).replace("@COMMON@", defines + COMMON);
+			const String source = get_source(i, variant == 1 ? "#define MESH_WALK\n" : "");
 			ERR_FAIL_COND_V_MSG(pxtgi_parse_shader(file, source) != OK, false, vformat("PXTGI: %s shader failed to parse.", PASS_NAMES[i]));
 			Ref<RDShaderSPIRV> spirv = file->get_spirv();
 			ERR_FAIL_COND_V(spirv.is_null(), false);
@@ -2980,6 +3014,14 @@ bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
 		zeros.resize(STAT_COUNT * sizeof(uint32_t));
 		zeros.fill(0);
 		stats_buffer = p_rd->storage_buffer_create(zeros.size(), zeros);
+	}
+	if (GLOBAL_GET("rendering/pxtgi/hardware_ray_tracing") && PXTGIHardware::is_supported(p_rd)) {
+		hardware = memnew(PXTGIHardware(p_rd));
+		for (int i : { PASS_TRACE, PASS_REFLECT, PASS_CACHE }) {
+			// Ray queries need a newer GLSL.
+			const String source = get_source(i, "#define HARDWARE_WALK\n").replace("#[compute]", "").strip_edges(true, false);
+			hardware->compile_shader(i, PASS_NAMES[i], source.replace_first("#version 450", "#version 460\n#extension GL_EXT_ray_query : require"));
+		}
 	}
 	failed = false;
 	return true;
@@ -3075,6 +3117,13 @@ void PXTGIEffect::_dispatch(RenderingDevice *p_rd, int p_pass, const Vector<RD::
 	Vector<RD::Uniform> uniforms = p_uniforms;
 	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 9, data_buffer));
 	const bool walk_meshes = mesh_walk && mesh_walk_pipelines[p_pass].is_valid();
+	if (hardware && !walk_meshes && hardware->has_shader(p_pass)) {
+		p_rd->capture_timestamp(String("PXTGI ") + PASS_NAMES[p_pass]);
+		// The cache, and in the trace pass the debug views' buffers.
+		if (hardware->dispatch(p_pass, uniforms, { 6, 7, 13, 16 }, nearest_sampler, p_size, p_push, p_push_size)) {
+			return;
+		}
+	}
 	const RID set = p_rd->uniform_set_create(uniforms, walk_meshes ? mesh_walk_shaders[p_pass] : shaders[p_pass], 0);
 	ERR_FAIL_COND(!set.is_valid());
 	// GPU timestamps per pass (the visual profiler shows them).
@@ -3548,6 +3597,9 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	auto sampled = [&](int p_binding, const RID &p_sampler, const RID &p_texture) {
 		return RD::Uniform(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, p_binding, Vector<RID>({ p_sampler, p_texture }));
 	};
+	if (hardware) {
+		hardware->set_shapes(s.bounds, s.primitives_version);
+	}
 	const int prev = v.current;
 	v.current = 1 - v.current;
 
