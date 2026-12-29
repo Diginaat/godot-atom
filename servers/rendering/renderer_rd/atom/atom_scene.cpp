@@ -628,12 +628,18 @@ void AtomScene::_update_material(RID p_material) {
 					description.flags |= SPEED_ATOM_MATERIAL_NO_DEPTH_TEST;
 				}
 			}
-		} else {
+		} else if (!untranslated_shaders.has(material->shader->path_hint)) {
+			untranslated_shaders.insert(material->shader->path_hint);
 			WARN_PRINT(vformat("Atom cannot translate this shader yet, so its material is shown in gray: %s",
 					material->shader->path_hint.is_empty() ? String("(built-in shader)") : material->shader->path_hint));
 		}
 	}
-	_check(api->material_set(api->instance, p_material.get_id(), &description), "material");
+	// Games can change a parameter in every frame that has no effect here. Materials with textures are always sent, as
+	// the contents of a texture can change.
+	if (entry.textures.is_empty() && memcmp(&entry.description, &description, sizeof(description)) == 0) {
+		return;
+	}
+	entry.description = _check(api->material_set(api->instance, p_material.get_id(), &description), "material") ? description : SpeedAtomSceneMaterial();
 }
 
 /* INSTANCES */

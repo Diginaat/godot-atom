@@ -33,6 +33,7 @@
 #include "servers/rendering/renderer_rd/atom/atom_bridge.h"
 #include "servers/rendering/renderer_rd/atom/atom_copies.h"
 #include "servers/rendering/renderer_rd/atom/atom_sky.h"
+#include "servers/rendering/renderer_rd/atom/speed_atom_scene.h"
 #include "servers/rendering/renderer_scene_cull.h"
 
 class AtomProbes;
@@ -142,6 +143,7 @@ class AtomScene {
 		uint64_t version = 0;
 		LocalVector<TextureKey> textures;
 		AtomPlacement placement;
+		SpeedAtomSceneMaterial description = {}; // What Atom has now; struct_size is 0 before the first time.
 	};
 
 	struct InstanceEntry {
@@ -220,6 +222,7 @@ class AtomScene {
 
 	bool _check(int32_t p_status, const char *p_what) const;
 	bool _update_mesh(RID p_mesh);
+	HashSet<String> untranslated_shaders; // The paths that were already reported.
 	void _update_material(RID p_material);
 	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
 	void _update_instance(RID p_instance);
