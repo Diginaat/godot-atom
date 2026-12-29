@@ -1114,7 +1114,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	const bool shown = instance && instance->visible && instance->scenario && instance->scenario->self == scenario;
 	if (shown && instance->base_type == RSE::INSTANCE_LIGHT) {
 		if (sync_lighting && !lights.has(p_instance)) {
-			lights[p_instance] = Vector<uint8_t>(); // Sent by the light update of this frame.
+			lights[p_instance] = LightEntry(); // Sent by the light update of this frame.
 		}
 		return;
 	}
@@ -1354,11 +1354,24 @@ void AtomScene::_update_visibility_ranges(const Vector3 &p_camera_position) {
 
 /* LIGHTING */
 
-void AtomScene::_update_light(RID p_light_instance, const Vector3 &p_camera_position, float p_exposure) {
+void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, float p_exposure) {
 	const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(p_light_instance);
 	ERR_FAIL_NULL(instance);
 	LightStorage *storage = LightStorage::get_singleton();
 	const RID light = instance->base;
+	const uint64_t version = storage->light_get_change_version(light);
+	const bool physical = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units");
+	// A light with a distance fade also depends on the camera.
+	if (p_entry.light == light && p_entry.version == version && p_entry.transform == instance->transform && p_entry.exposure == p_exposure &&
+			p_entry.physical == physical && !storage->light_is_distance_fade_enabled(light)) {
+		return;
+	}
+	p_entry.light = light;
+	p_entry.version = version;
+	p_entry.transform = instance->transform;
+	p_entry.exposure = p_exposure;
+	p_entry.physical = physical;
+
 	const RSE::LightType type = storage->light_get_type(light);
 	const auto param = [&](RSE::LightParam p_param) { return storage->light_get_param(light, p_param); };
 
@@ -1378,7 +1391,6 @@ void AtomScene::_update_light(RID p_light_instance, const Vector3 &p_camera_posi
 	description.layers = storage->light_get_cull_mask(light);
 
 	// Godot's plain energy is the light reflected by a white surface, so a light of energy 1 is pi lux.
-	const bool physical = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units");
 	float energy = param(RSE::LIGHT_PARAM_ENERGY) * p_exposure * (physical ? param(RSE::LIGHT_PARAM_INTENSITY) : float(Math::PI));
 	if (type != RSE::LIGHT_DIRECTIONAL && storage->light_is_distance_fade_enabled(light)) {
 		// The same fades as in LightStorage::update_light_buffers.
@@ -1449,7 +1461,7 @@ void AtomScene::_update_light(RID p_light_instance, const Vector3 &p_camera_posi
 		default:
 			return;
 	}
-	Vector<uint8_t> &sent = lights[p_light_instance];
+	Vector<uint8_t> &sent = p_entry.sent;
 	if (energy <= 0.0f || storage->light_is_negative(light)) {
 		if (!sent.is_empty()) {
 			api->light_remove(api->instance, p_light_instance.get_id());
@@ -1759,7 +1771,7 @@ void AtomScene::_clear() {
 	ranged_instances.clear();
 	multimesh_instances.clear();
 	moved_instances.clear();
-	for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
+	for (KeyValue<RID, LightEntry> &E : lights) {
 		api->light_remove(api->instance, E.key.get_id());
 	}
 	lights.clear();
@@ -1829,8 +1841,8 @@ bool AtomScene::sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvi
 	_draw_copies();
 
 	if (sync_lighting) {
-		for (const KeyValue<RID, Vector<uint8_t>> &E : lights) {
-			_update_light(E.key, p_camera.origin, p_exposure);
+		for (KeyValue<RID, LightEntry> &E : lights) {
+			_update_light(E.key, E.value, p_camera.origin, p_exposure);
 		}
 		_update_environment(p_environment, p_sky);
 		probes->update(p_exposure, p_frame);

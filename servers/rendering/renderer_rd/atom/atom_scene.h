@@ -166,6 +166,16 @@ class AtomScene {
 		bool only_transform = false; // Nothing but the transform has to be sent when it moves.
 	};
 
+	struct LightEntry {
+		Vector<uint8_t> sent; // The last description, empty when Atom does not have this light.
+		// What the description was made from.
+		RID light;
+		uint64_t version = 0;
+		Transform3D transform;
+		float exposure = 0.0f;
+		bool physical = false;
+	};
+
 	struct Moves {
 		LocalVector<RID> instances;
 		LocalVector<uint64_t> ids; // 0 for those that need a full update.
@@ -225,7 +235,7 @@ class AtomScene {
 	HashMap<RID, MeshEntry *> meshes;
 	HashMap<RID, MaterialEntry> materials;
 	HashMap<TextureKey, uint64_t> textures; // 0 = could not be converted.
-	HashMap<RID, Vector<uint8_t>> lights; // The description that was sent last.
+	HashMap<RID, LightEntry> lights;
 	Vector<uint8_t> environment;
 	Vector<uint8_t> post_effects;
 	RID color_correction;
@@ -267,7 +277,7 @@ class AtomScene {
 	void _update_range_state(RID p_instance, const RendererSceneCull::Instance *p_source);
 	void _update_visibility_ranges(const Vector3 &p_camera_position);
 	void _update_users(RID p_material);
-	void _update_light(RID p_light_instance, const Vector3 &p_camera_position, float p_exposure);
+	void _update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, float p_exposure);
 	void _update_environment(const AtomEnvironment &p_environment, const AtomSky *p_sky);
 	void _update_color_correction(RID p_texture, bool p_1d);
 	void _remove_changed_textures();

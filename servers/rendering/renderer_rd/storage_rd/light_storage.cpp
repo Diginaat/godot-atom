@@ -213,6 +213,7 @@ void LightStorage::light_free(RID p_rid) {
 void LightStorage::light_set_color(RID p_light, const Color &p_color) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->color = p_color;
 }
@@ -220,6 +221,7 @@ void LightStorage::light_set_color(RID p_light, const Color &p_color) {
 void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p_value) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 	ERR_FAIL_INDEX(p_param, RSE::LIGHT_PARAM_MAX);
 
 	if (light->param[p_param] == p_value) {
@@ -255,6 +257,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 	light->shadow = p_enabled;
 
 	light->version++;
@@ -289,6 +292,7 @@ void LightStorage::light_set_projector(RID p_light, RID p_texture) {
 void LightStorage::light_set_negative(RID p_light, bool p_enable) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->negative = p_enable;
 }
@@ -296,6 +300,7 @@ void LightStorage::light_set_negative(RID p_light, bool p_enable) {
 void LightStorage::light_set_cull_mask(RID p_light, uint32_t p_mask) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->cull_mask = p_mask;
 
@@ -306,6 +311,7 @@ void LightStorage::light_set_cull_mask(RID p_light, uint32_t p_mask) {
 void LightStorage::light_set_distance_fade(RID p_light, bool p_enabled, float p_begin, float p_shadow, float p_length) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->distance_fade = p_enabled;
 	light->distance_fade_begin = p_begin;
@@ -400,6 +406,7 @@ RSE::LightOmniShadowMode LightStorage::light_omni_get_shadow_mode(RID p_light) {
 void LightStorage::light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->directional_shadow_mode = p_mode;
 	light->version++;
@@ -409,6 +416,7 @@ void LightStorage::light_directional_set_shadow_mode(RID p_light, RSE::LightDire
 void LightStorage::light_directional_set_blend_splits(RID p_light, bool p_enable) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->directional_blend_splits = p_enable;
 	light->version++;
@@ -425,6 +433,7 @@ bool LightStorage::light_directional_get_blend_splits(RID p_light) const {
 void LightStorage::light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	light->directional_sky_mode = p_mode;
 }
@@ -445,6 +454,7 @@ RSE::LightDirectionalShadowMode LightStorage::light_directional_get_shadow_mode(
 
 void LightStorage::light_area_set_size(RID p_light, const Vector2 &p_size) {
 	Light *light = light_owner.get_or_null(p_light);
+	light->change_version++;
 	light->area_size = p_size.maxf(0.0f);
 	// The range in which objects are illuminated change, so the z-range of the shadow map needs to adjust accordingly.
 	light->version++;
@@ -457,6 +467,7 @@ Vector2 LightStorage::light_area_get_size(RID p_light) const {
 
 void LightStorage::light_area_set_normalize_energy(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
+	light->change_version++;
 	light->area_normalize_energy = p_enabled;
 }
 bool LightStorage::light_area_get_normalize_energy(RID p_light) const {
@@ -468,6 +479,7 @@ void LightStorage::light_area_set_texture(RID p_light, RID p_texture) {
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
+	light->change_version++;
 
 	if (light->area_texture == p_texture) {
 		return;
@@ -511,6 +523,13 @@ uint64_t LightStorage::light_get_version(RID p_light) const {
 	ERR_FAIL_NULL_V(light, 0);
 
 	return light->version;
+}
+
+uint64_t LightStorage::light_get_change_version(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, 0);
+
+	return light->change_version;
 }
 
 uint32_t LightStorage::light_get_cull_mask(RID p_light) const {
