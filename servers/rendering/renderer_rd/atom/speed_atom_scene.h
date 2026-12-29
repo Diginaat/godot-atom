@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 26u
+#define SPEED_ATOM_SCENE_VERSION 27u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -95,8 +95,17 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_READS_SCREEN 0x80u /* its shader reads the image, depth or normals of the opaque objects */
 #define SPEED_ATOM_MATERIAL_NO_AMBIENT 0x100u /* not lit by the sky, ambient light and reflections */
 #define SPEED_ATOM_MATERIAL_NO_RECEIVED_SHADOWS 0x200u
+/* What a shader uses of Atom's lighting. */
+#define SPEED_ATOM_MATERIAL_CLEAR_COAT 0x400u
+/* Only for shaders of the material type HostShaderEnhanced, and at most one of the last two. */
+#define SPEED_ATOM_MATERIAL_ANISOTROPY 0x800u
+#define SPEED_ATOM_MATERIAL_SUBSURFACE 0x1000u
+#define SPEED_ATOM_MATERIAL_BACKLIGHT 0x2000u     /* light shines through a thin surface, such as a leaf */
+#define SPEED_ATOM_MATERIAL_TRANSMITTANCE 0x4000u /* light travels through an object, such as an ear */
+#define SPEED_ATOM_MATERIAL_ENHANCED \
+    (SPEED_ATOM_MATERIAL_ANISOTROPY | SPEED_ATOM_MATERIAL_SUBSURFACE | SPEED_ATOM_MATERIAL_BACKLIGHT | SPEED_ATOM_MATERIAL_TRANSMITTANCE)
 
-/* One of the shaders of Atom's HostShader material type, with the code of the host in it. DXIL; the offsets are pairs of a
+/* One of the shaders of Atom's material types HostShader or HostShaderEnhanced, with the code of the host in it. DXIL; the offsets are pairs of a
  * specialization constant and its place in the code. */
 typedef struct SpeedAtomSceneShaderStage {
     const void* code;

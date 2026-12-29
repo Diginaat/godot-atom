@@ -161,6 +161,7 @@ public:
 	void sss_set_quality(RSE::SubSurfaceScatteringQuality p_quality);
 	RSE::SubSurfaceScatteringQuality sss_get_quality() const;
 	void sss_set_scale(float p_scale, float p_depth_scale);
+	float sss_get_scale() const { return sss_scale; }
 
 	void sub_surface_scattering(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_diffuse, RID p_depth, const Projection &p_camera, const Size2i &p_screen_size);
 

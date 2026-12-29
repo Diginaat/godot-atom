@@ -36,6 +36,8 @@
 #include "core/io/json.h"
 #include "core/os/os.h"
 
+#include "speed_atom_scene.h"
+
 static constexpr uint32_t CACHE_VERSION = 1;
 
 static String _get_data_path() {
@@ -188,17 +190,20 @@ AtomShader *AtomShaders::get_shader(const String &p_code, const String &p_path, 
 		return shader;
 	}
 
+	const bool enhanced = (shader->translated.material_flags & SPEED_ATOM_MATERIAL_ENHANCED) != 0;
+	const String material_type = enhanced ? "hostshaderenhanced_mainpipeline_" : "hostshader_mainpipeline_";
+	const String lighting = enhanced ? "_enhancedlighting" : "_standardlighting";
 	LocalVector<String> passes;
 	const char *suffix = p_use == ATOM_SHADER_CUTOUT ? "_customz" : "";
 	if (p_use == ATOM_SHADER_BLENDED) {
-		passes = LocalVector<String>{ "transparent_standardlighting", "depthpasstransparentmin", "depthpasstransparentmax", "shadowmappass", "shadowmappass_customz" };
+		passes = LocalVector<String>{ "transparent" + lighting, "depthpasstransparentmin", "depthpasstransparentmax", "shadowmappass", "shadowmappass_customz" };
 	} else {
-		passes = LocalVector<String>{ String("depthpass") + suffix, String("shadowmappass") + suffix, String("forwardpass_standardlighting") + suffix, "meshmotionvector" };
+		passes = LocalVector<String>{ String("depthpass") + suffix, String("shadowmappass") + suffix, "forwardpass" + lighting + suffix, "meshmotionvector" };
 	}
 	DirAccess::make_dir_recursive_absolute(_get_cache_path());
 	for (const String &pass : passes) {
 		AtomShader::Job job;
-		job.shader = "hostshader_mainpipeline_" + pass;
+		job.shader = material_type + pass;
 		const String path = _get_data_path().path_join("hostshader").path_join(job.shader + "_dx12.hlsl");
 		job.source = AtomShaderTranslator::insert(FileAccess::get_file_as_string(path), shader->translated);
 		if (job.source.is_empty()) {

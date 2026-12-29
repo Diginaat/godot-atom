@@ -36,6 +36,7 @@
 #include "core/object/worker_thread_pool.h"
 #include "servers/rendering/renderer_rd/atom/atom_probes.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
+#include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
@@ -811,6 +812,7 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 		r_description.flags |= SPEED_ATOM_MATERIAL_READS_SCREEN;
 	}
 	AtomShader *code = shaders->get_shader(p_material->shader->code, p_material->shader->path_hint, use);
+	r_description.flags |= code->translated.material_flags;
 	r_entry.shader = code;
 	if (code->state != AtomShader::READY || !p_material->data) {
 		return false;
@@ -889,6 +891,33 @@ bool AtomScene::_has_new_shared_values(const MaterialStorage::Material *p_materi
 	return false;
 }
 
+// The project settings of subsurface scattering: the distance in millimetres and the quality in Atom.
+static void _get_subsurface_settings(float r_settings[4]) {
+	const RendererRD::SSEffects *effects = RendererRD::SSEffects::get_singleton();
+	if (!effects) {
+		return;
+	}
+	// In Forward+ the scale is mostly a part of the screen, and in Atom a real distance. The default of Godot gives that of skin.
+	constexpr float DEFAULT_SCALE = 0.05f;
+	constexpr float SKIN_DISTANCE = 4.0f;
+	constexpr float ATOM_PROJECTION = 2.0f; // ScreenSpaceSubsurfaceScatteringCS.azsl converts distances to twice as many pixels.
+	r_settings[0] = effects->sss_get_scale() / DEFAULT_SCALE * SKIN_DISTANCE / ATOM_PROJECTION;
+	switch (effects->sss_get_quality()) {
+		case RSE::SUB_SURFACE_SCATTERING_QUALITY_DISABLED:
+			r_settings[1] = 0.0f;
+			break;
+		case RSE::SUB_SURFACE_SCATTERING_QUALITY_LOW:
+			r_settings[1] = 0.4f; // Atom's own value.
+			break;
+		case RSE::SUB_SURFACE_SCATTERING_QUALITY_MEDIUM:
+			r_settings[1] = 0.7f;
+			break;
+		default:
+			r_settings[1] = 1.0f;
+			break;
+	}
+}
+
 // Gives the shaders that were made of Godot's their shared values, and materials the shaders that are ready.
 void AtomScene::_update_shaders() {
 	if (shaders->update()) {
@@ -911,11 +940,16 @@ void AtomScene::_update_shaders() {
 	for (const KeyValue<RID, int32_t> &E : globals.instance_buffer_pos) {
 		count = MAX(count, E.value + int32_t(ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES));
 	}
-	const float viewport[4] = { float(viewport_size.x), float(viewport_size.y), 1.0f / viewport_size.x, 1.0f / viewport_size.y };
+	// The names are those in the GLSL of AtomShaderTranslator.
+	struct Header {
+		float viewport[4];
+		float subsurface[4];
+	} header = { { float(viewport_size.x), float(viewport_size.y), 1.0f / viewport_size.x, 1.0f / viewport_size.y }, {} };
+	_get_subsurface_settings(header.subsurface);
 	const uint32_t values_size = count * sizeof(MaterialStorage::GlobalShaderUniforms::Value);
-	shared_values.resize(sizeof(viewport) + values_size);
-	memcpy(shared_values.ptrw(), viewport, sizeof(viewport));
-	memcpy(shared_values.ptrw() + sizeof(viewport), globals.buffer_values, values_size);
+	shared_values.resize(sizeof(header) + values_size);
+	memcpy(shared_values.ptrw(), &header, sizeof(header));
+	memcpy(shared_values.ptrw() + sizeof(header), globals.buffer_values, values_size);
 	_check(api->shader_globals(api->instance, RendererCompositorRD::get_singleton()->get_total_time(), shared_values.ptr(), shared_values.size()), "values of shaders");
 }
 
@@ -979,7 +1013,8 @@ void AtomScene::_update_material(RID p_material) {
 		const bool orm = has("texture_orm");
 		const bool standard = has("albedo") && has("texture_albedo") && has("uv1_scale") && (orm || has("texture_metallic"));
 		// Atom's StandardPBR cannot do these. Until the shader is ready, or when Atom cannot use it, the material is shown without them.
-		const bool extended = code.contains("triplanar_texture(") || has("texture_detail_albedo") || has("texture_heightmap") || has("grow") || has("refraction") || has("proximity_fade_distance");
+		const bool extended = code.contains("triplanar_texture(") || has("texture_detail_albedo") || has("texture_heightmap") || has("grow") || has("refraction") || has("proximity_fade_distance") ||
+				has("clearcoat") || has("anisotropy_ratio") || has("subsurface_scattering_strength") || has("backlight");
 		if (!standard || extended) {
 			SpeedAtomSceneMaterial with_shader = description;
 			if (_update_shader_material(material, entry, with_shader)) {

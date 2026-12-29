@@ -45,6 +45,8 @@ struct AtomTranslatedShader {
 	Vector<uint32_t> uniform_offsets;
 	Vector<ShaderCompiler::GeneratedCode::Texture> textures;
 	uint32_t texture_table_offset = 0;
+
+	uint32_t material_flags = 0; // The SPEED_ATOM_MATERIAL_ flags of the lighting that it uses.
 };
 
 // Translates Godot's shader language to HLSL: Godot's own compiler makes GLSL, glslang makes SPIR-V of it, and SPIRV-Cross HLSL.

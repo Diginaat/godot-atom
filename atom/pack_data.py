@@ -50,7 +50,7 @@ SKIPPED_FOLDERS = {
 
 # Compiles the shaders of a game while it runs: the compiler of O3DE, and the shaders that get the code of the game.
 COMPILER = ["dxc.exe", "dxsc.exe", "dxcompiler.dll", "dxil.dll"]
-HOST_SHADERS = re.compile(r"hostshader_\w+_dx12\.hlsl$")
+HOST_SHADERS = re.compile(r"hostshader(enhanced)?_\w+_dx12\.hlsl$")
 
 # Shaders for graphics interfaces that Atom does not use here.
 SKIPPED_NAMES = re.compile(r"_(vulkan|null)_\d+\.azshadervariant$")

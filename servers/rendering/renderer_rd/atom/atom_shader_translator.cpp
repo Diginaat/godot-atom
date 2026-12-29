@@ -30,6 +30,8 @@
 
 #include "atom_shader_translator.h"
 
+#include "speed_atom_scene.h"
+
 #include "servers/rendering/rendering_device.h"
 
 #ifndef ATOM_ENABLED
@@ -137,6 +139,16 @@ static const HostValue FRAGMENT_OUTPUTS[] = {
 	{ "float", "host_out_specular", "f.specular" },
 	{ "float", "host_out_ao", "f.ambientOcclusion" },
 	{ "float", "host_out_alpha", "f.alpha" },
+	{ "vec3", "host_out_tangent", "f.tangent" },
+	{ "float", "host_out_anisotropy", "f.anisotropy" },
+	{ "float", "host_out_clearcoat", "f.clearCoat" },
+	{ "float", "host_out_clearcoat_roughness", "f.clearCoatRoughness" },
+	{ "vec3", "host_out_backlight", "f.backlight" },
+	{ "vec4", "host_out_transmittance", "f.transmittance" },
+	{ "float", "host_out_transmittance_depth", "f.transmittanceDepth" },
+	{ "float", "host_out_transmittance_bias", "f.transmittanceBias" },
+	{ "vec3", "host_out_scatter_distance", "f.scatterDistance" },
+	{ "float", "host_out_scatter_quality", "f.scatterQuality" },
 };
 
 // For light(), which is a second way through the code of the fragment shader: the variables of the first one are still there then.
@@ -351,6 +363,22 @@ void main() {
 	host_out_specular = specular;
 	host_out_ao = ao;
 	host_out_alpha = alpha_highp;
+	host_out_tangent = mat3(inv_view_matrix) * (tangent * anisotropy_flow.x + binormal * anisotropy_flow.y);
+	host_out_anisotropy = anisotropy;
+	host_out_clearcoat = clearcoat;
+	host_out_clearcoat_roughness = sqrt(mix(0.001, 0.1, clearcoat_roughness)); // The range of Forward+.
+	host_out_backlight = backlight;
+	host_out_transmittance = vec4(transmittance_color.rgb, transmittance_color.a * sss_strength);
+	host_out_transmittance_depth = transmittance_depth;
+	host_out_transmittance_bias = transmittance_boost;
+#ifdef SSS_MODE_SKIN
+	const vec3 scatter_color = vec3(1.0, 0.27, 0.13); // Atom's skin: red light gets the furthest.
+	host_out_transmittance.rgb = vec3(1.0); // As in Forward+, which has a fixed color for skin.
+#else
+	const vec3 scatter_color = vec3(1.0);
+#endif
+	host_out_scatter_distance = scatter_color * (sss_strength * global_shader_uniforms.host_subsurface.x);
+	host_out_scatter_quality = global_shader_uniforms.host_subsurface.y;
 }
 )";
 
@@ -372,7 +400,7 @@ String AtomShaderTranslator::_make_glsl(const ShaderCompiler::GeneratedCode &p_c
 	if (p_code.uniform_total_size > 0) {
 		text += "layout(set = 0, binding = 0, std140) readonly buffer MaterialUniforms {\n" + p_code.uniforms + "} material;\n";
 	}
-	text += "layout(set = 0, binding = 1, std430) readonly buffer GlobalShaderUniformData {\nvec4 host_viewport;\nvec4 data[];\n} global_shader_uniforms;\n";
+	text += "layout(set = 0, binding = 1, std430) readonly buffer GlobalShaderUniformData {\nvec4 host_viewport;\nvec4 host_subsurface;\nvec4 data[];\n} global_shader_uniforms;\n";
 	for (uint32_t i = 0; i < std_size(SAMPLERS); i++) {
 		text += vformat("layout(set = 0, binding = %d) uniform sampler %s;\n", 2 + i, SAMPLERS[i][0]);
 	}
@@ -499,6 +527,39 @@ static int _get_varying_size(const Varying &p_varying) {
 	return rows * (p_varying.array.is_empty() ? 1 : p_varying.array.trim_prefix("[").to_int());
 }
 
+// Which parts of Atom's lighting the results of the fragment shader need.
+struct UsedFeatures {
+	bool clearcoat = false;
+	bool anisotropy = false;
+	bool subsurface = false;
+	bool backlight = false;
+	bool transmittance = false;
+
+	void connect(ShaderCompiler::IdentifierActions &r_actions) {
+		r_actions.usage_flag_pointers["CLEARCOAT"] = &clearcoat;
+		r_actions.usage_flag_pointers["ANISOTROPY"] = &anisotropy;
+		r_actions.usage_flag_pointers["SSS_STRENGTH"] = &subsurface;
+		r_actions.usage_flag_pointers["BACKLIGHT"] = &backlight;
+		r_actions.usage_flag_pointers["SSS_TRANSMITTANCE_DEPTH"] = &transmittance;
+	}
+
+	uint32_t get_material_flags(bool p_has_light) const {
+		uint32_t flags = subsurface ? SPEED_ATOM_MATERIAL_SUBSURFACE : 0;
+		if (p_has_light) {
+			return flags; // Its light() decides about the rest.
+		}
+		flags |= clearcoat ? SPEED_ATOM_MATERIAL_CLEAR_COAT : 0;
+		flags |= anisotropy ? SPEED_ATOM_MATERIAL_ANISOTROPY : 0;
+		// Atom does one of the two. As in Forward+, transmittance is a part of subsurface scattering.
+		if (transmittance && subsurface) {
+			flags |= SPEED_ATOM_MATERIAL_TRANSMITTANCE;
+		} else if (backlight) {
+			flags |= SPEED_ATOM_MATERIAL_BACKLIGHT;
+		}
+		return flags;
+	}
+};
+
 bool AtomShaderTranslator::translate(const String &p_code, const String &p_path, AtomTranslatedShader &r_shader, String &r_error) {
 	bool writes_modelview = false;
 	bool writes_depth = false;
@@ -509,6 +570,8 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview;
 	actions.write_flag_pointers["DEPTH"] = &writes_depth;
 	actions.uniforms = &r_shader.uniforms;
+	UsedFeatures features;
+	features.connect(actions);
 
 	ShaderCompiler::GeneratedCode code;
 	if (compiler.compile(RSE::SHADER_SPATIAL, p_code, &actions, p_path, code) != OK) {
@@ -530,6 +593,7 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	if (writes_depth) {
 		code.defines.push_back("#define HOST_WRITES_DEPTH\n");
 	}
+	r_shader.material_flags = features.get_material_flags(code.code.has("light"));
 	r_shader.uniform_offsets = code.uniform_offsets;
 	r_shader.textures = code.texture_uniforms;
 	r_shader.texture_table_offset = (code.uniform_total_size + 15) & ~15U;
@@ -645,6 +709,7 @@ String AtomShaderTranslator::insert(const String &p_template, const AtomTranslat
 AtomShaderTranslator::AtomShaderTranslator() {
 	ShaderCompiler::DefaultIdentifierActions actions;
 	actions.render_mode_defines["unshaded"] = "#define MODE_UNSHADED\n";
+	actions.render_mode_defines["sss_mode_skin"] = "#define SSS_MODE_SKIN\n";
 	actions.renames["MODEL_MATRIX"] = "read_model_matrix";
 	actions.renames["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
 	actions.renames["VIEW_MATRIX"] = "read_view_matrix";

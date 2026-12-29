@@ -73,6 +73,8 @@ namespace
     constexpr const char* kBaseMaterialPath = "materials/basic_grey.azmaterial";
     // And every material with a shader of the host as a copy of this one.
     constexpr const char* kHostShaderMaterialPath = "materials/hostshader.azmaterial";
+    constexpr const char* kEnhancedHostShaderMaterialPath = "materials/hostshaderenhanced.azmaterial";
+    constexpr const char* kEnhancedHostShaderPrefix = "hostshaderenhanced_";
     constexpr uint32_t kMaxHostValues = 1024 * 1024;
     constexpr uint32_t kMaxSharedHostValues = 64 * 1024 * 1024; // also has the values of single instances
     constexpr uint32_t kMaxShaderData = (1u << 24) - 1;
@@ -718,7 +720,38 @@ AZStd::shared_ptr<SceneHost::Assets> SceneHost::CreateAssets(std::string& error)
         error = std::string("material not found or not loadable: ") + kHostShaderMaterialPath;
         return nullptr;
     }
+    assets->enhancedHostShaderMaterial =
+        RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialAsset>(kEnhancedHostShaderMaterialPath, RPI::AssetUtils::TraceLevel::Error);
+    if (!assets->enhancedHostShaderMaterial.IsReady())
+    {
+        error = std::string("material not found or not loadable: ") + kEnhancedHostShaderMaterialPath;
+        return nullptr;
+    }
     return assets;
+}
+
+void SceneHost::Assets::CountFlags(uint32_t flags, bool added)
+{
+    const auto count = [flags, added](uint32_t& number, uint32_t mask)
+    {
+        if ((flags & mask) != 0)
+        {
+            number += added ? 1 : -1;
+        }
+    };
+    count(screenReaders, SPEED_ATOM_MATERIAL_READS_SCREEN);
+    count(enhancedMaterials, SPEED_ATOM_MATERIAL_ENHANCED);
+    count(subsurfaceMaterials, SPEED_ATOM_MATERIAL_SUBSURFACE);
+}
+
+bool SceneHost::HasEnhancedMaterials() const
+{
+    return m_assets && m_assets->enhancedMaterials > 0;
+}
+
+bool SceneHost::HasSubsurfaceMaterials() const
+{
+    return m_assets && m_assets->subsurfaceMaterials > 0;
 }
 
 bool SceneHost::ReadsScreen() const
@@ -1160,7 +1193,8 @@ SpeedAtomStatus SceneHost::SetShader(uint64_t id, const SpeedAtomSceneShader* sh
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "a shader without code");
     }
-    const Data::Instance<RPI::Material> material = RPI::Material::Create(m_assets->hostShaderMaterial);
+    const bool isEnhanced = shaders[0].name && AZStd::string_view(shaders[0].name).starts_with(kEnhancedHostShaderPrefix);
+    const Data::Instance<RPI::Material> material = RPI::Material::Create(m_assets->GetHostShaderMaterial(isEnhanced));
     if (!material)
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
@@ -1268,6 +1302,15 @@ bool SceneHost::ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMateri
         desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT ? "Cutout" : (desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED ? "Blended" : "Opaque"));
     SetProperty<bool>(material, "general.doubleSided", (desc.flags & SPEED_ATOM_MATERIAL_DOUBLE_SIDED) != 0);
     ApplyLighting(material, desc.flags);
+    SetProperty<bool>(material, "features.clearCoat", (desc.flags & SPEED_ATOM_MATERIAL_CLEAR_COAT) != 0);
+    if ((desc.flags & SPEED_ATOM_MATERIAL_ENHANCED) != 0)
+    {
+        SetProperty<bool>(material, "features.anisotropy", (desc.flags & SPEED_ATOM_MATERIAL_ANISOTROPY) != 0);
+        SetProperty<bool>(material, "features.subsurface", (desc.flags & SPEED_ATOM_MATERIAL_SUBSURFACE) != 0);
+        SetEnumProperty(material, "features.transmission",
+            (desc.flags & SPEED_ATOM_MATERIAL_TRANSMITTANCE) != 0 ? "ThinObject"
+                                                                  : ((desc.flags & SPEED_ATOM_MATERIAL_BACKLIGHT) != 0 ? "ThickObject" : "None"));
+    }
     return true;
 }
 
@@ -1296,7 +1339,8 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     {
         Data::Instance<RPI::Material> copy = CopySimilarMaterial(desc);
         isCopy = copy != nullptr;
-        entry.material = isCopy ? copy : RPI::Material::Create(desc.shader != 0 ? m_assets->hostShaderMaterial : m_assets->baseMaterial);
+        entry.material = isCopy ? copy : RPI::Material::Create(
+            desc.shader != 0 ? m_assets->GetHostShaderMaterial((desc.flags & SPEED_ATOM_MATERIAL_ENHANCED) != 0) : m_assets->baseMaterial);
         if (!entry.material)
         {
             RemoveMaterial(id);
@@ -1321,8 +1365,8 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
             SetBlending(*entry.material, desc.flags);
         }
         entry.material->SetSortKeyOffset(desc.render_priority);
-        m_assets->screenReaders -= (entry.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
-        m_assets->screenReaders += (desc.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+        m_assets->CountFlags(entry.flags, false);
+        m_assets->CountFlags(desc.flags, true);
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
         entry.shader = desc.shader;
@@ -1380,7 +1424,7 @@ void SceneHost::RemoveMaterial(uint64_t id)
     {
         return;
     }
-    m_assets->screenReaders -= (found->second.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+    m_assets->CountFlags(found->second.flags, false);
     m_assets->materials.erase(found);
 }
 

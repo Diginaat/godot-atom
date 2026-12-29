@@ -55,11 +55,16 @@ control it when they have these names: `rayleigh`, `rayleigh_color`, `mie`, `mie
 it compiles in the background; after that it comes from the shader cache of the project.
 Transparent materials can read the screen, depth and normals, which refraction and proximity fade of standard materials use too. Custom shaders can have their own `light()` function, write `DEPTH`, and use instance uniforms, texture arrays, 3D textures and cubemaps.
 
+**Clear coat, anisotropy, subsurface scattering, transmittance and backlight** work in standard materials and custom shaders, with Atom's
+own lighting. A standard material is shown without them until its shader is compiled. The distance of subsurface scattering is a real one in
+Atom, about 4 mm with the default project settings, while in Forward+ it is mostly a part of the screen.
+
 ## What does not work yet
 
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
 - Custom shaders with arrays of cubemaps, textures of whole numbers (`isampler`, `usampler`) or arrays of texture uniforms. These stay gray, and the output says why.
+- Rim of materials has no effect. A material with both transmittance and backlight only gets transmittance.
 - In a `light()` function: area lights are lit by Atom itself, and writing `ALPHA` has no effect.
 - Known problem: once in many test runs, a mesh that was unused for a while did not come back when an object used it again. There was no error message, and the cause is not known yet.
 - SSIL.

@@ -103,6 +103,9 @@ public:
     SpeedAtomStatus ImagesWritten(uint64_t fenceValue);
     // Whether a material has a shader that reads the image, depth or normals of the opaque objects.
     bool ReadsScreen() const;
+    // Whether there are materials with Atom's Enhanced lighting, and with subsurface scattering.
+    bool HasEnhancedMaterials() const;
+    bool HasSubsurfaceMaterials() const;
     // For the selected environment.
     bool UsesAutoExposure() const;
     bool HasProbes() const { return !m_probes.empty(); }
@@ -336,8 +339,18 @@ struct SceneHost::Assets
 
     AZ::Data::Asset<AZ::RPI::MaterialAsset> baseMaterial;
     AZ::Data::Asset<AZ::RPI::MaterialAsset> hostShaderMaterial;
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> enhancedHostShaderMaterial;
     AZ::Data::Instance<AZ::RPI::Material> defaultMaterial;
     uint32_t screenReaders = 0; // materials with SPEED_ATOM_MATERIAL_READS_SCREEN
+    uint32_t enhancedMaterials = 0; // and those with one of SPEED_ATOM_MATERIAL_ENHANCED
+    uint32_t subsurfaceMaterials = 0; // and with SPEED_ATOM_MATERIAL_SUBSURFACE
+
+    void CountFlags(uint32_t flags, bool added);
+    // The material that all materials with a shader start with.
+    const AZ::Data::Asset<AZ::RPI::MaterialAsset>& GetHostShaderMaterial(bool isEnhanced) const
+    {
+        return isEnhanced ? enhancedHostShaderMaterial : hostShaderMaterial;
+    }
     AZStd::unordered_map<uint64_t, HostShaders> shaders;
     HostBuffer shaderGlobals;
     AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> textures;

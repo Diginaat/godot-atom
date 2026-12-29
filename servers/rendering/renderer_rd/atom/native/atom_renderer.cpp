@@ -1008,11 +1008,12 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         {
             setEnabled(passName, false);
         }
-        // The materials of a host never scatter light below their surface. Without them these passes only clear, resolve and
-        // copy images of the full size, which their fallback connections skip.
-        for (const char* passName : { "ForwardSubsurface", "MSAAResolveScatterDistancePass", "SubsurfaceScatteringPass" })
+        // Without materials for them these passes only clear, resolve and copy images of the full size, which their fallback
+        // connections skip.
+        setEnabled("ForwardSubsurface", host != nullptr && host->HasEnhancedMaterials());
+        for (const char* passName : { "MSAAResolveScatterDistancePass", "SubsurfaceScatteringPass" })
         {
-            setEnabled(passName, false);
+            setEnabled(passName, host != nullptr && host->HasSubsurfaceMaterials());
         }
     }
 
