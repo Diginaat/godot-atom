@@ -65,6 +65,11 @@ namespace AZ
             static Data::Instance<Material> FindOrCreate(const Data::Asset<MaterialAsset>& materialAsset);
             static Data::Instance<Material> Create(const Data::Asset<MaterialAsset>& materialAsset);
 
+            //! Creates an independent material with the same property values, shader options, render states and PSO handling as @source.
+            //! This is much faster than Create, because the results of the material functors are copied too.
+            //! @source must not have changes that are not compiled yet. Returns null when that is the case, or if the platform cannot do this.
+            static Data::Instance<Material> CreateCopy(const Data::Instance<Material>& source);
+
             virtual ~Material();
 
             //! Finds the material property index from the material property ID
@@ -176,7 +181,10 @@ namespace AZ
 
             //! Standard init path from asset data.
             static Data::Instance<Material> CreateInternal(MaterialAsset& materialAsset);
+            static Data::Instance<Material> CreateCopyInternal(const Material& source);
             RHI::ResultCode Init(MaterialAsset& materialAsset);
+            RHI::ResultCode InitCopy(const Material& source);
+            void ConnectToShaderReloads();
 
             ///////////////////////////////////////////////////////////////////
             // ShaderReloadNotificationBus overrides...

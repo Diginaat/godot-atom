@@ -78,6 +78,9 @@ namespace AZ::RPI
         bool SetParameter(const MaterialShaderParameterLayout::Index& index, Data::Instance<Image> image);
         bool SetParameter(const MaterialShaderParameterLayout::Index& index, const RHI::SamplerState& samplerState);
 
+        //! Takes over all values of another material with the same layout, except the ids of the material.
+        void CopyFrom(const MaterialShaderParameter& other);
+
         AZStd::unordered_map<int, const void*> GetStructuredBufferData() const;
 
         // These differ only in the return value, so overloading doesn't work.

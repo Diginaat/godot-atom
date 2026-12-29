@@ -238,7 +238,13 @@ namespace AZ::RPI
         MaterialTypeData& materialTypeData = m_materialTypeData[materialTypeIndex];
 
         auto materialInstanceIndex = materialTypeData.m_instanceIndices.Aquire();
-        materialTypeData.m_instanceData.resize(materialTypeData.m_instanceIndices.MaxCount());
+        const size_t instanceCount = materialTypeData.m_instanceIndices.MaxCount();
+        if (instanceCount > materialTypeData.m_instanceData.capacity())
+        {
+            // resize allocates no spare room, so it would move all instances again for every new material.
+            materialTypeData.m_instanceData.reserve(AZStd::max<size_t>(16, instanceCount * 2));
+        }
+        materialTypeData.m_instanceData.resize(instanceCount);
         auto& instanceData = materialTypeData.m_instanceData[materialInstanceIndex];
 
         instanceData.m_material = material.get();
@@ -701,6 +707,10 @@ namespace AZ::RPI
         handler.m_createFunction = [](Data::AssetData* materialAsset)
         {
             return Material::CreateInternal(*(azrtti_cast<MaterialAsset*>(materialAsset)));
+        };
+        handler.m_createFunctionWithParam = [](Data::AssetData*, const AZStd::any* source)
+        {
+            return Material::CreateCopyInternal(*AZStd::any_cast<Material*>(*source));
         };
         Data::InstanceDatabase<Material>::Create(azrtti_typeid<MaterialAsset>(), handler);
 

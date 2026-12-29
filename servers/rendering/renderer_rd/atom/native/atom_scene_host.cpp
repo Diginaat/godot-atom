@@ -809,7 +809,30 @@ Data::Instance<RPI::Image> SceneHost::FindTexture(uint64_t id) const
 Data::Instance<RPI::Material> SceneHost::FindMaterial(uint64_t id) const
 {
     const auto found = m_materials.find(id);
-    return found != m_materials.end() ? found->second.material : m_defaultMaterial;
+    if (found == m_materials.end())
+    {
+        m_missingMaterials.insert(id);
+        return m_defaultMaterial;
+    }
+    return found->second.material;
+}
+
+static uint64_t GetSimilarityKey(const SpeedAtomSceneMaterial& desc)
+{
+    return (uint64_t(desc.opacity_mode) << 32) | desc.flags;
+}
+
+// Creating a material from its asset runs all scripts of Atom's material type. A copy only has to handle what is different.
+Data::Instance<RPI::Material> SceneHost::CopySimilarMaterial(const SpeedAtomSceneMaterial& desc) const
+{
+    const auto similar = desc.shader == 0 ? m_similarMaterials.find(GetSimilarityKey(desc)) : m_similarMaterials.end();
+    const auto source = similar != m_similarMaterials.end() ? m_materials.find(similar->second) : m_materials.end();
+    if (source == m_materials.end() || source->second.shader != 0 || source->second.flags != desc.flags ||
+        source->second.opacityMode != desc.opacity_mode)
+    {
+        return nullptr;
+    }
+    return RPI::Material::CreateCopy(source->second.material);
 }
 
 void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtomSceneMaterial& desc)
@@ -1118,11 +1141,15 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid material description");
     }
     MaterialEntry& entry = m_materials[id];
+    const bool isNew = !entry.material;
     const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode || entry.shader != desc.shader ||
         entry.material->GetSortKeyOffset() != desc.render_priority;
+    bool isCopy = false;
     if (replace)
     {
-        entry.material = RPI::Material::Create(desc.shader != 0 ? m_hostShaderMaterial : m_baseMaterial);
+        Data::Instance<RPI::Material> copy = CopySimilarMaterial(desc);
+        isCopy = copy != nullptr;
+        entry.material = isCopy ? copy : RPI::Material::Create(desc.shader != 0 ? m_hostShaderMaterial : m_baseMaterial);
         if (!entry.material)
         {
             m_materials.erase(id);
@@ -1142,7 +1169,10 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
                     return true;
                 });
         }
-        SetBlending(*entry.material, desc.flags);
+        if (!isCopy) // else it already has it
+        {
+            SetBlending(*entry.material, desc.flags);
+        }
         entry.material->SetSortKeyOffset(desc.render_priority);
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
@@ -1153,16 +1183,23 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     if (desc.shader == 0)
     {
         ApplyMaterialProperties(*entry.material, desc);
+        if (replace && !isCopy)
+        {
+            entry.material->Compile(); // so that the next material can be a copy
+        }
+        m_similarMaterials[GetSimilarityKey(desc)] = id;
     }
     else if (!ApplyHostShader(entry, desc))
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot store the values of a material with a shader");
     }
-    if (AZStd::find(m_pendingCompile.begin(), m_pendingCompile.end(), entry.material) == m_pendingCompile.end())
+    if (entry.material->NeedsCompile() &&
+        (replace || AZStd::find(m_pendingCompile.begin(), m_pendingCompile.end(), entry.material) == m_pendingCompile.end()))
     {
         m_pendingCompile.push_back(entry.material);
     }
-    if (replace || desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT)
+    const bool isUsed = m_missingMaterials.erase(id) > 0 || !isNew;
+    if (isUsed && (replace || desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT))
     {
         ForEachInstance([&](InstanceEntry& instance)
         {
@@ -1314,9 +1351,14 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
     }
     entry.surfaceCount = surfaceCount;
     entry.version = m_nextMeshVersion++;
+    const bool isNew = m_meshes.find(id) == m_meshes.end();
     m_meshes[id] = entry;
 
     SpeedAtomStatus status = SPEED_ATOM_OK;
+    if (isNew)
+    {
+        return status; // no instance can use it yet
+    }
     ForEachInstance([&](InstanceEntry& instance)
     {
         if (instance.mesh == id && status == SPEED_ATOM_OK)

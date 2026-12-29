@@ -139,6 +139,35 @@ namespace AZ::RPI
         SetParameter("m_materialInstance", m_materialInstanceIndex);
     }
 
+    void MaterialShaderParameter::CopyFrom(const MaterialShaderParameter& other)
+    {
+        AZ_Assert(m_layout == other.m_layout, "Only materials of the same type have the same parameters");
+        m_structuredBufferData = other.m_structuredBufferData;
+        if (m_shaderResourceGroup && m_shaderResourceGroup != other.m_shaderResourceGroup)
+        {
+            for (const MaterialShaderParameterDescriptor& desc : m_layout->GetDescriptors())
+            {
+                if (const auto* constant = AZStd::get_if<RHI::ShaderInputConstantIndex>(&desc.m_srgInputIndex); constant && constant->IsValid())
+                {
+                    const AZStd::span<const uint8_t> value = other.m_shaderResourceGroup->GetConstantRaw(*constant);
+                    m_shaderResourceGroup->SetConstantRaw(*constant, value.data(), aznumeric_cast<uint32_t>(value.size()));
+                }
+                else if (const auto* image = AZStd::get_if<RHI::ShaderInputImageIndex>(&desc.m_srgInputIndex); image && image->IsValid())
+                {
+                    m_shaderResourceGroup->SetImage(*image, other.m_shaderResourceGroup->GetImage(*image));
+                }
+            }
+        }
+        SetParameter("m_materialType", m_materialTypeIndex);
+        SetParameter("m_materialInstance", m_materialInstanceIndex);
+
+        // Every material has its own list of samplers.
+        for (const auto& [index, sampler] : other.m_sharedSamplerStates)
+        {
+            SetParameter(index, sampler->m_samplerState);
+        }
+    }
+
     void MaterialShaderParameter::SetStructuredBufferData(
         const MaterialShaderParameterDescriptor* desc, const AZStd::span<const uint8_t>& data)
     {

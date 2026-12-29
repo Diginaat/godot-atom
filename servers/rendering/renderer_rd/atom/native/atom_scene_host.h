@@ -28,6 +28,7 @@
 
 #include <AzCore/std/containers/array.h>
 #include <AzCore/std/containers/unordered_map.h>
+#include <AzCore/std/containers/unordered_set.h>
 #include <AzCore/std/containers/vector.h>
 #include <AzCore/std/smart_ptr/unique_ptr.h>
 
@@ -233,6 +234,7 @@ private:
     void ReleaseLocalLight(LightEntry& entry);
     void SetLocalShadow(LightEntry& entry, bool shadow);
     AZ::Data::Instance<AZ::RPI::Material> FindMaterial(uint64_t id) const;
+    AZ::Data::Instance<AZ::RPI::Material> CopySimilarMaterial(const SpeedAtomSceneMaterial& desc) const;
     AZ::Data::Instance<AZ::RPI::Image> FindTexture(uint64_t id) const;
     void ApplyMaterialProperties(AZ::RPI::Material& material, const SpeedAtomSceneMaterial& desc);
     bool ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMaterial& desc);
@@ -283,6 +285,9 @@ private:
     AZ::Data::Instance<AZ::RPI::Material> m_defaultMaterial;
     AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> m_textures;
     AZStd::unordered_map<uint64_t, MaterialEntry> m_materials;
+    // The last standard material for each combination of flags and opacity mode, see CopySimilarMaterial.
+    AZStd::unordered_map<uint64_t, uint64_t> m_similarMaterials;
+    mutable AZStd::unordered_set<uint64_t> m_missingMaterials; // used by an instance before they exist
     AZStd::unordered_map<uint64_t, MeshEntry> m_meshes;
     AZStd::unordered_map<uint64_t, InstanceEntry> m_instances;
     AZStd::unordered_map<uint64_t, CopiesEntry> m_copies;

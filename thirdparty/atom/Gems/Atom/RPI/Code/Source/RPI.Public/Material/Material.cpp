@@ -23,6 +23,9 @@
 
 #include <AzCore/Instance/InstanceDatabase.h>
 #include <AzCore/Utils/ScopedValue.h>
+#include <AzCore/std/any.h>
+
+#include <Atom_RPI_Traits_Platform.h>
 
 namespace AZ
 {
@@ -36,6 +39,73 @@ namespace AZ
         Data::Instance<Material> Material::Create(const Data::Asset<MaterialAsset>& materialAsset)
         {
             return Data::InstanceDatabase<Material>::Instance().Create(materialAsset);
+        }
+
+        Data::Instance<Material> Material::CreateCopy(const Data::Instance<Material>& source)
+        {
+#ifdef AZ_TRAIT_REGISTER_TEXTURES_PER_MATERIAL
+            // Each material has its own list of textures here.
+            return nullptr;
+#else
+            if (!source || source->NeedsCompile())
+            {
+                return nullptr;
+            }
+            const AZStd::any param(source.get());
+            return Data::InstanceDatabase<Material>::Instance().Create(source->GetAsset(), &param);
+#endif
+        }
+
+        AZ::Data::Instance<Material> Material::CreateCopyInternal(const Material& source)
+        {
+            Data::Instance<Material> material = aznew Material();
+            return material->InitCopy(source) == RHI::ResultCode::Success ? material : nullptr;
+        }
+
+        RHI::ResultCode Material::InitCopy(const Material& source)
+        {
+            AZ_PROFILE_FUNCTION(RPI);
+
+            auto instanceHandler = MaterialInstanceHandlerInterface::Get();
+            if (!instanceHandler)
+            {
+                AZ_Error(s_debugTraceName, false, "MaterialInstanceHandlerInterface is not registered");
+                return RHI::ResultCode::Fail;
+            }
+
+            m_materialAsset = source.m_materialAsset;
+            m_instanceData = instanceHandler->RegisterMaterialInstance(this);
+            if (m_instanceData.m_shaderResourceGroup)
+            {
+                m_rhiShaderResourceGroup = m_instanceData.m_shaderResourceGroup->GetRHIShaderResourceGroup();
+            }
+            m_generalShaderCollection = source.m_generalShaderCollection;
+            m_materialProperties = source.m_materialProperties;
+            m_materialPipelineData = source.m_materialPipelineData;
+            m_sortKeyOffset = source.m_sortKeyOffset;
+            m_psoHandling = source.m_psoHandling;
+            if (m_instanceData.m_materialShaderParameter)
+            {
+                m_instanceData.m_materialShaderParameter->CopyFrom(*source.m_instanceData.m_materialShaderParameter);
+            }
+            ConnectToShaderReloads();
+
+            ++m_currentChangeId;
+            m_compiledChangeId = m_currentChangeId;
+            return RHI::ResultCode::Success;
+        }
+
+        void Material::ConnectToShaderReloads()
+        {
+            // Register for update events related to Shader instances that own the ShaderAssets inside
+            // the shader collection.
+            ForAllShaderItems(
+                [this](const Name&, const ShaderCollection::Item& shaderItem)
+                {
+                    ShaderReloadDebugTracker::Printf("(Material has ShaderAsset %p)", shaderItem.GetShaderAsset().Get());
+                    ShaderReloadNotificationBus::MultiHandler::BusConnect(shaderItem.GetShaderAsset().GetId());
+                    return true;
+                });
         }
 
         AZ::Data::Instance<Material> Material::CreateInternal(MaterialAsset& materialAsset)
@@ -128,15 +198,7 @@ namespace AZ
                 pipelineData.m_materialProperties.SetAllPropertyDirtyFlags();
             }
 
-            // Register for update events related to Shader instances that own the ShaderAssets inside
-            // the shader collection.
-            ForAllShaderItems(
-                [this](const Name&, const ShaderCollection::Item& shaderItem)
-                {
-                    ShaderReloadDebugTracker::Printf("(Material has ShaderAsset %p)", shaderItem.GetShaderAsset().Get());
-                    ShaderReloadNotificationBus::MultiHandler::BusConnect(shaderItem.GetShaderAsset().GetId());
-                    return true;
-                });
+            ConnectToShaderReloads();
 
             // Usually SetProperties called above will increment this change ID to invalidate
             // the material, but some materials might not have any properties, and we need

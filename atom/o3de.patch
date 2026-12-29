@@ -7285,10 +7285,22 @@ index 2adc1e7078..fee9d5138b 100644
              LodData m_lodData;
  
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h
-index e30134488c..017415b484 100644
+index e30134488c..244d0ed8cf 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/Material.h
-@@ -137,6 +137,11 @@ namespace AZ
+@@ -65,6 +65,11 @@ namespace AZ
+             static Data::Instance<Material> FindOrCreate(const Data::Asset<MaterialAsset>& materialAsset);
+             static Data::Instance<Material> Create(const Data::Asset<MaterialAsset>& materialAsset);
+ 
++            //! Creates an independent material with the same property values, shader options, render states and PSO handling as @source.
++            //! This is much faster than Create, because the results of the material functors are copied too.
++            //! @source must not have changes that are not compiled yet. Returns null when that is the case, or if the platform cannot do this.
++            static Data::Instance<Material> CreateCopy(const Data::Instance<Material>& source);
++
+             virtual ~Material();
+ 
+             //! Finds the material property index from the material property ID
+@@ -137,6 +142,11 @@ namespace AZ
              //! Do not set this in the shipping runtime unless you know what you are doing.
              void SetPsoHandlingOverride(MaterialPropertyPsoHandling psoHandlingOverride);
  
@@ -7300,7 +7312,7 @@ index e30134488c..017415b484 100644
              Data::Instance<RPI::ShaderResourceGroup> GetShaderResourceGroup() const;
              Data::Instance<MaterialShaderParameter> GetMaterialShaderParameter() const;
              // Index of the Bindless Read-Index of the MaterialParameterBuffer for this Material-Type: Materials created from the same
-@@ -162,6 +167,10 @@ namespace AZ
+@@ -162,12 +172,19 @@ namespace AZ
              //! This is a thread safe function.
              void ConnectEvent(OnMaterialShaderVariantReadyEvent::Handler& handler);
  
@@ -7311,7 +7323,16 @@ index e30134488c..017415b484 100644
          private:
              Material();
  
-@@ -203,10 +212,6 @@ namespace AZ
+             //! Standard init path from asset data.
+             static Data::Instance<Material> CreateInternal(MaterialAsset& materialAsset);
++            static Data::Instance<Material> CreateCopyInternal(const Material& source);
+             RHI::ResultCode Init(MaterialAsset& materialAsset);
++            RHI::ResultCode InitCopy(const Material& source);
++            void ConnectToShaderReloads();
+ 
+             ///////////////////////////////////////////////////////////////////
+             // ShaderReloadNotificationBus overrides...
+@@ -203,10 +220,6 @@ namespace AZ
              void ProcessInternalDirectConnections();
              void ProcessInternalMaterialFunctors();
  
@@ -7322,7 +7343,7 @@ index e30134488c..017415b484 100644
              static constexpr const char* s_debugTraceName = "Material";
  
              //! The corresponding material asset that provides material type data and initial property values.
-@@ -235,6 +240,8 @@ namespace AZ
+@@ -235,6 +248,8 @@ namespace AZ
  
              bool m_isInitializing = false;
  
@@ -7331,6 +7352,20 @@ index e30134488c..017415b484 100644
              MaterialPropertyPsoHandling m_psoHandling = MaterialPropertyPsoHandling::Warning;
  
              //! AZ::Event is not thread safe, so we have to do our own thread safe code
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/MaterialShaderParameter.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/MaterialShaderParameter.h
+index e2d2b2c6f7..5a57179c00 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/MaterialShaderParameter.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Material/MaterialShaderParameter.h
+@@ -78,6 +78,9 @@ namespace AZ::RPI
+         bool SetParameter(const MaterialShaderParameterLayout::Index& index, Data::Instance<Image> image);
+         bool SetParameter(const MaterialShaderParameterLayout::Index& index, const RHI::SamplerState& samplerState);
+ 
++        //! Takes over all values of another material with the same layout, except the ids of the material.
++        void CopyFrom(const MaterialShaderParameter& other);
++
+         AZStd::unordered_map<int, const void*> GetStructuredBufferData() const;
+ 
+         // These differ only in the return value, so overloading doesn't work.
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
 index e16c1958bc..ffe32d3c84 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
@@ -7633,6 +7668,181 @@ index 6393f30eb8..e121cab613 100644
                      for (uint32_t lodIndex = 0; lodIndex < static_cast<uint32_t>(lodData.m_lods.size()); ++lodIndex)
                      {
                          const Cullable::LodData::Lod& lod = lodData.m_lods[lodIndex];
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Material/Material.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Material/Material.cpp
+index c46d0f6993..84fe344795 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Material/Material.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Material/Material.cpp
+@@ -23,6 +23,9 @@
+ 
+ #include <AzCore/Instance/InstanceDatabase.h>
+ #include <AzCore/Utils/ScopedValue.h>
++#include <AzCore/std/any.h>
++
++#include <Atom_RPI_Traits_Platform.h>
+ 
+ namespace AZ
+ {
+@@ -38,6 +41,73 @@ namespace AZ
+             return Data::InstanceDatabase<Material>::Instance().Create(materialAsset);
+         }
+ 
++        Data::Instance<Material> Material::CreateCopy(const Data::Instance<Material>& source)
++        {
++#ifdef AZ_TRAIT_REGISTER_TEXTURES_PER_MATERIAL
++            // Each material has its own list of textures here.
++            return nullptr;
++#else
++            if (!source || source->NeedsCompile())
++            {
++                return nullptr;
++            }
++            const AZStd::any param(source.get());
++            return Data::InstanceDatabase<Material>::Instance().Create(source->GetAsset(), &param);
++#endif
++        }
++
++        AZ::Data::Instance<Material> Material::CreateCopyInternal(const Material& source)
++        {
++            Data::Instance<Material> material = aznew Material();
++            return material->InitCopy(source) == RHI::ResultCode::Success ? material : nullptr;
++        }
++
++        RHI::ResultCode Material::InitCopy(const Material& source)
++        {
++            AZ_PROFILE_FUNCTION(RPI);
++
++            auto instanceHandler = MaterialInstanceHandlerInterface::Get();
++            if (!instanceHandler)
++            {
++                AZ_Error(s_debugTraceName, false, "MaterialInstanceHandlerInterface is not registered");
++                return RHI::ResultCode::Fail;
++            }
++
++            m_materialAsset = source.m_materialAsset;
++            m_instanceData = instanceHandler->RegisterMaterialInstance(this);
++            if (m_instanceData.m_shaderResourceGroup)
++            {
++                m_rhiShaderResourceGroup = m_instanceData.m_shaderResourceGroup->GetRHIShaderResourceGroup();
++            }
++            m_generalShaderCollection = source.m_generalShaderCollection;
++            m_materialProperties = source.m_materialProperties;
++            m_materialPipelineData = source.m_materialPipelineData;
++            m_sortKeyOffset = source.m_sortKeyOffset;
++            m_psoHandling = source.m_psoHandling;
++            if (m_instanceData.m_materialShaderParameter)
++            {
++                m_instanceData.m_materialShaderParameter->CopyFrom(*source.m_instanceData.m_materialShaderParameter);
++            }
++            ConnectToShaderReloads();
++
++            ++m_currentChangeId;
++            m_compiledChangeId = m_currentChangeId;
++            return RHI::ResultCode::Success;
++        }
++
++        void Material::ConnectToShaderReloads()
++        {
++            // Register for update events related to Shader instances that own the ShaderAssets inside
++            // the shader collection.
++            ForAllShaderItems(
++                [this](const Name&, const ShaderCollection::Item& shaderItem)
++                {
++                    ShaderReloadDebugTracker::Printf("(Material has ShaderAsset %p)", shaderItem.GetShaderAsset().Get());
++                    ShaderReloadNotificationBus::MultiHandler::BusConnect(shaderItem.GetShaderAsset().GetId());
++                    return true;
++                });
++        }
++
+         AZ::Data::Instance<Material> Material::CreateInternal(MaterialAsset& materialAsset)
+         {
+             Data::Instance<Material> material = aznew Material();
+@@ -128,15 +198,7 @@ namespace AZ
+                 pipelineData.m_materialProperties.SetAllPropertyDirtyFlags();
+             }
+ 
+-            // Register for update events related to Shader instances that own the ShaderAssets inside
+-            // the shader collection.
+-            ForAllShaderItems(
+-                [this](const Name&, const ShaderCollection::Item& shaderItem)
+-                {
+-                    ShaderReloadDebugTracker::Printf("(Material has ShaderAsset %p)", shaderItem.GetShaderAsset().Get());
+-                    ShaderReloadNotificationBus::MultiHandler::BusConnect(shaderItem.GetShaderAsset().GetId());
+-                    return true;
+-                });
++            ConnectToShaderReloads();
+ 
+             // Usually SetProperties called above will increment this change ID to invalidate
+             // the material, but some materials might not have any properties, and we need
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialShaderParameter.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialShaderParameter.cpp
+index 103125e536..3917cb84dd 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialShaderParameter.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialShaderParameter.cpp
+@@ -139,6 +139,35 @@ namespace AZ::RPI
+         SetParameter("m_materialInstance", m_materialInstanceIndex);
+     }
+ 
++    void MaterialShaderParameter::CopyFrom(const MaterialShaderParameter& other)
++    {
++        AZ_Assert(m_layout == other.m_layout, "Only materials of the same type have the same parameters");
++        m_structuredBufferData = other.m_structuredBufferData;
++        if (m_shaderResourceGroup && m_shaderResourceGroup != other.m_shaderResourceGroup)
++        {
++            for (const MaterialShaderParameterDescriptor& desc : m_layout->GetDescriptors())
++            {
++                if (const auto* constant = AZStd::get_if<RHI::ShaderInputConstantIndex>(&desc.m_srgInputIndex); constant && constant->IsValid())
++                {
++                    const AZStd::span<const uint8_t> value = other.m_shaderResourceGroup->GetConstantRaw(*constant);
++                    m_shaderResourceGroup->SetConstantRaw(*constant, value.data(), aznumeric_cast<uint32_t>(value.size()));
++                }
++                else if (const auto* image = AZStd::get_if<RHI::ShaderInputImageIndex>(&desc.m_srgInputIndex); image && image->IsValid())
++                {
++                    m_shaderResourceGroup->SetImage(*image, other.m_shaderResourceGroup->GetImage(*image));
++                }
++            }
++        }
++        SetParameter("m_materialType", m_materialTypeIndex);
++        SetParameter("m_materialInstance", m_materialInstanceIndex);
++
++        // Every material has its own list of samplers.
++        for (const auto& [index, sampler] : other.m_sharedSamplerStates)
++        {
++            SetParameter(index, sampler->m_samplerState);
++        }
++    }
++
+     void MaterialShaderParameter::SetStructuredBufferData(
+         const MaterialShaderParameterDescriptor* desc, const AZStd::span<const uint8_t>& data)
+     {
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialSystem.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialSystem.cpp
+index ece8f88515..eb6b40846b 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialSystem.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Material/MaterialSystem.cpp
+@@ -238,7 +238,13 @@ namespace AZ::RPI
+         MaterialTypeData& materialTypeData = m_materialTypeData[materialTypeIndex];
+ 
+         auto materialInstanceIndex = materialTypeData.m_instanceIndices.Aquire();
+-        materialTypeData.m_instanceData.resize(materialTypeData.m_instanceIndices.MaxCount());
++        const size_t instanceCount = materialTypeData.m_instanceIndices.MaxCount();
++        if (instanceCount > materialTypeData.m_instanceData.capacity())
++        {
++            // resize allocates no spare room, so it would move all instances again for every new material.
++            materialTypeData.m_instanceData.reserve(AZStd::max<size_t>(16, instanceCount * 2));
++        }
++        materialTypeData.m_instanceData.resize(instanceCount);
+         auto& instanceData = materialTypeData.m_instanceData[materialInstanceIndex];
+ 
+         instanceData.m_material = material.get();
+@@ -702,6 +708,10 @@ namespace AZ::RPI
+         {
+             return Material::CreateInternal(*(azrtti_cast<MaterialAsset*>(materialAsset)));
+         };
++        handler.m_createFunctionWithParam = [](Data::AssetData*, const AZStd::any* source)
++        {
++            return Material::CreateCopyInternal(*AZStd::any_cast<Material*>(*source));
++        };
+         Data::InstanceDatabase<Material>::Create(azrtti_typeid<MaterialAsset>(), handler);
+ 
+         {
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
 index 75687a01b8..480babd6b3 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
