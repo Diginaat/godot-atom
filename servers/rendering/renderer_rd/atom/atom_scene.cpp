@@ -668,6 +668,9 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 		use = ATOM_SHADER_CUTOUT;
 		r_description.opacity_mode = SPEED_ATOM_OPACITY_CUTOUT;
 	}
+	if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_normal_texture) {
+		r_description.flags |= SPEED_ATOM_MATERIAL_READS_SCREEN;
+	}
 	AtomShader *code = shaders->get_shader(p_material->shader->code, p_material->shader->path_hint, use);
 	r_entry.shader = code;
 	if (code->state != AtomShader::READY || !p_material->data) {
@@ -826,7 +829,7 @@ void AtomScene::_update_material(RID p_material) {
 		const bool orm = has("texture_orm");
 		const bool standard = has("albedo") && has("texture_albedo") && has("uv1_scale") && (orm || has("texture_metallic"));
 		// Atom's StandardPBR cannot do these. Until the shader is ready, or when Atom cannot use it, the material is shown without them.
-		const bool extended = code.contains("triplanar_texture(") || has("texture_detail_albedo") || has("texture_heightmap") || has("grow");
+		const bool extended = code.contains("triplanar_texture(") || has("texture_detail_albedo") || has("texture_heightmap") || has("grow") || has("refraction") || has("proximity_fade_distance");
 		if (!standard || extended) {
 			SpeedAtomSceneMaterial with_shader = description;
 			if (_update_shader_material(material, entry, with_shader)) {

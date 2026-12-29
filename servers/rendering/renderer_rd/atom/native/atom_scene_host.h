@@ -95,6 +95,8 @@ public:
     void RemoveProbe(uint64_t id);
     SpeedAtomStatus GetImageFence(uint64_t& handle);
     SpeedAtomStatus ImagesWritten(uint64_t fenceValue);
+    // Whether a material has a shader that reads the image, depth or normals of the opaque objects.
+    bool ReadsScreen() const { return m_screenReaders > 0; }
 
 private:
     // A buffer that shaders find by its bindless index.
@@ -291,6 +293,7 @@ private:
 
     AZ::Data::Asset<AZ::RPI::MaterialAsset> m_baseMaterial;
     AZ::Data::Asset<AZ::RPI::MaterialAsset> m_hostShaderMaterial;
+    uint32_t m_screenReaders = 0; // materials with SPEED_ATOM_MATERIAL_READS_SCREEN
     AZStd::unordered_map<uint64_t, HostShaders> m_shaders;
     HostBuffer m_shaderGlobals;
     float m_shaderTime = 0.0f;

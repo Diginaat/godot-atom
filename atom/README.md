@@ -49,13 +49,13 @@ control it when they have these names: `rayleigh`, `rayleigh_color`, `mie`, `mie
 
 **Custom shaders:** a `ShaderMaterial` with a spatial shader works, and is lit by Atom. The first time, it is gray for a moment while
 it compiles in the background; after that it comes from the shader cache of the project.
+Transparent materials can read the screen, depth and normals, which refraction and proximity fade of standard materials use too.
 
 ## What does not work yet
 
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
-- Custom shaders with a `light()` function, that read the screen, depth or normals, write `DEPTH`, or use instance uniforms, texture
-  arrays or 3D textures. These stay gray, and the output says why.
+- Custom shaders with a `light()` function, that write `DEPTH`, or use instance uniforms, texture arrays or 3D textures. These stay gray, and the output says why.
 - SSIL and `CompositorEffect`.
 - In volumetric fog: fog shaders, the density texture of `FogMaterial`, and light from SDFGI or PXTGI.
 - One 3D world with one environment at a time. Orthogonal views, debug views, thumbnails and viewports with a transparent

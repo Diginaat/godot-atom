@@ -861,7 +861,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         }
     }
 
-    void ApplyAntialiasing(const Viewport& viewport)
+    // Switches the passes on that the settings and the scene need.
+    void ApplyPassSettings(const Viewport& viewport, bool readsScreen)
     {
         // RenderPipeline::SetActiveAAMethod allows one method at a time; Godot can combine them.
         const auto setEnabled = [&viewport](const char* passName, bool enabled)
@@ -885,6 +886,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         for (const char* passName : { "MultisampleEdgeStencilPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenEdgesPass" })
         {
             setEnabled(passName, AZ::RPI::RPISystemInterface::Get()->GetApplicationMultisampleState().m_samples > 1);
+        }
+        for (const char* passName : { "HostScreenPass", "HostScreenMipsPass" })
+        {
+            setEnabled(passName, readsScreen);
         }
         // The materials of a host never scatter light below their surface. Without them these passes only clear, resolve and
         // copy images of the full size, which their fallback connections skip.
@@ -2621,7 +2626,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             SetOutputImage(*vp, chosenSlot);
             SetDepthOutput(*vp, chosenSlot);
             SetHostLight(*vp);
-            ApplyAntialiasing(*vp); // a rebuilt pipeline starts without it
+            ApplyPassSettings(*vp, loaded->hostReady && loaded->host.ReadsScreen()); // a rebuilt pipeline starts without it
             vp->pipeline->AddToRenderTickOnce();
             // Pump TickBus (queued functions / streamer) and SystemTickBus (RPISystemComponent -> SimulationTick +
             // RenderTick -> FrameUpdate submit; RPISystem -> ImageSystem::Update).

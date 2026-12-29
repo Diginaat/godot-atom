@@ -82,6 +82,7 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_SUBTRACT 0x10u
 #define SPEED_ATOM_MATERIAL_MULTIPLY 0x20u
 #define SPEED_ATOM_MATERIAL_NO_DEPTH_TEST 0x40u /* also visible behind other objects */
+#define SPEED_ATOM_MATERIAL_READS_SCREEN 0x80u /* its shader reads the image, depth or normals of the opaque objects */
 
 /* One of the shaders of Atom's HostShader material type, with the code of the host in it. DXIL; the offsets are pairs of a
  * specialization constant and its place in the code. */

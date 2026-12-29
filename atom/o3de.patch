@@ -532,6 +532,38 @@ index 0000000000..398f26ef93
 +#elif MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
 +    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_PixelGeometryData.azsli>
 +#endif
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass
+index df652a4757..440ff7cb0d 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/CameraPipeline.pass
+@@ -266,6 +266,27 @@
+                                 "Attachment": "DepthLinear"
+                             }
+                         },
++                        {
++                            "LocalSlot": "HostScreenColor",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenDepth",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenNormalRoughness",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
+                         {
+                             "LocalSlot": "DepthStencil",
+                             "AttachmentRef": {
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/DepthExport.pass b/Gems/Atom/Feature/Common/Assets/Passes/DepthExport.pass
 new file mode 100644
 index 0000000000..d561ac8bf6
@@ -737,8 +769,205 @@ index 0000000000..f499cc5671
 +        }
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/HostScreen.pass b/Gems/Atom/Feature/Common/Assets/Passes/HostScreen.pass
+new file mode 100644
+index 0000000000..cb97a38842
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/HostScreen.pass
+@@ -0,0 +1,159 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "HostScreenTemplate",
++            "PassClass": "FullScreenTriangle",
++            "Slots": [
++                {
++                    "Name": "NormalInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "SpecularF0Input",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "ColorInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "DepthInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ImageViewDesc": {
++                        "AspectFlags": [
++                            "Depth"
++                        ]
++                    }
++                },
++                // Only stands in for the outputs while this pass is disabled. The transparent pass reads it anyway.
++                {
++                    "Name": "LinearDepthInput",
++                    "SlotType": "Input",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ShaderInputName": "NoBind"
++                },
++                {
++                    "Name": "ScreenColor",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    "ImageViewDesc": {
++                        "MipSliceMin": 0,
++                        "MipSliceMax": 0
++                    },
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                },
++                {
++                    "Name": "ScreenDepth",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                },
++                {
++                    "Name": "ScreenNormalRoughness",
++                    "SlotType": "Output",
++                    "ScopeAttachmentUsage": "RenderTarget",
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "ScreenColorImage",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R16G16B16A16_FLOAT",
++                        "SharedQueueMask": "Graphics"
++                    },
++                    "GenerateFullMipChain": true
++                },
++                {
++                    "Name": "ScreenDepthImage",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R32_FLOAT",
++                        "SharedQueueMask": "Graphics"
++                    }
++                },
++                {
++                    "Name": "ScreenNormalRoughnessImage",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "ColorInput"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R8G8B8A8_UNORM",
++                        "SharedQueueMask": "Graphics"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "ScreenColor",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "ScreenColorImage"
++                    }
++                },
++                {
++                    "LocalSlot": "ScreenDepth",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "ScreenDepthImage"
++                    }
++                },
++                {
++                    "LocalSlot": "ScreenNormalRoughness",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "ScreenNormalRoughnessImage"
++                    }
++                }
++            ],
++            "FallbackConnections": [
++                {
++                    "Input": "LinearDepthInput",
++                    "Output": "ScreenColor"
++                },
++                {
++                    "Input": "LinearDepthInput",
++                    "Output": "ScreenDepth"
++                },
++                {
++                    "Input": "LinearDepthInput",
++                    "Output": "ScreenNormalRoughness"
++                }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/PostProcessing/HostScreen.shader"
++                },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/LowEndPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/LowEndPipeline.pass
+index f5a3ad9b21..af5dc6c984 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/LowEndPipeline.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/LowEndPipeline.pass
+@@ -265,6 +265,27 @@
+                                 "Attachment": "DepthLinear"
+                             }
+                         },
++                        {
++                            "LocalSlot": "HostScreenColor",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenDepth",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenNormalRoughness",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
+                         {
+                             "LocalSlot": "DepthStencil",
+                             "AttachmentRef": {
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
-index e883eded7d..334ca1ad81 100644
+index e883eded7d..f0f62b18a1 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 @@ -22,6 +22,10 @@
@@ -773,7 +1002,7 @@ index e883eded7d..334ca1ad81 100644
                  {
                      "Name": "MotionVectorPass",
                      "TemplateName": "MotionVectorParentTemplate",
-@@ -213,10 +231,78 @@
+@@ -213,10 +231,140 @@
                          }
                      ]
                  },
@@ -844,6 +1073,68 @@ index e883eded7d..334ca1ad81 100644
 +                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "DeferredFogPass", "Attachment": "RenderTargetInputOutput" } }
 +                    ]
 +                },
++                {
++                    "Name": "HostScreenPass",
++                    "TemplateName": "HostScreenTemplate",
++                    "Enabled": false, // until a shader of a host reads the screen
++                    "Connections": [
++                        {
++                            "LocalSlot": "NormalInput",
++                            "AttachmentRef": {
++                                "Pass": "OpaquePass",
++                                "Attachment": "Normal"
++                            }
++                        },
++                        {
++                            "LocalSlot": "SpecularF0Input",
++                            "AttachmentRef": {
++                                "Pass": "OpaquePass",
++                                "Attachment": "SpecularF0"
++                            }
++                        },
++                        {
++                            "LocalSlot": "ColorInput",
++                            "AttachmentRef": {
++                                "Pass": "VolumetricFogApplyPass",
++                                "Attachment": "InputOutput"
++                            }
++                        },
++                        {
++                            "LocalSlot": "DepthInput",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthMSAA"
++                            }
++                        },
++                        {
++                            "LocalSlot": "LinearDepthInput",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        }
++                    ]
++                },
++                {
++                    "Name": "HostScreenMipsPass",
++                    "TemplateName": "DownsampleMipChainTemplate",
++                    "Enabled": false, // until a shader of a host reads the screen
++                    "Connections": [
++                        {
++                            "LocalSlot": "MipChainInputOutput",
++                            "AttachmentRef": {
++                                "Pass": "HostScreenPass",
++                                "Attachment": "ScreenColor"
++                            }
++                        }
++                    ],
++                    "PassData": {
++                        "$type": "DownsampleMipChainPassData",
++                        "ShaderAsset": {
++                            "FilePath": "Shaders/PostProcessing/HostScreenMipCS.shader"
++                        }
++                    }
++                },
                  {
                      "Name": "TransparentPass",
                      "TemplateName": "TransparentParentTemplate",
@@ -852,13 +1143,28 @@ index e883eded7d..334ca1ad81 100644
                          {
                              "LocalSlot": "DirectionalShadowmap",
                              "AttachmentRef": {
-@@ -276,46 +362,11 @@
+@@ -267,55 +415,41 @@
+                             }
+                         },
                          {
-                             "LocalSlot": "InputOutput",
+-                            "LocalSlot": "DepthStencil",
++                            "LocalSlot": "HostScreenColor",
+                             "AttachmentRef": {
+-                                "Pass": "DepthPrePass",
+-                                "Attachment": "Depth"
++                                "Pass": "HostScreenPass",
++                                "Attachment": "ScreenColor"
+                             }
+                         },
+                         {
+-                            "LocalSlot": "InputOutput",
++                            "LocalSlot": "HostScreenDepth",
                              "AttachmentRef": {
 -                                "Pass": "OpaquePass",
 -                                "Attachment": "Output"
--                            }
++                                "Pass": "HostScreenPass",
++                                "Attachment": "ScreenDepth"
+                             }
 -                        }
 -                    ]
 -                },
@@ -867,23 +1173,29 @@ index e883eded7d..334ca1ad81 100644
 -                    "TemplateName": "DeferredFogPassTemplate",
 -                    "Enabled": false,
 -                    "Connections": [
--                        {
++                        },
+                         {
 -                            "LocalSlot": "InputLinearDepth",
--                            "AttachmentRef": {
++                            "LocalSlot": "HostScreenNormalRoughness",
+                             "AttachmentRef": {
 -                                "Pass": "DepthPrePass",
 -                                "Attachment": "DepthLinear"
--                            }
--                        },
--                        {
++                                "Pass": "HostScreenPass",
++                                "Attachment": "ScreenNormalRoughness"
+                             }
+                         },
+                         {
 -                            "LocalSlot": "InputDepthStencil",
--                            "AttachmentRef": {
--                                "Pass": "DepthPrePass",
--                                "Attachment": "Depth"
--                            }
--                        },
--                        {
++                            "LocalSlot": "DepthStencil",
+                             "AttachmentRef": {
+                                 "Pass": "DepthPrePass",
+                                 "Attachment": "Depth"
+                             }
+                         },
+                         {
 -                            "LocalSlot": "RenderTargetInputOutput",
--                            "AttachmentRef": {
++                            "LocalSlot": "InputOutput",
+                             "AttachmentRef": {
 -                                "Pass": "TransparentPass",
 +                                "Pass": "VolumetricFogApplyPass",
                                  "Attachment": "InputOutput"
@@ -901,7 +1213,7 @@ index e883eded7d..334ca1ad81 100644
                  },
                  {
                      "Name": "ReflectionCopyFrameBufferPass",
-@@ -325,8 +376,8 @@
+@@ -325,8 +459,8 @@
                          {
                              "LocalSlot": "Input",
                              "AttachmentRef": {
@@ -912,7 +1224,7 @@ index e883eded7d..334ca1ad81 100644
                              }
                          }
                      ]
-@@ -338,8 +389,8 @@
+@@ -338,8 +472,8 @@
                          {
                              "LocalSlot": "LightingInput",
                              "AttachmentRef": {
@@ -998,10 +1310,47 @@ index 0000000000..7170881864
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
-index 4340cbc72b..20f2353906 100644
+index 4340cbc72b..1adb371e0d 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/OpaqueParent.pass
-@@ -231,6 +231,76 @@
+@@ -50,6 +50,15 @@
+                     "Name": "DiffuseProbeGridVisualization",
+                     "SlotType": "Output"
+                 },
++                // For the shaders of a host, see HostScreen.pass
++                {
++                    "Name": "Normal",
++                    "SlotType": "Output"
++                },
++                {
++                    "Name": "SpecularF0",
++                    "SlotType": "Output"
++                },
+                 // SwapChain here is only used to reference the frame height and format
+                 {
+                     "Name": "PipelineOutput",
+@@ -57,6 +66,20 @@
+                 }
+             ],
+             "Connections": [
++                {
++                    "LocalSlot": "Normal",
++                    "AttachmentRef": {
++                        "Pass": "Forward",
++                        "Attachment": "NormalOutput"
++                    }
++                },
++                {
++                    "LocalSlot": "SpecularF0",
++                    "AttachmentRef": {
++                        "Pass": "Forward",
++                        "Attachment": "SpecularF0Output"
++                    }
++                },
+                 {
+                     "LocalSlot": "Output",
+                     "AttachmentRef": {
+@@ -231,6 +254,76 @@
                          }
                      }
                  },
@@ -1078,7 +1427,7 @@ index 4340cbc72b..20f2353906 100644
                  {
                      "Name": "DiffuseGlobalFullscreenPass",
                      "TemplateName": "DiffuseGlobalFullscreenPassTemplate",
-@@ -263,6 +333,13 @@
+@@ -263,6 +356,13 @@
                                  "Attachment": "DepthStencilInputOutput"
                              }
                          },
@@ -1092,7 +1441,7 @@ index 4340cbc72b..20f2353906 100644
                          {
                              "LocalSlot": "DepthStencilInputOutput",
                              "AttachmentRef": {
-@@ -272,6 +349,63 @@
+@@ -272,6 +372,63 @@
                          }
                      ]
                  },
@@ -1156,7 +1505,7 @@ index 4340cbc72b..20f2353906 100644
                  {
                      "Name": "ReflectionsPass",
                      "TemplateName": "ReflectionsParentPassTemplate",
-@@ -519,6 +653,34 @@
+@@ -519,6 +676,34 @@
                              }
                          }
                      ]
@@ -1192,10 +1541,10 @@ index 4340cbc72b..20f2353906 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..e88828a5ca 100644
+index d482cd402b..e545e3b2b1 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-@@ -60,6 +60,14 @@
+@@ -60,6 +60,18 @@
                  "Name": "FullscreenCopyTemplate",
                  "Path": "Passes/FullscreenCopy.pass"
              },
@@ -1204,13 +1553,17 @@ index d482cd402b..e88828a5ca 100644
 +                "Path": "Passes/DepthExport.pass"
 +            },
 +            {
++                "Name": "HostScreenTemplate",
++                "Path": "Passes/HostScreen.pass"
++            },
++            {
 +                "Name": "HostLightInputsTemplate",
 +                "Path": "Passes/HostLightInputs.pass"
 +            },
              {
                  "Name": "ModulateTextureTemplate",
                  "Path": "Passes/ModulateTexture.pass"
-@@ -120,6 +128,10 @@
+@@ -120,6 +132,10 @@
                  "Name": "DisplayMapperTemplate",
                  "Path": "Passes/DisplayMapper.pass"
              },
@@ -1221,7 +1574,7 @@ index d482cd402b..e88828a5ca 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -252,6 +264,50 @@
+@@ -252,6 +268,50 @@
                  "Name": "DepthToLinearTemplate",
                  "Path": "Passes/DepthToLinearDepth.pass"
              },
@@ -1272,7 +1625,7 @@ index d482cd402b..e88828a5ca 100644
              {
                  "Name": "DeferredFogPassTemplate",
                  "Path": "Passes/DeferredFog.pass"
-@@ -332,6 +388,14 @@
+@@ -332,6 +392,14 @@
                  "Name": "ReflectionGlobalFullscreenPassTemplate",
                  "Path": "Passes/ReflectionGlobalFullscreen.pass"
              },
@@ -1287,7 +1640,7 @@ index d482cd402b..e88828a5ca 100644
              {
                  "Name": "ReflectionProbeRenderOuterPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderOuter.pass"
-@@ -340,6 +404,10 @@
+@@ -340,6 +408,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -1788,8 +2141,40 @@ index 0000000000..cb7b1afab9
 +        }
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass
+index e5b921ef59..340a0176b0 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/ToolsPipeline.pass
+@@ -273,6 +273,27 @@
+                                 "Attachment": "DepthLinear"
+                             }
+                         },
++                        {
++                            "LocalSlot": "HostScreenColor",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenDepth",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenNormalRoughness",
++                            "AttachmentRef": {
++                                "Pass": "DepthPrePass",
++                                "Attachment": "DepthLinear"
++                            }
++                        },
+                         {
+                             "LocalSlot": "DepthStencil",
+                             "AttachmentRef": {
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass b/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
-index c62cb8a1a2..82fc32c9fe 100644
+index c62cb8a1a2..c00c85a429 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
 @@ -74,6 +74,7 @@
@@ -1800,11 +2185,39 @@ index c62cb8a1a2..82fc32c9fe 100644
                  {
                      "Name": "InputLinearDepth",
                      "SlotType": "Input",
+@@ -81,6 +82,27 @@
+                     "ScopeAttachmentUsage": "Shader",
+                     "ScopeAttachmentStage": "FragmentShader"
+                 },
++                {
++                    "Name": "HostScreenColor",
++                    "SlotType": "Input",
++                    "ShaderInputName": "m_hostScreenColor",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ScopeAttachmentStage": "FragmentShader"
++                },
++                {
++                    "Name": "HostScreenDepth",
++                    "SlotType": "Input",
++                    "ShaderInputName": "m_hostScreenDepth",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ScopeAttachmentStage": "FragmentShader"
++                },
++                {
++                    "Name": "HostScreenNormalRoughness",
++                    "SlotType": "Input",
++                    "ShaderInputName": "m_hostScreenNormalRoughness",
++                    "ScopeAttachmentUsage": "Shader",
++                    "ScopeAttachmentStage": "FragmentShader"
++                },
+                 // Input/Outputs
+                 {
+                     "Name": "DepthStencil",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass
-index a1c8b7962c..e246d162b4 100644
+index a1c8b7962c..de38dbb76d 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/TransparentParent.pass
-@@ -32,6 +32,7 @@
+@@ -32,10 +32,23 @@
                      "Name": "LightListRemapped",
                      "SlotType": "Input"
                  },
@@ -1812,7 +2225,23 @@ index a1c8b7962c..e246d162b4 100644
                  {
                      "Name": "InputLinearDepth",
                      "SlotType": "Input"
-@@ -53,6 +54,7 @@
+                 },
++                {
++                    "Name": "HostScreenColor",
++                    "SlotType": "Input"
++                },
++                {
++                    "Name": "HostScreenDepth",
++                    "SlotType": "Input"
++                },
++                {
++                    "Name": "HostScreenNormalRoughness",
++                    "SlotType": "Input"
++                },
+                 // Input/Outputs...
+                 {
+                     "Name": "DepthStencil",
+@@ -53,6 +66,7 @@
                      "Enabled": true,
                      "Connections": [
                          // Inputs...
@@ -1820,6 +2249,34 @@ index a1c8b7962c..e246d162b4 100644
                          {
                              "LocalSlot": "DirectionalLightShadowmap",
                              "AttachmentRef": {
+@@ -102,6 +116,27 @@
+                                 "Attachment": "InputLinearDepth"
+                             }
+                         },
++                        {
++                            "LocalSlot": "HostScreenColor",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "HostScreenColor"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenDepth",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "HostScreenDepth"
++                            }
++                        },
++                        {
++                            "LocalSlot": "HostScreenNormalRoughness",
++                            "AttachmentRef": {
++                                "Pass": "Parent",
++                                "Attachment": "HostScreenNormalRoughness"
++                            }
++                        },
+                         // Input/Outputs...
+                         {
+                             "LocalSlot": "DepthStencil",
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogApply.pass b/Gems/Atom/Feature/Common/Assets/Passes/VolumetricFogApply.pass
 new file mode 100644
 index 0000000000..33e450c29f
@@ -2235,10 +2692,10 @@ index 5e95eb7e24..b9c4fb740e 100644
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
-index 41355ce27c..26119c6bcd 100644
+index 41355ce27c..44ccef9d03 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassSrg.azsli
-@@ -44,6 +44,14 @@ ShaderResourceGroup PassSrg : SRG_PerPass
+@@ -44,6 +44,19 @@ ShaderResourceGroup PassSrg : SRG_PerPass
      StructuredBuffer<uint> m_lightListRemapped;
      Texture2D<float> m_linearDepthTexture;
  
@@ -2249,6 +2706,11 @@ index 41355ce27c..26119c6bcd 100644
 +    Texture2DArray<float4> m_hostLight;
 +    row_major float4x4 m_hostLightWorldToClip;
 +    uint m_hostLightEnabled;
++
++    // What the shaders of a host can read of the opaque objects, see HostScreen.pass
++    Texture2D<float4> m_hostScreenColor;
++    Texture2D<float> m_hostScreenDepth;
++    Texture2D<float4> m_hostScreenNormalRoughness;
 +
      // Whether the m_linearDepthTexture is linear depth or original depth
      // This is useful for render pipeline which doesn't have a pass to convert original depth to linear depth
@@ -4189,6 +4651,172 @@ index 8fd95922af..946a10c812 100644
      float newExposureLog2 = previousFrameExposureLog2 + exposureAdjustment;
  
      // Store the linear exposure so it can be used by the look modification transform later.
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.azsl
+new file mode 100644
+index 0000000000..568f772e25
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.azsl
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Writes the image, depth and normals of the opaque objects the way that the shaders of a host expect them, see HostScreen.pass.
++
++#include <scenesrg_all.srgi>
++#include <viewsrg_all.srgi>
++
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
++#include <Atom/RPI/Math.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2DMS<float4> m_normal;     // RGB10 = EncodeNormalSignedOctahedron(worldNormal)
++    Texture2DMS<float4> m_specularF0; // A8 = Roughness
++    Texture2D<float4>   m_color;      // ACEScg
++    Texture2DMS<float>  m_depth;
++}
++
++struct HostScreen
++{
++    float4 m_color : SV_Target0;
++    float m_depth : SV_Target1;
++    float4 m_normalRoughness : SV_Target2;
++};
++
++VSOutput MainVS(VSInput input)
++{
++    VSOutput OUT;
++    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
++    OUT.m_texCoord = float2(posTex.z, posTex.w);
++    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
++    return OUT;
++}
++
++HostScreen MainPS(VSOutput IN)
++{
++    const int2 pixel = int2(IN.m_position.xy);
++    HostScreen OUT;
++    const float3 color = PassSrg::m_color.Load(int3(pixel, 0)).rgb;
++    OUT.m_color = float4(max(TransformColor(color, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB), 0.0f), 1.0f);
++    OUT.m_depth = PassSrg::m_depth.Load(pixel, 0).r;
++    OUT.m_normalRoughness = float4(0.0f, 0.0f, 0.0f, 0.0f);
++    if (OUT.m_depth <= 0.0f)
++    {
++        return OUT; // Nothing is there.
++    }
++    const float3 normalWS = DecodeNormalSignedOctahedron(PassSrg::m_normal.Load(pixel, 0).rgb);
++    const float3 normalVS = normalize(mul((float3x3)ViewSrg::m_viewMatrix, normalWS));
++    OUT.m_normalRoughness = float4(normalVS * 0.5f + 0.5f, PassSrg::m_specularF0.Load(pixel, 0).a * 127.0f / 255.0f);
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.shader
+new file mode 100644
+index 0000000000..ae564fd7a7
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreen.shader
+@@ -0,0 +1,32 @@
++{
++    "Source" : "HostScreen.azsl",
++
++    "DepthStencilState" : {
++        "Depth" : { "Enable" : false }
++    },
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainVS",
++                "type": "Vertex"
++            },
++            {
++                "name": "MainPS",
++                "type": "Fragment"
++            }
++        ]
++    },
++
++    "Supervariants":
++    [
++        {
++            "Name": "NoMSAA",
++            "AddBuildArguments": {
++                "azslc": ["--no-ms"]
++            }
++        }
++    ]
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreenMipCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreenMipCS.azsl
+new file mode 100644
+index 0000000000..331308fb66
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreenMipCS.azsl
+@@ -0,0 +1,37 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// One smaller version of the image for the shaders of a host, for example for frosted glass.
++
++#include <Atom/Features/SrgSemantics.azsli>
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2D<float4> m_input;
++    RWTexture2D<float4> m_output;
++}
++
++[numthreads(8, 8, 1)]
++void MainCS(uint3 dispatchId : SV_DispatchThreadID)
++{
++    uint2 inputSize, outputSize;
++    PassSrg::m_input.GetDimensions(inputSize.x, inputSize.y);
++    PassSrg::m_output.GetDimensions(outputSize.x, outputSize.y);
++    const uint2 pixel = dispatchId.xy;
++    if (any(pixel >= outputSize))
++    {
++        return;
++    }
++    const uint2 last = inputSize - 1;
++    float4 sum = float4(0.0f, 0.0f, 0.0f, 0.0f);
++    for (uint i = 0; i < 4; ++i)
++    {
++        sum += PassSrg::m_input.Load(int3(min(pixel * 2 + uint2(i & 1, i >> 1), last), 0));
++    }
++    PassSrg::m_output[pixel] = sum * 0.25f;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreenMipCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreenMipCS.shader
+new file mode 100644
+index 0000000000..853dd07eee
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/HostScreenMipCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "HostScreenMipCS.azsl",
++
++    "ProgramSettings":
++    {
++        "EntryPoints":
++        [
++            {
++                "name": "MainCS",
++                "type": "Compute"
++            }
++        ]
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/MSAAResolveCustom.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/MSAAResolveCustom.azsl
 index 9fcf352d8e..49577185bc 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/MSAAResolveCustom.azsl
@@ -7414,7 +8042,7 @@ index 0000000000..10c415fb71
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..f9b8cbfdb9 100644
+index 89be0f5315..45621b3d3b 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -7454,15 +8082,16 @@ index 89be0f5315..f9b8cbfdb9 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +162,7 @@ set(FILES
+@@ -146,6 +162,8 @@ set(FILES
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
 +    Passes/HostLightInputs.pass
++    Passes/HostScreen.pass
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +224,9 @@ set(FILES
+@@ -207,6 +225,9 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -7472,7 +8101,7 @@ index 89be0f5315..f9b8cbfdb9 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +248,7 @@ set(FILES
+@@ -228,6 +249,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -7480,7 +8109,7 @@ index 89be0f5315..f9b8cbfdb9 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +387,7 @@ set(FILES
+@@ -366,6 +388,7 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -7488,7 +8117,7 @@ index 89be0f5315..f9b8cbfdb9 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +446,8 @@ set(FILES
+@@ -424,6 +447,8 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -7497,7 +8126,7 @@ index 89be0f5315..f9b8cbfdb9 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +524,8 @@ set(FILES
+@@ -500,6 +525,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -7506,7 +8135,18 @@ index 89be0f5315..f9b8cbfdb9 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -646,8 +672,15 @@ set(FILES
+@@ -598,6 +625,10 @@ set(FILES
+     Shaders/PostProcessing/MotionBlurTileFilter.azsl
+     Shaders/PostProcessing/MotionBlurTileFilter.shader
+     Shaders/PostProcessing/MSAAResolveCustom.azsl
++    Shaders/PostProcessing/HostScreen.azsl
++    Shaders/PostProcessing/HostScreen.shader
++    Shaders/PostProcessing/HostScreenMipCS.azsl
++    Shaders/PostProcessing/HostScreenMipCS.shader
+     Shaders/PostProcessing/MSAAResolveCustom.shader
+     Shaders/PostProcessing/MSAAResolveDepth.azsl
+     Shaders/PostProcessing/MSAAResolveDepth.shader
+@@ -646,8 +677,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -7522,7 +8162,7 @@ index 89be0f5315..f9b8cbfdb9 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -682,6 +715,29 @@ set(FILES
+@@ -682,6 +720,29 @@ set(FILES
      Shaders/Reflections/ReflectionScreenSpaceTrace.shader
      Shaders/SceneMaterialSrg.azsl
      Shaders/SceneMaterialSrg.shader
@@ -7552,7 +8192,7 @@ index 89be0f5315..f9b8cbfdb9 100644
      Shaders/ScreenSpace/DeferredFog.azsl
      Shaders/ScreenSpace/DeferredFog.shader
      Shaders/ScreenSpace/MobileDeferredFog.shader
-@@ -699,6 +755,8 @@ set(FILES
+@@ -699,6 +760,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -13926,6 +14566,20 @@ index e16c1958bc..ffe32d3c84 100644
              RHI::DrawPacket* GetRHIDrawPacket() { return m_drawPacket.get(); }
              const RHI::DrawPacket* GetRHIDrawPacket() const { return m_drawPacket.get(); }
              const RHI::ConstPtr<RHI::ConstantsLayout> GetRootConstantsLayout() const;
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
+index f74709cce5..f8a5c147ec 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
+@@ -147,6 +147,9 @@ namespace AZ
+             void SetAttachment(const Ptr<PassAttachment>& attachment);
+             const Ptr<PassAttachment>& GetAttachment() const { return m_attachment; }
+ 
++            //! The attachment that the pass declares for this binding itself, also while a fallback is shown. Can be null.
++            const Ptr<PassAttachment>& GetOriginalAttachment() const { return m_originalAttachment; }
++
+             //! Set the attachment and the original attachment to the provided value
+             void SetOriginalAttachment(Ptr<PassAttachment>& attachment);
+ 
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
 index f1de7b3eff..20b39d2f9c 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
@@ -14559,6 +15213,24 @@ index 6ab23552a7..89232fda26 100644
              {
                  iter = defaultUv;
              }
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
+index c652ce07f3..46de5868b6 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
+@@ -129,7 +129,12 @@ namespace AZ
+ 
+                 if (binding.m_scopeAttachmentUsage == RHI::ScopeAttachmentUsage::RenderTarget)
+                 {
+-                    RHI::Format format = binding.GetAttachment()->m_descriptor.m_image.m_format;
++                    // While a pass is disabled, its outputs show a fallback that can have another format. The pipeline state is not made
++                    // again when the pass is enabled, so it always gets the format of the image that the pass draws to.
++                    const bool isFallback = binding.m_fallbackBinding && binding.GetOriginalAttachment() &&
++                        binding.GetAttachment() == binding.m_fallbackBinding->GetAttachment();
++                    const Ptr<PassAttachment>& target = isFallback ? binding.GetOriginalAttachment() : binding.GetAttachment();
++                    RHI::Format format = target->m_descriptor.m_image.m_format;
+                     subpassLayoutBuilder.RenderTargetAttachment(
+                         format,
+                         binding.GetAttachment()->GetAttachmentId(),
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
 index c54f2d4557..401cdec2fc 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp

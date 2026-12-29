@@ -55,7 +55,24 @@ static const char *SAMPLERS[][2] = {
 	{ "SAMPLER_LINEAR_WITH_MIPMAPS_ANISOTROPIC_REPEAT", "LinearMipmapAnisotropicRepeat" },
 };
 
+// The image, depth and normals of the opaque objects: the names of ShaderCompiler, and those in Atom's PassSrg.
+static const char *SCREEN_TEXTURES[][2] = {
+	{ "color_buffer", "m_hostScreenColor" },
+	{ "depth_buffer", "m_hostScreenDepth" },
+	{ "normal_roughness_buffer", "m_hostScreenNormalRoughness" },
+};
+
 static constexpr int VARYING_LOCATION = 16;
+
+// Godot's projection has Y down. Shaders that calculate positions from the depth depend on it.
+static const char *PROJECTION = R"(
+	mat4 projection_matrix = host_projection;
+	projection_matrix[0].y = -projection_matrix[0].y;
+	projection_matrix[1].y = -projection_matrix[1].y;
+	projection_matrix[2].y = -projection_matrix[2].y;
+	projection_matrix[3].y = -projection_matrix[3].y;
+	mat4 inv_projection_matrix = inverse(projection_matrix);
+)";
 
 // What Atom passes to the code and takes from it. Ordinary global variables in GLSL, which stay that in HLSL.
 struct HostValue {
@@ -122,6 +139,12 @@ static const HostValue FRAGMENT_OUTPUTS[] = {
 
 // The same steps as in scene_forward_clustered.glsl. Results are in world space; without changes by the shader, the position does
 // not go through view space, which would lose precision far from the origin.
+static const char *NORMAL_ROUGHNESS = R"(
+vec4 normal_roughness_compatibility(vec4 p_normal_roughness) {
+	return vec4(normalize(p_normal_roughness.xyz * 2.0 - 1.0) * 0.5 + 0.5, p_normal_roughness.w / (127.0 / 255.0));
+}
+)";
+
 static const char *VERTEX_MAIN = R"(
 void main() {
 	vec4 instance_custom = host_instance_custom;
@@ -132,8 +155,7 @@ void main() {
 	vec2 uv_interp = host_uv;
 	vec2 uv2_interp = host_uv2;
 	vec4 color_interp = host_color;
-	mat4 projection_matrix = host_projection;
-	mat4 inv_projection_matrix = inverse(host_projection);
+#PROJECTION
 	mat3 model_normal_matrix = transpose(inverse(mat3(read_model_matrix)));
 	mat4 modelview = read_view_matrix * read_model_matrix;
 	mat3 modelview_normal = mat3(read_view_matrix) * model_normal_matrix;
@@ -181,7 +203,7 @@ void main() {
 	host_out_clip = vec4(0.0);
 	host_out_has_clip = false;
 #ifdef OVERRIDE_POSITION
-	host_out_clip = position;
+	host_out_clip = vec4(position.x, -position.y, position.zw);
 	host_out_has_clip = true;
 #endif
 }
@@ -189,8 +211,7 @@ void main() {
 
 static const char *FRAGMENT_MAIN = R"(
 void main() {
-	mat4 projection_matrix = host_projection;
-	mat4 inv_projection_matrix = inverse(host_projection);
+#PROJECTION
 	mat3 model_normal_matrix = transpose(inverse(mat3(read_model_matrix)));
 	vec3 vertex = (read_view_matrix * vec4(host_position, 1.0)).xyz;
 	vec3 view_highp = -normalize(vertex);
@@ -256,7 +277,11 @@ void main() {
 	normal_highp = normalize(mix(normal_highp, tangent * normal_map.x + binormal * normal_map.y + normal_highp * normal_map.z, normal_map_depth));
 #endif
 	host_out_albedo = albedo_highp;
+#ifdef MODE_UNSHADED
+	host_out_emission = vec3(0.0); // As in Forward+.
+#else
 	host_out_emission = emission;
+#endif
 	host_out_normal = mat3(inv_view_matrix) * normal_highp;
 	host_out_metallic = metallic_highp;
 	host_out_roughness = roughness_highp;
@@ -288,10 +313,14 @@ String AtomShaderTranslator::_make_glsl(const ShaderCompiler::GeneratedCode &p_c
 	for (uint32_t i = 0; i < std_size(SAMPLERS); i++) {
 		text += vformat("layout(set = 0, binding = %d) uniform sampler %s;\n", 2 + i, SAMPLERS[i][0]);
 	}
+	for (uint32_t i = 0; i < std_size(SCREEN_TEXTURES); i++) {
+		text += vformat("layout(set = 0, binding = %d) uniform texture2D %s;\n", 2 + std_size(SAMPLERS) + i, SCREEN_TEXTURES[i][0]);
+	}
+	text += NORMAL_ROUGHNESS;
 	text += vertex ? _declare(VERTEX_INPUTS) + _declare(VERTEX_OUTPUTS) : _declare(FRAGMENT_INPUTS) + _declare(FRAGMENT_OUTPUTS);
 	text += p_code.stage_globals[p_stage];
 	const HashMap<String, String>::ConstIterator code = p_code.code.find(vertex ? "vertex" : "fragment");
-	return text + String(vertex ? VERTEX_MAIN : FRAGMENT_MAIN).replace("#CODE", code ? code->value : String());
+	return text + String(vertex ? VERTEX_MAIN : FRAGMENT_MAIN).replace("#PROJECTION", PROJECTION).replace("#CODE", code ? code->value : String());
 }
 
 struct Varying {
@@ -315,6 +344,9 @@ static String _wrap_stage(const String &p_hlsl, const String &p_name, const Atom
 	replaced["global_shader_uniforms"] = "::Bindless_m_ByteAddressBuffer[::SceneSrg_SRGConstantBuffer.SceneSrg_m_hostGlobals]";
 	for (const char *const(&sampler)[2] : SAMPLERS) {
 		replaced[sampler[0]] = String("::SceneSrg_m_hostSampler") + sampler[1];
+	}
+	for (const char *const(&texture)[2] : SCREEN_TEXTURES) {
+		replaced[texture[0]] = String("HOST_") + texture[1]; // see insert()
 	}
 	for (int i = 0; i < p_shader.textures.size(); i++) {
 		const ShaderCompiler::GeneratedCode::Texture &texture = p_shader.textures[i];
@@ -401,8 +433,6 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	}
 	if (code.code.has("light")) {
 		r_error = "it has a light() function";
-	} else if (code.uses_screen_texture || code.uses_depth_texture || code.uses_normal_roughness_texture) {
-		r_error = "it reads the screen";
 	} else if (uses_depth) {
 		r_error = "it writes DEPTH";
 	}
@@ -464,6 +494,23 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	return true;
 }
 
+// Only the transparent pass has an image of the opaque objects. In shadows and depth it is black.
+static const char *NO_TEXTURE = R"(
+struct HostNoTexture
+{
+	float4 Load(int3 location) { return 0.0; }
+	float4 Sample(SamplerState s, float2 uv) { return 0.0; }
+	float4 Sample(SamplerState s, float2 uv, int2 offset) { return 0.0; }
+	float4 SampleBias(SamplerState s, float2 uv, float bias) { return 0.0; }
+	float4 SampleLevel(SamplerState s, float2 uv, float lod) { return 0.0; }
+	float4 SampleGrad(SamplerState s, float2 uv, float2 x, float2 y) { return 0.0; }
+	float4 GatherRed(SamplerState s, float2 uv) { return 0.0; }
+	void GetDimensions(uint mip, out uint width, out uint height, out uint levels) { width = height = levels = 1; }
+	void GetDimensions(out uint width, out uint height) { width = height = 1; }
+};
+static HostNoTexture host_no_texture;
+)";
+
 static bool _replace_body(String &r_text, const String &p_function, const String &p_body) {
 	const int start = r_text.find("void " + p_function + "(");
 	const int open = start < 0 ? -1 : r_text.find("\n{", start);
@@ -478,11 +525,30 @@ static bool _replace_body(String &r_text, const String &p_function, const String
 String AtomShaderTranslator::insert(const String &p_template, const AtomTranslatedShader &p_shader) {
 	String text = p_template.replace("\r\n", "\n");
 	const String placeholder = "float4 placeholder :HOST0;";
-	const int functions = text.find("void HostVertexShader(");
-	if (functions < 0 || !text.contains(placeholder)) {
+	if (!text.contains("void HostVertexShader(") || !text.contains(placeholder)) {
 		return String();
 	}
-	text = text.insert(functions, p_shader.functions);
+	String screen;
+	bool needs_stand_in = false;
+	for (const char *const(&texture)[2] : SCREEN_TEXTURES) {
+		const String name = String("PassSrg_") + texture[1];
+		const int found = text.find(" " + name + " : register(");
+		if (found < 0) {
+			needs_stand_in = true;
+			screen += String("#define HOST_") + texture[1] + " ::host_no_texture\n";
+			continue;
+		}
+		// Atom declares its images after the functions of the host, which need them earlier.
+		const int start = text.rfind("\n", found) + 1;
+		const int end = text.find("\n", found) + 1;
+		if (end == 0) {
+			return String();
+		}
+		screen += text.substr(start, end - start) + "#define HOST_" + texture[1] + " ::" + name + "\n";
+		text = text.erase(start, end - start);
+	}
+	const int functions = text.find("void HostVertexShader(");
+	text = text.insert(functions, (needs_stand_in ? NO_TEXTURE : "") + screen + p_shader.functions);
 	if (!_replace_body(text, "HostVertexShader", p_shader.vertex_body) || !_replace_body(text, "HostFragmentShader", p_shader.fragment_body)) {
 		return String();
 	}
@@ -491,6 +557,7 @@ String AtomShaderTranslator::insert(const String &p_template, const AtomTranslat
 
 AtomShaderTranslator::AtomShaderTranslator() {
 	ShaderCompiler::DefaultIdentifierActions actions;
+	actions.render_mode_defines["unshaded"] = "#define MODE_UNSHADED\n";
 	actions.renames["MODEL_MATRIX"] = "read_model_matrix";
 	actions.renames["MODEL_NORMAL_MATRIX"] = "model_normal_matrix";
 	actions.renames["VIEW_MATRIX"] = "read_view_matrix";
@@ -522,7 +589,7 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.renames["PI"] = String::num(Math::PI);
 	actions.renames["TAU"] = String::num(Math::TAU);
 	actions.renames["E"] = String::num(Math::E);
-	actions.renames["OUTPUT_IS_SRGB"] = "true";
+	actions.renames["OUTPUT_IS_SRGB"] = "false";
 	actions.renames["CLIP_SPACE_FAR"] = "0.0";
 	actions.renames["IN_SHADOW_PASS"] = "false";
 	actions.renames["VIEWPORT_SIZE"] = "global_shader_uniforms.host_viewport.xy";

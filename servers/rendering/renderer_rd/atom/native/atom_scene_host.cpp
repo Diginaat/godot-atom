@@ -1243,7 +1243,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
         entry.material = isCopy ? copy : RPI::Material::Create(desc.shader != 0 ? m_hostShaderMaterial : m_baseMaterial);
         if (!entry.material)
         {
-            m_materials.erase(id);
+            RemoveMaterial(id);
             return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
         }
         entry.material->SetPsoHandlingOverride(RPI::MaterialPropertyPsoHandling::Allowed);
@@ -1265,6 +1265,8 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
             SetBlending(*entry.material, desc.flags);
         }
         entry.material->SetSortKeyOffset(desc.render_priority);
+        m_screenReaders -= (entry.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+        m_screenReaders += (desc.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
         entry.shader = desc.shader;
@@ -1309,7 +1311,13 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
 
 void SceneHost::RemoveMaterial(uint64_t id)
 {
-    m_materials.erase(id);
+    const auto found = m_materials.find(id);
+    if (found == m_materials.end())
+    {
+        return;
+    }
+    m_screenReaders -= (found->second.flags & SPEED_ATOM_MATERIAL_READS_SCREEN) != 0;
+    m_materials.erase(found);
 }
 
 SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* surfaces, uint32_t surfaceCount)

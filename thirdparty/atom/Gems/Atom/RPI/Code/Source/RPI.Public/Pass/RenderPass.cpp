@@ -129,7 +129,12 @@ namespace AZ
 
                 if (binding.m_scopeAttachmentUsage == RHI::ScopeAttachmentUsage::RenderTarget)
                 {
-                    RHI::Format format = binding.GetAttachment()->m_descriptor.m_image.m_format;
+                    // While a pass is disabled, its outputs show a fallback that can have another format. The pipeline state is not made
+                    // again when the pass is enabled, so it always gets the format of the image that the pass draws to.
+                    const bool isFallback = binding.m_fallbackBinding && binding.GetOriginalAttachment() &&
+                        binding.GetAttachment() == binding.m_fallbackBinding->GetAttachment();
+                    const Ptr<PassAttachment>& target = isFallback ? binding.GetOriginalAttachment() : binding.GetAttachment();
+                    RHI::Format format = target->m_descriptor.m_image.m_format;
                     subpassLayoutBuilder.RenderTargetAttachment(
                         format,
                         binding.GetAttachment()->GetAttachmentId(),

@@ -147,6 +147,9 @@ namespace AZ
             void SetAttachment(const Ptr<PassAttachment>& attachment);
             const Ptr<PassAttachment>& GetAttachment() const { return m_attachment; }
 
+            //! The attachment that the pass declares for this binding itself, also while a fallback is shown. Can be null.
+            const Ptr<PassAttachment>& GetOriginalAttachment() const { return m_originalAttachment; }
+
             //! Set the attachment and the original attachment to the provided value
             void SetOriginalAttachment(Ptr<PassAttachment>& attachment);
 
