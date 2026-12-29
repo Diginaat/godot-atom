@@ -35,6 +35,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <numeric>
 
 using namespace AZ;
 
@@ -217,6 +218,43 @@ namespace
         return RPI::BufferAssetView{ asset, view };
     }
 
+    // All lists of one surface in a single buffer. Every buffer is a separate GPU allocation of at least 64 KB, so one buffer
+    // per list is slow to create and wastes memory for small meshes.
+    class SurfaceBuffer
+    {
+    public:
+        // Returns the number of the list for GetView.
+        size_t Add(const void* data, uint32_t count, uint32_t stride, RHI::Format format)
+        {
+            // Views start at a multiple of their element size, and raw views (used for skinning) at a multiple of 16 bytes.
+            const size_t alignment = std::lcm<size_t, size_t>(stride, 16);
+            const size_t offset = (m_bytes.size() + alignment - 1) / alignment * alignment;
+            const size_t size = size_t(count) * stride;
+            m_bytes.resize(offset + size, uint8_t(0));
+            std::memcpy(m_bytes.data() + offset, data, size);
+            m_views.push_back(RHI::BufferViewDescriptor::CreateTyped(static_cast<uint32_t>(offset / stride), count, format));
+            return m_views.size() - 1;
+        }
+
+        // Call this once, after the last Add.
+        void Create()
+        {
+            constexpr size_t elementSize = sizeof(uint32_t);
+            m_asset = CreateVertexBuffer(m_bytes.data(), static_cast<uint32_t>(m_bytes.size() / elementSize), elementSize, RHI::Format::R32_UINT)
+                          .GetBufferAsset();
+        }
+
+        RPI::BufferAssetView GetView(size_t list) const
+        {
+            return RPI::BufferAssetView{ m_asset, m_views[list] };
+        }
+
+    private:
+        AZStd::vector<uint8_t> m_bytes;
+        AZStd::vector<RHI::BufferViewDescriptor> m_views;
+        Data::Asset<RPI::BufferAsset> m_asset;
+    };
+
     // Any unit vector perpendicular to the normal; used where the host has no tangents.
     Vector3 PerpendicularTo(const Vector3& normal)
     {
@@ -311,16 +349,15 @@ namespace
     void AddSurface(RPI::ModelLodAssetCreator& lod, const SurfaceData& surface, uint32_t slot)
     {
         const auto count = static_cast<uint32_t>(surface.positions.size() / 3);
+        SurfaceBuffer buffer;
+        AZStd::vector<AZStd::pair<RHI::ShaderSemantic, size_t>> streams;
         const auto addStream = [&](const RHI::ShaderSemantic& semantic, const AZStd::vector<float>& data, RHI::Format format)
         {
             const auto stride = static_cast<uint32_t>(data.size() / count * sizeof(float));
-            lod.AddMeshStreamBuffer(semantic, Name(), CreateVertexBuffer(data.data(), count, stride, format));
+            streams.emplace_back(semantic, buffer.Add(data.data(), count, stride, format));
         };
-        lod.BeginMesh();
-        lod.SetMeshAabb(surface.bounds);
-        lod.SetMeshMaterialSlot(slot);
-        lod.SetMeshIndexBuffer(CreateVertexBuffer(
-            surface.indices.data(), static_cast<uint32_t>(surface.indices.size()), sizeof(uint32_t), RHI::Format::R32_UINT));
+        const size_t indices = buffer.Add(
+            surface.indices.data(), static_cast<uint32_t>(surface.indices.size()), sizeof(uint32_t), RHI::Format::R32_UINT);
         addStream(RHI::ShaderSemantic(Name("POSITION")), surface.positions, RHI::Format::R32G32B32_FLOAT);
         addStream(RHI::ShaderSemantic(Name("NORMAL")), surface.normals, RHI::Format::R32G32B32_FLOAT);
         addStream(RHI::ShaderSemantic(Name("TANGENT")), surface.tangents, RHI::Format::R32G32B32A32_FLOAT);
@@ -337,10 +374,20 @@ namespace
         if (!surface.bones.empty())
         {
             // Read by the skinning shader only, which expects one element per influence instead of per vertex.
-            lod.AddMeshStreamBuffer(RHI::ShaderSemantic(Name("SKIN_JOINTINDICES")), Name(), CreateVertexBuffer(
+            streams.emplace_back(RHI::ShaderSemantic(Name("SKIN_JOINTINDICES")), buffer.Add(
                 surface.bones.data(), static_cast<uint32_t>(surface.bones.size()), sizeof(uint32_t), RHI::Format::R32_UINT));
-            lod.AddMeshStreamBuffer(RHI::ShaderSemantic(Name("SKIN_WEIGHTS")), Name(), CreateVertexBuffer(
+            streams.emplace_back(RHI::ShaderSemantic(Name("SKIN_WEIGHTS")), buffer.Add(
                 surface.weights.data(), static_cast<uint32_t>(surface.weights.size()), sizeof(float), RHI::Format::R32_FLOAT));
+        }
+        buffer.Create();
+
+        lod.BeginMesh();
+        lod.SetMeshAabb(surface.bounds);
+        lod.SetMeshMaterialSlot(slot);
+        lod.SetMeshIndexBuffer(buffer.GetView(indices));
+        for (const auto& [semantic, list] : streams)
+        {
+            lod.AddMeshStreamBuffer(semantic, Name(), buffer.GetView(list));
         }
         lod.EndMesh();
     }
@@ -497,14 +544,16 @@ namespace
                 Vector3(-bounds.GetMax().GetX(), bounds.GetMin().GetY(), bounds.GetMin().GetZ()),
                 Vector3(-bounds.GetMin().GetX(), bounds.GetMax().GetY(), bounds.GetMax().GetZ())));
             lod.SetMeshMaterialSlot(slot++);
-            lod.SetMeshIndexBuffer(CreateVertexBuffer(
-                indices.data(), static_cast<uint32_t>(indices.size()), sizeof(uint32_t), RHI::Format::R32_UINT));
+            SurfaceBuffer buffer;
+            const size_t indexList =
+                buffer.Add(indices.data(), static_cast<uint32_t>(indices.size()), sizeof(uint32_t), RHI::Format::R32_UINT);
+            AZStd::vector<size_t> streamLists;
             for (const RPI::ModelLodAsset::Mesh::StreamBufferInfo& stream : mesh.GetStreamBufferInfoList())
             {
                 const RHI::BufferViewDescriptor& view = stream.m_bufferAssetView.GetBufferViewDescriptor();
                 const auto bytes = stream.m_bufferAssetView.GetBufferAsset()->GetBuffer();
-                AZStd::vector<float> data(bytes.size() / sizeof(float));
-                std::memcpy(data.data(), bytes.data(), data.size() * sizeof(float));
+                AZStd::vector<float> data(size_t(view.m_elementCount) * view.m_elementSize / sizeof(float));
+                std::memcpy(data.data(), bytes.data() + size_t(view.m_elementOffset) * view.m_elementSize, data.size() * sizeof(float));
                 const Name& semantic = stream.m_semantic.m_name;
                 const size_t stride = view.m_elementSize / sizeof(float);
                 if (semantic == Name("POSITION") || semantic == Name("NORMAL") || semantic == Name("TANGENT") || semantic == Name("BITANGENT"))
@@ -521,8 +570,14 @@ namespace
                         data[i] = -data[i]; // mirroring flips the handedness of the tangent frame
                     }
                 }
-                lod.AddMeshStreamBuffer(stream.m_semantic, stream.m_customName,
-                    CreateVertexBuffer(data.data(), view.m_elementCount, view.m_elementSize, view.m_elementFormat));
+                streamLists.push_back(buffer.Add(data.data(), view.m_elementCount, view.m_elementSize, view.m_elementFormat));
+            }
+            buffer.Create();
+            lod.SetMeshIndexBuffer(buffer.GetView(indexList));
+            for (size_t i = 0; i < streamLists.size(); ++i)
+            {
+                const RPI::ModelLodAsset::Mesh::StreamBufferInfo& stream = mesh.GetStreamBufferInfoList()[i];
+                lod.AddMeshStreamBuffer(stream.m_semantic, stream.m_customName, buffer.GetView(streamLists[i]));
             }
             lod.EndMesh();
         }
