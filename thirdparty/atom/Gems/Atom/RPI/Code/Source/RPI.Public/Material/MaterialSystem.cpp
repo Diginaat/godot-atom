@@ -609,7 +609,8 @@ namespace AZ::RPI
             return AZ::RPI::BufferSystemInterface::Get()->CreateBufferFromCommonPool(desc);
         };
 
-        if (m_sceneMaterialSrg)
+        // Without any material type there is nothing to upload, and a buffer cannot be empty.
+        if (m_sceneMaterialSrg && !m_materialTypeData.empty())
         {
             const auto deviceCount{ AZ::RHI::RHISystemInterface::Get()->GetDeviceCount() };
             // init the data to upload: Material-Types without parameter buffer get a -1 read index

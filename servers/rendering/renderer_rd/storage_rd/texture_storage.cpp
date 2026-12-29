@@ -2351,8 +2351,17 @@ void TextureStorage::texture_rd_initialize(RID p_texture, const RID &p_rd_textur
 	texture.height_2d = texture.height;
 	texture.is_render_target = false;
 	texture.is_proxy = false;
+	texture.is_external = true;
 
 	texture_owner.initialize_rid(p_texture, texture);
+}
+
+bool TextureStorage::texture_is_written_by_gpu(RID p_texture) const {
+	const Texture *tex = texture_owner.get_or_null(p_texture);
+	if (tex && tex->is_proxy) {
+		tex = texture_owner.get_or_null(tex->proxy_to);
+	}
+	return tex && (tex->is_render_target || tex->is_external);
 }
 
 RID TextureStorage::texture_get_rd_texture(RID p_texture, bool p_srgb) const {

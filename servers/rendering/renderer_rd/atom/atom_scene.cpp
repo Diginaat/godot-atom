@@ -35,8 +35,10 @@
 #include "core/io/marshalls.h"
 #include "core/object/worker_thread_pool.h"
 #include "servers/rendering/renderer_rd/atom/atom_probes.h"
+#include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
+#include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
@@ -66,6 +68,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_last_error) last_error = nullptr;
 	decltype(&speed_atom_scene_texture_set) texture_set = nullptr;
 	decltype(&speed_atom_scene_texture_remove) texture_remove = nullptr;
+	decltype(&speed_atom_scene_texture_create_shared) texture_create_shared = nullptr;
 	decltype(&speed_atom_scene_shader_set) shader_set = nullptr;
 	decltype(&speed_atom_scene_shader_globals) shader_globals = nullptr;
 	decltype(&speed_atom_scene_material_set) material_set = nullptr;
@@ -122,6 +125,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->last_error, "speed_atom_scene_last_error") ||
 			!_load(p_bridge, api->texture_set, "speed_atom_scene_texture_set") ||
 			!_load(p_bridge, api->texture_remove, "speed_atom_scene_texture_remove") ||
+			!_load(p_bridge, api->texture_create_shared, "speed_atom_scene_texture_create_shared") ||
 			!_load(p_bridge, api->shader_set, "speed_atom_scene_shader_set") ||
 			!_load(p_bridge, api->shader_globals, "speed_atom_scene_shader_globals") ||
 			!_load(p_bridge, api->material_set, "speed_atom_scene_material_set") ||
@@ -414,9 +418,31 @@ static bool _convert_color(const Ref<Image> &p_image, bool p_srgb, Vector<uint8_
 	if (image->is_compressed() && image->decompress() != OK) {
 		return false;
 	}
-	image->convert(Image::FORMAT_RGBA8);
+	switch (image->get_format()) {
+		// These can hold anything, such as heights in meters. Godot does not see them as sRGB either.
+		case Image::FORMAT_RF:
+			r_description.format = SPEED_ATOM_TEXTURE_R32F;
+			break;
+		case Image::FORMAT_RGF:
+		case Image::FORMAT_RGBF:
+		case Image::FORMAT_RGBAF:
+			image->convert(Image::FORMAT_RGBAF);
+			r_description.format = SPEED_ATOM_TEXTURE_RGBA32F;
+			break;
+		case Image::FORMAT_RH:
+		case Image::FORMAT_RGH:
+		case Image::FORMAT_RGBH:
+		case Image::FORMAT_RGBAH:
+		case Image::FORMAT_RGBE9995:
+			image->convert(Image::FORMAT_RGBAH);
+			r_description.format = SPEED_ATOM_TEXTURE_RGBA16F;
+			break;
+		default:
+			image->convert(Image::FORMAT_RGBA8);
+			r_description.format = p_srgb ? SPEED_ATOM_TEXTURE_RGBA8_SRGB : SPEED_ATOM_TEXTURE_RGBA8;
+			break;
+	}
 	r_data = image->get_data();
-	r_description.format = p_srgb ? SPEED_ATOM_TEXTURE_RGBA8_SRGB : SPEED_ATOM_TEXTURE_RGBA8;
 	return true;
 }
 
@@ -463,6 +489,10 @@ uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float
 		return *found;
 	}
 
+	if ((p_use == TEXTURE_COLOR || p_use == TEXTURE_RAW) && TextureStorage::get_singleton()->texture_is_written_by_gpu(texture)) {
+		return textures[key] = _create_live_texture(key);
+	}
+
 	uint64_t id = 0;
 	const Ref<Image> image = TextureStorage::get_singleton()->texture_2d_get(texture);
 	if (image.is_valid() && !image->is_empty()) {
@@ -483,6 +513,79 @@ uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float
 	}
 	textures[key] = id;
 	return id;
+}
+
+// Gives Atom a texture of its own, that gets the contents of Godot's in every frame. Returns 0 when that is not possible.
+uint64_t AtomScene::_create_live_texture(const TextureKey &p_key) {
+	const RID source = TextureStorage::get_singleton()->texture_get_rd_texture(p_key.texture);
+	if (!RD::get_singleton()->texture_is_valid(source)) {
+		return 0;
+	}
+	const RD::TextureFormat source_format = RD::get_singleton()->texture_get_format(source);
+	if (source_format.texture_type != RD::TEXTURE_TYPE_2D || source_format.samples != RD::TEXTURE_SAMPLES_1) {
+		return 0;
+	}
+	uint32_t format = SPEED_ATOM_TEXTURE_RGBA16F;
+	RD::DataFormat rd_format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+	switch (source_format.format) {
+		case RD::DATA_FORMAT_R32_SFLOAT:
+			format = SPEED_ATOM_TEXTURE_R32F;
+			rd_format = RD::DATA_FORMAT_R32_SFLOAT;
+			break;
+		case RD::DATA_FORMAT_R32G32_SFLOAT:
+		case RD::DATA_FORMAT_R32G32B32_SFLOAT:
+		case RD::DATA_FORMAT_R32G32B32A32_SFLOAT:
+			format = SPEED_ATOM_TEXTURE_RGBA32F;
+			rd_format = RD::DATA_FORMAT_R32G32B32A32_SFLOAT;
+			break;
+		default:
+			break;
+	}
+
+	const uint64_t id = next_texture_id++;
+	LiveTexture live;
+	live.size = Size2i(source_format.width, source_format.height);
+	uint64_t handle = 0;
+	if (!_check(api->texture_create_shared(api->instance, id, format, live.size.width, live.size.height, &handle), "shared texture")) {
+		return 0;
+	}
+	live.image = bridge->open_texture(handle, live.size, 1, 1, RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, rd_format);
+	if (live.image.is_null()) {
+		api->texture_remove(api->instance, id);
+		return 0;
+	}
+	live_textures[p_key] = live;
+	return id;
+}
+
+// Atom sees the result in the next frame.
+void AtomScene::_draw_live_textures() {
+	if (live_textures.is_empty() || last_live_textures_frame == frame) {
+		return;
+	}
+	last_live_textures_frame = frame;
+	RENDER_TIMESTAMP("Atom Live Textures");
+	const TextureStorage *storage = TextureStorage::get_singleton();
+	for (const KeyValue<TextureKey, LiveTexture> &E : live_textures) {
+		// The owner of the contents can free them earlier than the texture.
+		const RID source = storage->owns_texture(E.key.texture) ? storage->texture_get_rd_texture(E.key.texture, E.key.use == TEXTURE_COLOR) : RID();
+		if (RD::get_singleton()->texture_is_valid(source)) {
+			const RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(E.value.image);
+			RendererRD::CopyEffects::get_singleton()->copy_to_fb_rect(source, framebuffer, Rect2i(Point2i(), E.value.size));
+		}
+	}
+	bridge->textures_written(frame);
+}
+
+void AtomScene::_remove_texture(const TextureKey &p_key, uint64_t p_id) {
+	if (p_id == 0) {
+		return;
+	}
+	api->texture_remove(api->instance, p_id);
+	if (const LiveTexture *live = live_textures.getptr(p_key)) {
+		bridge->close_texture(live->image);
+		live_textures.erase(p_key);
+	}
 }
 
 static Vector4 _to_vector4(const Variant &p_value) {
@@ -1508,9 +1611,7 @@ void AtomScene::_remove_changed_textures() {
 			E.value.version = UINT64_MAX;
 			const uint64_t *id = textures.getptr(key);
 			if (id) { // Otherwise another material removed it already.
-				if (*id != 0) {
-					api->texture_remove(api->instance, *id);
-				}
+				_remove_texture(key, *id);
 				textures.erase(key);
 			}
 		}
@@ -1744,9 +1845,7 @@ void AtomScene::_remove_unused() {
 	for (const KeyValue<TextureKey, uint64_t> &E : textures) {
 		if (!used_textures.has(E.key)) {
 			removed_textures.push_back(E.key);
-			if (E.value != 0) {
-				api->texture_remove(api->instance, E.value);
-			}
+			_remove_texture(E.key, E.value);
 		}
 	}
 	for (const TextureKey &texture : removed_textures) {
@@ -1839,6 +1938,7 @@ bool AtomScene::sync(RID p_scenario, const Transform3D &p_camera, const AtomEnvi
 		}
 	}
 	_draw_copies();
+	_draw_live_textures();
 
 	if (sync_lighting) {
 		for (KeyValue<RID, LightEntry> &E : lights) {

@@ -334,6 +334,9 @@ RID AtomBridge::open_texture(uint64_t p_handle, const Size2i &p_size, int p_laye
 		case RenderingDevice::DATA_FORMAT_R8G8B8A8_UNORM:
 			format_ok = desc.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
 			break;
+		case RenderingDevice::DATA_FORMAT_R32_SFLOAT:
+			format_ok = desc.Format == DXGI_FORMAT_R32_TYPELESS || desc.Format == DXGI_FORMAT_R32_FLOAT;
+			break;
 		case RenderingDevice::DATA_FORMAT_R32G32B32A32_SFLOAT:
 			format_ok = desc.Format == DXGI_FORMAT_R32G32B32A32_TYPELESS || desc.Format == DXGI_FORMAT_R32G32B32A32_FLOAT;
 			break;

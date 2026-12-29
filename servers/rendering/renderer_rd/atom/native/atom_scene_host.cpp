@@ -141,6 +141,9 @@ namespace
         case SPEED_ATOM_TEXTURE_BC3_SRGB: return RHI::Format::BC3_UNORM_SRGB;
         case SPEED_ATOM_TEXTURE_BC7: return RHI::Format::BC7_UNORM;
         case SPEED_ATOM_TEXTURE_BC7_SRGB: return RHI::Format::BC7_UNORM_SRGB;
+        case SPEED_ATOM_TEXTURE_RGBA16F: return RHI::Format::R16G16B16A16_FLOAT;
+        case SPEED_ATOM_TEXTURE_R32F: return RHI::Format::R32_FLOAT;
+        case SPEED_ATOM_TEXTURE_RGBA32F: return RHI::Format::R32G32B32A32_FLOAT;
         default: return RHI::Format::Unknown;
         }
     }
@@ -827,7 +830,7 @@ SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& 
     {
         ++fullChain;
     }
-    const bool isBlockFormat = texture.format >= SPEED_ATOM_TEXTURE_BC1;
+    const bool isBlockFormat = texture.format >= SPEED_ATOM_TEXTURE_BC1 && texture.format <= SPEED_ATOM_TEXTURE_BC7_SRGB;
     if (texture.mip_count == 0 || texture.mip_count > fullChain || (isBlockFormat && (texture.width % 4 != 0 || texture.height % 4 != 0)))
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid texture size or mip count (%ux%u, %u mips)", texture.width, texture.height, texture.mip_count);
@@ -850,6 +853,27 @@ SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& 
             texture.format, static_cast<unsigned long long>(texture.data_size));
     }
     m_textures[id] = image;
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::CreateSharedTexture(uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint64_t& handle)
+{
+    if (format < SPEED_ATOM_TEXTURE_RGBA16F || format > SPEED_ATOM_TEXTURE_RGBA32F || width == 0 || height == 0 || width > kMaxTextureSize ||
+        height > kMaxTextureSize)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid shared texture (format %u, %ux%u)", format, width, height);
+    }
+    const RHI::Format imageFormat = ToFormat(format);
+    SharedImage image = CreateSharedImage("SpeedHostTexture",
+        RHI::ImageDescriptor::Create2D(RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, width, height, imageFormat),
+        RHI::ImageViewDescriptor::Create(imageFormat, 0, 0));
+    if (!image.image)
+    {
+        return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create a shared texture of %ux%u", width, height);
+    }
+    handle = image.handle.ForHost();
+    m_textures[id] = image.image;
+    m_newTextureHandle = AZStd::move(image.handle);
     return SPEED_ATOM_OK;
 }
 
@@ -2861,6 +2885,12 @@ uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(void)
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(void* instance, uint64_t id, const SpeedAtomSceneTexture* texture)
 {
     return Call(instance, id, HasSize(texture), [&](SceneHost& host) { return host.SetTexture(id, *texture); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_create_shared(
+    void* instance, uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint64_t* handle)
+{
+    return Call(instance, id, handle != nullptr, [&](SceneHost& host) { return host.CreateSharedTexture(id, format, width, height, *handle); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id)

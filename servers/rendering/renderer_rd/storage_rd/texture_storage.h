@@ -182,6 +182,7 @@ private:
 		RenderTarget *render_target = nullptr;
 		bool is_render_target;
 		bool is_proxy;
+		bool is_external = false; // Made from a texture of the RenderingDevice, which anyone can write.
 
 		Ref<Image> image_cache_2d;
 		String path;
@@ -589,6 +590,8 @@ public:
 	/* Texture API */
 
 	bool owns_texture(RID p_rid) const { return texture_owner.owns(p_rid); }
+	// Whether the GPU can change the contents without changed_textures knowing: textures of viewports and Texture2DRD.
+	bool texture_is_written_by_gpu(RID p_texture) const;
 
 	virtual RID texture_allocate() override;
 	virtual void texture_free(RID p_rid) override;

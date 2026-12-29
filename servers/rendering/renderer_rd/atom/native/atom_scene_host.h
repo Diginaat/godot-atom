@@ -59,6 +59,7 @@ public:
     void SetShadowCamera(const ::Camera::Configuration& configuration, const AZ::Transform& transform);
 
     SpeedAtomStatus SetTexture(uint64_t id, const SpeedAtomSceneTexture& texture);
+    SpeedAtomStatus CreateSharedTexture(uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint64_t& handle);
     void RemoveTexture(uint64_t id);
     SpeedAtomStatus SetShader(uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shaderCount);
     void RemoveShader(uint64_t id);
@@ -277,6 +278,7 @@ private:
     AZStd::unique_ptr<Sky> m_sky; // null until the host asks for the images
     AZStd::unique_ptr<ImageFence> m_imageFence; // the same
     SharedImage m_newCopyImage; // until the host has written it
+    SharedHandle m_newTextureHandle; // until the host has opened it
     SharedImage m_copyImage;
 
     AZ::Data::Asset<AZ::RPI::MaterialAsset> m_baseMaterial;

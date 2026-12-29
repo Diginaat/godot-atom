@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 16u
+#define SPEED_ATOM_SCENE_VERSION 17u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -50,7 +50,10 @@ enum SpeedAtomTextureFormat {
     SPEED_ATOM_TEXTURE_BC3 = 6,
     SPEED_ATOM_TEXTURE_BC3_SRGB = 7,
     SPEED_ATOM_TEXTURE_BC7 = 8,
-    SPEED_ATOM_TEXTURE_BC7_SRGB = 9
+    SPEED_ATOM_TEXTURE_BC7_SRGB = 9,
+    SPEED_ATOM_TEXTURE_RGBA16F = 10,
+    SPEED_ATOM_TEXTURE_R32F = 11,
+    SPEED_ATOM_TEXTURE_RGBA32F = 12
 };
 
 /* data holds the mips from large to small, tightly packed. Block formats need sizes divisible by 4. */
@@ -422,6 +425,10 @@ SPEED_ATOM_PROBE_API uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(voi
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(
     void* instance, uint64_t id, const SpeedAtomSceneTexture* texture);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id);
+/* Creates a 2D texture with one mip that the host writes itself, in one of the formats with an F. The handle stays valid
+ * until the next call of this function. See speed_atom_scene_image_fence for when the host may write. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_create_shared(
+    void* instance, uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint64_t* handle);
 
 /* Shaders that are not given keep the code of Atom, which shows nothing useful. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_set(

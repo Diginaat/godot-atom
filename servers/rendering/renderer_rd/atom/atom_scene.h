@@ -137,6 +137,12 @@ class AtomScene {
 		}
 	};
 
+	// Atom's version of a texture that the GPU writes.
+	struct LiveTexture {
+		RID image;
+		Size2i size;
+	};
+
 	struct MeshEntry {
 		DependencyTracker tracker;
 		bool dirty = true;
@@ -235,6 +241,8 @@ class AtomScene {
 	HashMap<RID, MeshEntry *> meshes;
 	HashMap<RID, MaterialEntry> materials;
 	HashMap<TextureKey, uint64_t> textures; // 0 = could not be converted.
+	HashMap<TextureKey, LiveTexture> live_textures; // Of some of `textures`.
+	uint64_t last_live_textures_frame = UINT64_MAX;
 	HashMap<RID, LightEntry> lights;
 	Vector<uint8_t> environment;
 	Vector<uint8_t> post_effects;
@@ -270,6 +278,9 @@ class AtomScene {
 	void _remove_copied_mesh(CopiedMesh &r_mesh);
 	bool _get_copies(RID p_base, RSE::InstanceType p_type, AtomCopies::Source &r_source);
 	void _draw_copies();
+	uint64_t _create_live_texture(const TextureKey &p_key);
+	void _draw_live_textures();
+	void _remove_texture(const TextureKey &p_key, uint64_t p_id);
 	void _update_billboards();
 	bool _send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object);
 	void _remove_instance(RID p_instance);
