@@ -1359,6 +1359,8 @@ void ShaderPreprocessor::_prepare_state(ShaderPreprocessor::State &rp_state, con
 		insert_builtin_define("RENDERER_COMPATIBILITY", _MKSTR(0), rp_state);
 		insert_builtin_define("RENDERER_MOBILE", _MKSTR(1), rp_state);
 		insert_builtin_define("RENDERER_FORWARD_PLUS", _MKSTR(2), rp_state);
+		// The ATMOSPHERE_* inputs of sky shaders exist, so that shaders can also work in versions without them.
+		insert_builtin_define("ATMOSPHERE_AVAILABLE", _MKSTR(1), rp_state);
 	}
 }
 

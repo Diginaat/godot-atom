@@ -1,6 +1,8 @@
 #include "../Gems/Atom/Feature/Common/Code/Source/ScreenSpace/DeferredFogSettings.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/ScreenSpace/DeferredFogPass.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/Shadows/FullscreenShadowPass.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/Shadows/ProjectedShadowFeatureProcessor.cpp"

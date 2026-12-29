@@ -1569,6 +1569,10 @@ MaterialStorage::MaterialStorage() {
 		actions.renames["LIGHT3_ENERGY"] = "directional_lights.data[3].direction_energy.w";
 		actions.renames["LIGHT3_COLOR"] = "directional_lights.data[3].color_size.xyz";
 		actions.renames["LIGHT3_SIZE"] = "directional_lights.data[3].color_size.w";
+		// Only Atom calculates an atmosphere.
+		actions.renames["ATMOSPHERE_ENABLED"] = "false";
+		actions.renames["ATMOSPHERE_COLOR"] = "vec3(0.0)";
+		actions.renames["ATMOSPHERE_SUN_COLOR"] = "vec3(0.0)";
 		actions.renames["AT_CUBEMAP_PASS"] = "AT_CUBEMAP_PASS";
 		actions.renames["AT_HALF_RES_PASS"] = "AT_HALF_RES_PASS";
 		actions.renames["AT_QUARTER_RES_PASS"] = "AT_QUARTER_RES_PASS";

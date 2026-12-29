@@ -17,6 +17,7 @@
 #include <Atom/Feature/SkinnedMesh/SkinnedMeshFeatureProcessorInterface.h>
 #include <Atom/Feature/SkinnedMesh/SkinnedMeshInputBuffers.h>
 #include <Atom/RPI.Reflect/Model/MorphTargetMetaAsset.h>
+#include <Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h>
 #include <Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h>
 #include <Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h>
 #include <Atom/RPI.Public/Culling.h>
@@ -86,6 +87,8 @@ public:
     SpeedAtomStatus SetEnvironment(const SpeedAtomSceneEnvironment& environment);
     SpeedAtomStatus SetPostEffects(const SpeedAtomScenePostEffects& effects);
     SpeedAtomStatus SetVolumetricFog(const SpeedAtomSceneVolumetricFog& fog);
+    SpeedAtomStatus SetAtmosphere(const SpeedAtomSceneAtmosphere& atmosphere);
+    SpeedAtomStatus CreateAtmosphereImage(uint64_t& handle);
     SpeedAtomStatus CreateSky(SpeedAtomSceneSkyImages& images);
     SpeedAtomStatus CreateProbeImage(uint64_t id, uint32_t size, uint64_t& handle);
     SpeedAtomStatus SetProbe(uint64_t id, const SpeedAtomSceneReflectionProbe& probe);
@@ -203,7 +206,7 @@ private:
         uint64_t ForHost() const { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(value)); }
     };
 
-    // An image that the host writes on the GPU.
+    // An image that the host reads or writes on the GPU.
     struct SharedImage
     {
         AZ::Data::Instance<AZ::RPI::Image> image; // null when it could not be created
@@ -275,10 +278,12 @@ private:
     AZ::Render::SpecularReflectionsFeatureProcessorInterface* m_reflectionsFp = nullptr;
     ProbeFp* m_probeFp = nullptr;
     AZ::Render::VolumetricFogFeatureProcessorInterface* m_fogFp = nullptr;
+    AZ::Render::SkyAtmosphereFeatureProcessorInterface* m_atmosphereFp = nullptr;
     AZ::Render::PostProcessSettingsInterface* m_postSettings = nullptr;
     float m_autoExposureSpeed = 0.0f; // 0 = off
     uint32_t m_autoExposureJumpFrames = 0;
     AZStd::unique_ptr<Sky> m_sky; // null until the host asks for the images
+    SharedImage m_atmosphereImage; // the same
     AZStd::unique_ptr<ImageFence> m_imageFence; // the same
     SharedImage m_newCopyImage; // until the host has written it
     SharedHandle m_newTextureHandle; // until the host has opened it

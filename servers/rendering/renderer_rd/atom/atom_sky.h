@@ -35,6 +35,7 @@
 #include "servers/rendering/renderer_rd/shaders/environment/atom_sky.glsl.gen.h"
 
 class RenderDataRD;
+struct SpeedAtomSceneAtmosphere;
 
 // What an Environment asks for, with exposure and energy applied. Colors are linear.
 struct AtomEnvironment {
@@ -111,10 +112,19 @@ class AtomSky {
 	bool background_ready = false; // Atom may use the image.
 	bool light_ready = false;
 
+	Vector<uint8_t> atmosphere_settings; // That Atom has.
+	bool atmosphere_failed = false;
+	int atmosphere_redraws = 0; // Until the sky shows the last change for certain.
+	float atmosphere_altitude = 0.0; // Of the camera when the sky was drawn, in kilometers.
+	RID atmosphere_image;
+
 	bool written = false; // Something was drawn and Atom does not know it yet.
 	uint64_t written_frame = 0;
 
 	bool _create_images(int p_specular_size);
+	bool _create_atmosphere_image();
+	bool _set_atmosphere(const SpeedAtomSceneAtmosphere &p_description); // Returns whether it changed.
+	void _update_atmosphere(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, RendererRD::SkyRD::Sky *p_source);
 	void _draw_background(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time);
 	bool _draw_light(RendererRD::SkyRD &p_sky, const AtomEnvironment &p_environment, bool p_radiance_changed);
 
@@ -122,6 +132,8 @@ public:
 	// Call this after publishing the textures, before Atom renders.
 	void begin_frame(uint64_t p_frame);
 	void draw(RendererRD::SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, double p_time, uint64_t p_frame);
+
+	void remove_atmosphere(); // For an environment without a sky.
 
 	bool is_background_ready() const { return background_ready; }
 	bool is_light_ready() const { return light_ready; }

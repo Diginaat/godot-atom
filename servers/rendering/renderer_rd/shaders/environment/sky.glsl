@@ -79,7 +79,10 @@ layout(set = 0, binding = 2, std140) uniform SkySceneData {
 	float z_far; // 4 - 52
 	uint directional_light_count; // 4 - 56
 	bool fog_use_legacy_blending; // 4 - 60
-	uint pad1; // 4 - 64
+	bool atmosphere_enabled; // 4 - 64
+
+	vec3 atmosphere_sun_transmittance; // 12 - 76
+	float atmosphere_horizon_angle; // 4 - 80
 }
 sky_scene_data;
 
@@ -114,6 +117,8 @@ layout(set = 2, binding = 1) uniform texture2D half_res;
 layout(set = 2, binding = 2) uniform texture2D quarter_res;
 #endif
 
+layout(set = 2, binding = 3) uniform texture2D atmosphere_texture;
+
 layout(set = 3, binding = 0) uniform texture3D volumetric_fog_texture;
 
 #ifdef USE_CUBEMAP_PASS
@@ -133,6 +138,25 @@ layout(set = 3, binding = 0) uniform texture3D volumetric_fog_texture;
 #else
 #define AT_QUARTER_RES_PASS false
 #endif
+
+// The light of the sky that Atom calculated. This is the inverse of UvToSkyViewLutParams in SkyAtmosphereCommon.azsli.
+vec3 atmosphere_color(vec3 dir) {
+	float zenith_angle = acos(clamp(dir.y, -1.0, 1.0));
+	float horizon_angle = sky_scene_data.atmosphere_horizon_angle; // From straight up.
+	vec2 uv;
+	if (zenith_angle <= horizon_angle) {
+		uv.y = 0.5 - 0.5 * sqrt(1.0 - zenith_angle / horizon_angle);
+	} else {
+		uv.y = 0.5 + 0.5 * sqrt((zenith_angle - horizon_angle) / (M_PI - horizon_angle));
+	}
+	vec2 sun = directional_lights.data[0].direction_energy.xz;
+	float lengths = length(dir.xz) * length(sun);
+	float sun_angle_cos = lengths > 0.000001 ? dot(dir.xz, sun) / lengths : 1.0;
+	uv.x = sqrt(clamp(0.5 - 0.5 * sun_angle_cos, 0.0, 1.0));
+	vec2 size = vec2(textureSize(sampler2D(atmosphere_texture, SAMPLER_LINEAR_CLAMP), 0));
+	uv = (uv + 0.5 / size) * (size / (size + 1.0));
+	return textureLod(sampler2D(atmosphere_texture, SAMPLER_LINEAR_CLAMP), uv, 0.0).rgb;
+}
 
 #GLOBALS
 

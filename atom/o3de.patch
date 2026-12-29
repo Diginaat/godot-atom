@@ -738,7 +738,7 @@ index 0000000000..f499cc5671
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
-index e883eded7d..5c83d31229 100644
+index e883eded7d..334ca1ad81 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/MainPipeline.pass
 @@ -22,6 +22,10 @@
@@ -773,7 +773,7 @@ index e883eded7d..5c83d31229 100644
                  {
                      "Name": "MotionVectorPass",
                      "TemplateName": "MotionVectorParentTemplate",
-@@ -213,10 +231,65 @@
+@@ -213,10 +231,78 @@
                          }
                      ]
                  },
@@ -785,6 +785,19 @@ index e883eded7d..5c83d31229 100644
 +                        { "LocalSlot": "DirectionalESM", "AttachmentRef": { "Pass": "Shadows", "Attachment": "DirectionalESM" } },
 +                        { "LocalSlot": "ProjectedShadowmap", "AttachmentRef": { "Pass": "Shadows", "Attachment": "ProjectedShadowmap" } },
 +                        { "LocalSlot": "ProjectedESM", "AttachmentRef": { "Pass": "Shadows", "Attachment": "ProjectedESM" } }
++                    ]
++                },
++                {
++                    "Name": "SkyAtmospherePass",
++                    "TemplateName": "SkyAtmosphereParentTemplate"
++                },
++                {
++                    "Name": "SkyAtmosphereApplyPass",
++                    "TemplateName": "SkyAtmosphereApplyPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "SkyVolume", "AttachmentRef": { "Pass": "SkyAtmospherePass", "Attachment": "SkyVolume" } },
++                        { "LocalSlot": "Depth", "AttachmentRef": { "Pass": "DepthPrePass", "Attachment": "Depth" } },
++                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "OpaquePass", "Attachment": "Output" } }
 +                    ]
 +                },
 +                {
@@ -809,8 +822,8 @@ index e883eded7d..5c83d31229 100644
 +                        {
 +                            "LocalSlot": "RenderTargetInputOutput",
 +                            "AttachmentRef": {
-+                                "Pass": "OpaquePass",
-+                                "Attachment": "Output"
++                                "Pass": "SkyAtmosphereApplyPass",
++                                "Attachment": "InputOutput"
 +                            }
 +                        }
 +                    ],
@@ -839,7 +852,7 @@ index e883eded7d..5c83d31229 100644
                          {
                              "LocalSlot": "DirectionalShadowmap",
                              "AttachmentRef": {
-@@ -276,46 +349,11 @@
+@@ -276,46 +362,11 @@
                          {
                              "LocalSlot": "InputOutput",
                              "AttachmentRef": {
@@ -888,7 +901,7 @@ index e883eded7d..5c83d31229 100644
                  },
                  {
                      "Name": "ReflectionCopyFrameBufferPass",
-@@ -325,8 +363,8 @@
+@@ -325,8 +376,8 @@
                          {
                              "LocalSlot": "Input",
                              "AttachmentRef": {
@@ -899,7 +912,7 @@ index e883eded7d..5c83d31229 100644
                              }
                          }
                      ]
-@@ -338,8 +376,8 @@
+@@ -338,8 +389,8 @@
                          {
                              "LocalSlot": "LightingInput",
                              "AttachmentRef": {
@@ -1179,7 +1192,7 @@ index 4340cbc72b..20f2353906 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..a5c496b74f 100644
+index d482cd402b..e88828a5ca 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 @@ -60,6 +60,14 @@
@@ -1208,7 +1221,7 @@ index d482cd402b..a5c496b74f 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -252,6 +264,26 @@
+@@ -252,6 +264,50 @@
                  "Name": "DepthToLinearTemplate",
                  "Path": "Passes/DepthToLinearDepth.pass"
              },
@@ -1232,10 +1245,34 @@ index d482cd402b..a5c496b74f 100644
 +                "Name": "VolumetricFogParentTemplate",
 +                "Path": "Passes/VolumetricFogParent.pass"
 +            },
++            {
++                "Name": "SkyTransmittanceLUTPassTemplate",
++                "Path": "Passes/SkyTransmittanceLUT.pass"
++            },
++            {
++                "Name": "SkyMultiScatteringLUTPassTemplate",
++                "Path": "Passes/SkyMultiScatteringLUT.pass"
++            },
++            {
++                "Name": "SkyViewLUTPassTemplate",
++                "Path": "Passes/SkyViewLUT.pass"
++            },
++            {
++                "Name": "SkyVolumeLUTPassTemplate",
++                "Path": "Passes/SkyVolumeLUT.pass"
++            },
++            {
++                "Name": "SkyAtmosphereParentTemplate",
++                "Path": "Passes/SkyAtmosphereParent.pass"
++            },
++            {
++                "Name": "SkyAtmosphereApplyPassTemplate",
++                "Path": "Passes/SkyAtmosphereApply.pass"
++            },
              {
                  "Name": "DeferredFogPassTemplate",
                  "Path": "Passes/DeferredFog.pass"
-@@ -332,6 +364,14 @@
+@@ -332,6 +388,14 @@
                  "Name": "ReflectionGlobalFullscreenPassTemplate",
                  "Path": "Passes/ReflectionGlobalFullscreen.pass"
              },
@@ -1250,7 +1287,7 @@ index d482cd402b..a5c496b74f 100644
              {
                  "Name": "ReflectionProbeRenderOuterPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderOuter.pass"
-@@ -340,6 +380,10 @@
+@@ -340,6 +404,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -1537,6 +1574,220 @@ index ece263ae9d..6300703f0c 100644
      "EdgeDetectionMode": 2,
      "OutputMode": 0,
      "Quality": 3
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereApply.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereApply.pass
+new file mode 100644
+index 0000000000..db4affcfa2
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereApply.pass
+@@ -0,0 +1,21 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "SkyAtmosphereApplyPassTemplate",
++            "PassClass": "SkyAtmosphereApplyPass",
++            "Slots": [
++                { "Name": "SkyVolume", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_skyVolumeLUT" },
++                { "Name": "Depth", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_depth", "ImageViewDesc": { "AspectFlags": [ "Depth" ] } },
++                { "Name": "InputOutput", "SlotType": "InputOutput", "ScopeAttachmentUsage": "RenderTarget", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
++            ],
++            "PassData": {
++                "$type": "FullscreenTrianglePassData",
++                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyAtmosphereApply.shader" },
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereParent.pass
+new file mode 100644
+index 0000000000..1017d0beb9
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereParent.pass
+@@ -0,0 +1,46 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "SkyAtmosphereParentTemplate",
++            "PassClass": "ParentPass",
++            "Slots": [
++                { "Name": "SkyVolume", "SlotType": "Output" }
++            ],
++            "Connections": [
++                { "LocalSlot": "SkyVolume", "AttachmentRef": { "Pass": "SkyVolumeLUTPass", "Attachment": "Output" } }
++            ],
++            "PassRequests": [
++                {
++                    "Name": "SkyTransmittanceLUTPass",
++                    "TemplateName": "SkyTransmittanceLUTPassTemplate"
++                },
++                {
++                    "Name": "SkyMultiScatteringLUTPass",
++                    "TemplateName": "SkyMultiScatteringLUTPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "Transmittance", "AttachmentRef": { "Pass": "SkyTransmittanceLUTPass", "Attachment": "Output" } }
++                    ]
++                },
++                {
++                    "Name": "SkyViewLUTPass",
++                    "TemplateName": "SkyViewLUTPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "Transmittance", "AttachmentRef": { "Pass": "SkyTransmittanceLUTPass", "Attachment": "Output" } },
++                        { "LocalSlot": "MultiScattering", "AttachmentRef": { "Pass": "SkyMultiScatteringLUTPass", "Attachment": "Output" } }
++                    ]
++                },
++                {
++                    "Name": "SkyVolumeLUTPass",
++                    "TemplateName": "SkyVolumeLUTPassTemplate",
++                    "Connections": [
++                        { "LocalSlot": "Transmittance", "AttachmentRef": { "Pass": "SkyTransmittanceLUTPass", "Attachment": "Output" } },
++                        { "LocalSlot": "MultiScattering", "AttachmentRef": { "Pass": "SkyMultiScatteringLUTPass", "Attachment": "Output" } }
++                    ]
++                }
++            ]
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyMultiScatteringLUT.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyMultiScatteringLUT.pass
+new file mode 100644
+index 0000000000..073f0e3f76
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SkyMultiScatteringLUT.pass
+@@ -0,0 +1,29 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "SkyMultiScatteringLUTPassTemplate",
++            "PassClass": "SkyAtmosphereLutPass",
++            "Slots": [
++                { "Name": "Transmittance", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUT" },
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_multiScatteringLUTOutput", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
++            ],
++            "ImageAttachments": [
++                { "Name": "Result", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "Size": { "Width": 32, "Height": 32, "Depth": 1 }, "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
++            ],
++            "Connections": [
++                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.shader" },
++                "ThreadCountX": 32,
++                "ThreadCountY": 32,
++                "ThreadCountZ": 1,
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyTransmittanceLUT.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyTransmittanceLUT.pass
+new file mode 100644
+index 0000000000..19ffeb2312
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SkyTransmittanceLUT.pass
+@@ -0,0 +1,28 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "SkyTransmittanceLUTPassTemplate",
++            "PassClass": "SkyAtmosphereLutPass",
++            "Slots": [
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUTOutput", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
++            ],
++            "ImageAttachments": [
++                { "Name": "Result", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "Size": { "Width": 256, "Height": 64, "Depth": 1 }, "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
++            ],
++            "Connections": [
++                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.shader" },
++                "ThreadCountX": 256,
++                "ThreadCountY": 64,
++                "ThreadCountZ": 1,
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyViewLUT.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyViewLUT.pass
+new file mode 100644
+index 0000000000..01b3b1954a
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SkyViewLUT.pass
+@@ -0,0 +1,24 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "SkyViewLUTPassTemplate",
++            "PassClass": "SkyAtmosphereViewPass",
++            "Slots": [
++                { "Name": "Transmittance", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUT" },
++                { "Name": "MultiScattering", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_multiScatteringLUT" },
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_skyViewLUTOutput", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyViewLUTCS.shader" },
++                "ThreadCountX": 192,
++                "ThreadCountY": 108,
++                "ThreadCountZ": 1,
++                "BindViewSrg": true
++            }
++        }
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyVolumeLUT.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyVolumeLUT.pass
+new file mode 100644
+index 0000000000..cb7b1afab9
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SkyVolumeLUT.pass
+@@ -0,0 +1,30 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "SkyVolumeLUTPassTemplate",
++            "PassClass": "SkyAtmosphereLutPass",
++            "Slots": [
++                { "Name": "Transmittance", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUT" },
++                { "Name": "MultiScattering", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_multiScatteringLUT" },
++                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_skyVolumeLUTOutput" }
++            ],
++            "ImageAttachments": [
++                { "Name": "Result", "Lifetime": "Transient", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "Size": { "Width": 32, "Height": 32, "Depth": 32 }, "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
++            ],
++            "Connections": [
++                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyVolumeLUTCS.shader" },
++                "ThreadCountX": 32,
++                "ThreadCountY": 32,
++                "ThreadCountZ": 32,
++                "BindViewSrg": true
++            }
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass b/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
 index c62cb8a1a2..82fc32c9fe 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/Transparent.pass
@@ -5319,6 +5570,1060 @@ index 0a1d21e45a..e29814cbf0 100644
  
      float3 positionVS = ViewSrg::GetViewSpacePosition(screenUV, depthUpLeft.y);
  
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereApply.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereApply.azsl
+new file mode 100644
+index 0000000000..2bac25cd18
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereApply.azsl
+@@ -0,0 +1,40 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// Draws the haze of the atmosphere over opaque objects, from the last part of SkyRayMarching.azsl of the gem SkyAtmosphere. The sky
++// already has its atmosphere. The blending is: result + image * alpha.
++// Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sebastien Hillaire
++
++#include <viewsrg_all.srgi>
++#include <Atom/Features/SrgSemantics.azsli>
++#include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
++#include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++#include <SkyAtmosphereCommon.azsli>
++
++PSOutput MainPS(VSOutput IN)
++{
++    PSOutput OUT;
++    OUT.m_color = float4(0.0, 0.0, 0.0, 1.0);
++    const float depth = PassSrg::m_depth.Load(int3(IN.m_position.xy, 0)).r;
++    if (depth <= 0.0) // The depth is reversed.
++    {
++        return OUT;
++    }
++    const float2 ndc = float2(IN.m_texCoord.x, 1.0 - IN.m_texCoord.y) * 2.0 - 1.0;
++    const float4 position = mul(ViewSrg::m_viewProjectionInverseMatrix, float4(ndc, depth, 1.0));
++    const float distanceKm = length(position.xyz / position.w - ViewSrg::m_worldPosition) * 0.001 * PassSrg::m_constants.m_aerialDepthFactor;
++
++    // The first slice is the average over half of its depth, so it fades out towards the camera.
++    float slice = AerialPerspectiveDepthToSlice(distanceKm);
++    const float weight = saturate(slice * 2.0) * PassSrg::m_constants.m_aerialStrength;
++    slice = max(slice, 0.5);
++    const float4 haze = weight * PassSrg::m_skyVolumeLUT.SampleLevel(PassSrg::LinearSampler, float3(IN.m_texCoord, sqrt(slice / SKY_VOLUME_SLICE_COUNT)), 0);
++    OUT.m_color = float4(TransformColor(haze.rgb * PassSrg::m_constants.m_aerialEnergy, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg), 1.0 - haze.a);
++    return OUT;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereApply.shader b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereApply.shader
+new file mode 100644
+index 0000000000..b5230297a4
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereApply.shader
+@@ -0,0 +1,34 @@
++{
++    "Source": "SkyAtmosphereApply.azsl",
++
++    "DepthStencilState":
++    {
++        "Depth": { "Enable": false },
++        "Stencil": { "Enable": false }
++    },
++
++    "GlobalTargetBlendState":
++    {
++        "Enable": true,
++        "BlendSource": "One",
++        "BlendDest": "AlphaSource",
++        "BlendOp": "Add"
++    },
++
++    "DrawList": "forward",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainVS",
++          "type": "Vertex"
++        },
++        {
++          "name": "MainPS",
++          "type": "Fragment"
++        }
++      ]
++    }
++}
+\ No newline at end of file
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereCommon.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereCommon.azsli
+new file mode 100644
+index 0000000000..e49f42f927
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyAtmosphereCommon.azsli
+@@ -0,0 +1,574 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++ // Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sébastien Hillaire
++
++#pragma once
++
++#define USE_CORNETTESHANKS 1 // use Cornette Shanks mie phase function
++#define USE_NON_LINEAR_SKY_LUT 1 // improve precision at sunset angles
++
++// Whether to read the light that was scattered more than once.
++#ifndef USE_MULTI_SCATTERING
++#define USE_MULTI_SCATTERING 1
++#endif
++#define MULTI_SCATTERING_SIZE 32.0
++
++#define PLANET_RADIUS_OFFSET_KM 0.01 // offset when starting raycast to avoid artifacts 
++#define SKY_MINIMUM_GROUND_OFFSET_KM 0.05 // prevent the camera from getting too close to the ground to avoid sharp horizon line
++
++
++#include <Atom/Features/SrgSemantics.azsli>
++
++#define SKY_VOLUME_SLICE_COUNT 32
++#define SKY_VOLUME_KM_PER_SLICE 4.0
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    Texture2D<float> m_depth;
++    Texture2D<float4> m_transmittanceLUT; // generated by first pass pixel shader
++    Texture2D<float4> m_multiScatteringLUT;
++    Texture2D<float4> m_skyViewLUT; 
++    Texture3D<float4> m_skyVolumeLUT;
++    RWTexture2D<float4> m_transmittanceLUTOutput;
++    RWTexture2D<float4> m_multiScatteringLUTOutput;
++    RWTexture2D<float4> m_skyViewLUTOutput;
++    RWTexture3D<float4> m_skyVolumeLUTOutput;
++
++    Sampler LinearSampler
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++
++    Sampler PointSampler
++    {
++        MinFilter = Linear;
++        MagFilter = Linear;
++        MipFilter = Linear;
++        AddressU = Clamp;
++        AddressV = Clamp;
++        AddressW = Clamp;
++    };
++
++    struct Constants 
++    {
++        float3   m_absorption;
++        float    m_nearClip;
++
++        float3   m_rayleighScattering;
++        float    m_miePhaseFunctionG;
++
++        float3   m_mieScattering;
++        float    m_bottomRadius;
++
++        float3   m_mieExtinction;
++        float    m_topRadius;
++
++        float3  m_mieAbsorption;
++        float   m_rayMarchMin;
++
++        float3  m_groundAlbedo;
++        float   m_rayMarchMax;
++
++        float  m_rayleighDensityExpScale;
++        float  m_mieDensityExpScale;
++        float  m_absorptionDensity0LayerWidth;
++        float  m_absorptionDensity0ConstantTerm;
++
++        float  m_absorptionDensity0LinearTerm;
++        float  m_absorptionDensity1ConstantTerm;
++        float  m_absorptionDensity1LinearTerm;
++        float  m_nearFadeDistance;
++
++        float3 m_sunColor;
++        float  m_sunRadiusFactor;
++
++        float3 m_sunDirection;
++        float  m_sunFalloffFactor;
++
++        float3 m_sunLimbColor;
++        float  m_aerialEnergy;
++
++        float3 m_luminanceFactor;
++        float  m_aerialDepthFactor;
++
++        float3 m_planetOrigin;
++        float  m_aerialStrength;
++    };
++
++    Constants m_constants;
++};
++
++#include <Atom/RPI/Math.azsli>
++
++
++float fromUnitToSubUvs(float u, float resolution) { return (u + 0.5 / resolution) * (resolution / (resolution + 1.0)); }
++float fromSubUvsToUnit(float u, float resolution) { return (u - 0.5 / resolution) * (resolution / (resolution - 1.0)); }
++
++float AerialPerspectiveDepthToSlice(float depth) { return depth * (1.0 / SKY_VOLUME_KM_PER_SLICE); }
++float AerialPerspectiveSliceToDepth(float slice) { return slice * SKY_VOLUME_KM_PER_SLICE; }
++
++struct AtmosphereParameters
++{
++    // Radius of the planet (center to ground)
++    float BottomRadius;
++    // Maximum considered atmosphere height (center to atmosphere top)
++    float TopRadius;
++
++    // Rayleigh scattering exponential distribution scale in the atmosphere
++    float RayleighDensityExpScale;
++    // Rayleigh scattering coefficients
++    float3 RayleighScattering;
++
++    // Mie scattering exponential distribution scale in the atmosphere
++    float MieDensityExpScale;
++    // Mie scattering coefficients
++    float3 MieScattering;
++    // Mie extinction coefficients
++    float3 MieExtinction;
++    // Mie absorption coefficients
++    float3 MieAbsorption;
++    // Mie phase function excentricity
++    float MiePhaseG;
++
++    // Another medium type in the atmosphere
++    float AbsorptionDensity0LayerWidth;
++    float AbsorptionDensity0ConstantTerm;
++    float AbsorptionDensity0LinearTerm;
++    float AbsorptionDensity1ConstantTerm;
++    float AbsorptionDensity1LinearTerm;
++    // This other medium only absorb light, e.g. useful to represent ozone in the earth atmosphere
++    float3 Absorption;
++
++    // The albedo of the ground.
++    float3 GroundAlbedo;
++
++    float3 PlanetOrigin;
++};
++
++AtmosphereParameters GetAtmosphereParameters()
++{
++    AtmosphereParameters Parameters;
++    Parameters.Absorption = PassSrg::m_constants.m_absorption;
++
++    Parameters.RayleighDensityExpScale = PassSrg::m_constants.m_rayleighDensityExpScale;
++    Parameters.MieDensityExpScale = PassSrg::m_constants.m_mieDensityExpScale;
++    Parameters.AbsorptionDensity0LayerWidth = PassSrg::m_constants.m_absorptionDensity0LayerWidth;
++    Parameters.AbsorptionDensity0ConstantTerm = PassSrg::m_constants.m_absorptionDensity0ConstantTerm;
++    Parameters.AbsorptionDensity0LinearTerm = PassSrg::m_constants.m_absorptionDensity0LinearTerm;
++    Parameters.AbsorptionDensity1ConstantTerm = PassSrg::m_constants.m_absorptionDensity1ConstantTerm;
++    Parameters.AbsorptionDensity1LinearTerm = PassSrg::m_constants.m_absorptionDensity1LinearTerm;
++
++    Parameters.MiePhaseG = PassSrg::m_constants.m_miePhaseFunctionG;
++    Parameters.RayleighScattering = PassSrg::m_constants.m_rayleighScattering;
++    Parameters.MieScattering = PassSrg::m_constants.m_mieScattering;
++    Parameters.MieAbsorption = PassSrg::m_constants.m_mieAbsorption;
++    Parameters.MieExtinction = PassSrg::m_constants.m_mieExtinction;
++    Parameters.GroundAlbedo = PassSrg::m_constants.m_groundAlbedo;
++    Parameters.BottomRadius = PassSrg::m_constants.m_bottomRadius;
++    Parameters.TopRadius = PassSrg::m_constants.m_topRadius;
++    Parameters.PlanetOrigin = PassSrg::m_constants.m_planetOrigin;
++
++    return Parameters;
++}
++
++void LutTransmittanceParamsToUv(AtmosphereParameters Atmosphere, in float viewHeight, in float viewZenithCosAngle, out float2 uv)
++{
++    float H = sqrt(max(0.0, Atmosphere.TopRadius * Atmosphere.TopRadius - Atmosphere.BottomRadius * Atmosphere.BottomRadius));
++    float rho = sqrt(max(0.0, viewHeight * viewHeight - Atmosphere.BottomRadius * Atmosphere.BottomRadius));
++
++    float discriminant = viewHeight * viewHeight * (viewZenithCosAngle * viewZenithCosAngle - 1.0) + Atmosphere.TopRadius * Atmosphere.TopRadius;
++    float d = max(0.0, (-viewHeight * viewZenithCosAngle + sqrt(discriminant))); // Distance to atmosphere boundary
++
++    float d_min = Atmosphere.TopRadius - viewHeight;
++    float d_max = rho + H;
++    float x_mu = (d - d_min) / (d_max - d_min);
++    float x_r = rho / H;
++
++    uv = float2(x_mu, x_r);
++}
++
++float CornetteShanksMiePhaseFunction(float g, float cosTheta)
++{
++    float k = 3.0 / (8.0 * PI) * (1.0 - g * g) / (2.0 + g * g);
++    return k * (1.0 + cosTheta * cosTheta) / pow(1.0 + g * g - 2.0 * g * -cosTheta, 1.5);
++}
++
++float HgPhase(float g, float cosTheta)
++{
++#if USE_CORNETTESHANKS
++    return CornetteShanksMiePhaseFunction(g, cosTheta);
++#else
++    // Reference implementation (i.e. not schlick approximation). 
++    // See http://www.pbr-book.org/3ed-2018/Volume_Scattering/Phase_Functions.html
++    float numer = 1.0 - g * g;
++    float denom = 1.0 + g * g + 2.0 * g * cosTheta;
++    return numer / (4.0 * PI * denom * sqrt(denom));
++#endif
++}
++
++float RayleighPhase(float cosTheta)
++{
++    const float factor = 3.0 / (16.0 * PI);
++    return factor * (1.0 + cosTheta * cosTheta);
++}
++
++float GetAlbedo(float scattering, float extinction)
++{
++    return scattering / max(0.001, extinction);
++}
++float3 GetAlbedo(float3 scattering, float3 extinction)
++{
++    return scattering / max(0.001, extinction);
++}
++
++struct MediumSampleRGB
++{
++    float3 scattering;
++    float3 absorption;
++    float3 extinction;
++
++    float3 scatteringMie;
++    float3 absorptionMie;
++    float3 extinctionMie;
++
++    float3 scatteringRay;
++    float3 absorptionRay;
++    float3 extinctionRay;
++
++    float3 scatteringOzo;
++    float3 absorptionOzo;
++    float3 extinctionOzo;
++
++    float3 albedo;
++};
++
++MediumSampleRGB SampleMediumRGB(in float3 worldPos, in AtmosphereParameters Atmosphere)
++{
++    const float viewHeight = length(worldPos) - Atmosphere.BottomRadius;
++
++    const float densityMie = exp(Atmosphere.MieDensityExpScale * viewHeight);
++    const float densityRay = exp(Atmosphere.RayleighDensityExpScale * viewHeight);
++    const float densityOzo = saturate(viewHeight < Atmosphere.AbsorptionDensity0LayerWidth ?
++        Atmosphere.AbsorptionDensity0LinearTerm * viewHeight + Atmosphere.AbsorptionDensity0ConstantTerm :
++        Atmosphere.AbsorptionDensity1LinearTerm * viewHeight + Atmosphere.AbsorptionDensity1ConstantTerm);
++
++    MediumSampleRGB s;
++
++    s.scatteringMie = densityMie * Atmosphere.MieScattering;
++    s.absorptionMie = densityMie * Atmosphere.MieAbsorption;
++    s.extinctionMie = densityMie * Atmosphere.MieExtinction;
++
++    s.scatteringRay = densityRay * Atmosphere.RayleighScattering;
++    s.absorptionRay = 0.0;
++    s.extinctionRay = s.scatteringRay + s.absorptionRay;
++
++    s.scatteringOzo = 0.0;
++    s.absorptionOzo = densityOzo * Atmosphere.Absorption;
++    s.extinctionOzo = s.scatteringOzo + s.absorptionOzo;
++
++    s.scattering = s.scatteringMie + s.scatteringRay + s.scatteringOzo;
++    s.absorption = s.absorptionMie + s.absorptionRay + s.absorptionOzo;
++    s.extinction = s.extinctionMie + s.extinctionRay + s.extinctionOzo;
++    s.albedo = GetAlbedo(s.scattering, s.extinction);
++
++    return s;
++}
++
++void UvToSkyViewLutParams(in AtmosphereParameters Atmosphere, out float viewZenithCosAngle, out float lightViewCosAngle, in float viewHeight, in float2 uv)
++{
++    // Constrain uvs to valid sub texel range (avoid zenith derivative issue making LUT usage visible)
++    uv = float2(fromSubUvsToUnit(uv.x, 192.0), fromSubUvsToUnit(uv.y, 108.0));
++
++    const float vHorizon = sqrt(viewHeight * viewHeight - Atmosphere.BottomRadius * Atmosphere.BottomRadius);
++    const float cosBeta = vHorizon / viewHeight;
++    const float beta = acos(cosBeta);
++    const float zenithHorizonAngle = PI - beta;
++
++    if (uv.y < 0.5)
++    {
++        float coord = 2.0*uv.y;
++        coord = 1.0 - coord;
++#if USE_NON_LINEAR_SKY_LUT
++        coord *= coord;
++#endif
++        coord = 1.0 - coord;
++        viewZenithCosAngle = cos(zenithHorizonAngle * coord);
++    }
++    else
++    {
++        float coord = uv.y*2.0 - 1.0;
++#if USE_NON_LINEAR_SKY_LUT
++        coord *= coord;
++#endif
++        viewZenithCosAngle = cos(zenithHorizonAngle + beta * coord);
++    }
++
++    lightViewCosAngle = -(uv.x*uv.x*2.0 - 1.0);
++}
++
++void SkyViewLutParamsToUv(AtmosphereParameters Atmosphere, in bool intersectGround, in float viewZenithCosAngle, in float lightViewCosAngle, in float viewHeight, out float2 uv)
++{
++    const float vhorizon = sqrt(viewHeight * viewHeight - Atmosphere.BottomRadius * Atmosphere.BottomRadius);
++    const float cosBeta = vhorizon / viewHeight;
++    const float beta = acos(cosBeta);
++    const float ZenithHorizonAngle = PI - beta;
++
++    if (!intersectGround)
++    {
++        float coord = acos(viewZenithCosAngle) / ZenithHorizonAngle;
++        coord = 1.0 - coord;
++#if USE_NON_LINEAR_SKY_LUT
++        coord = sqrt(coord);
++#endif
++        coord = 1.0 - coord;
++        uv.y = coord * 0.5;
++    }
++    else
++    {
++        float coord = (acos(viewZenithCosAngle) - ZenithHorizonAngle) / beta;
++#if USE_NON_LINEAR_SKY_LUT
++        coord = sqrt(coord);
++#endif
++        uv.y = coord * 0.5 + 0.5;
++    }
++
++    {
++        float coord = -lightViewCosAngle * 0.5 + 0.5;
++        coord = sqrt(coord);
++        uv.x = coord;
++    }
++
++    // Constrain uvs to valid sub texel range (avoid zenith derivative issue making LUT usage visible)
++    uv = float2(fromUnitToSubUvs(uv.x, 192.0), fromUnitToSubUvs(uv.y, 108.0));
++}
++
++bool MoveToAtmosphere(in AtmosphereParameters Atmosphere, inout float3 worldPos, inout float distanceToAtmosphere, in float3 worldDir, in float depth)
++{
++    const float viewHeight = length(worldPos);
++    if (viewHeight <= Atmosphere.TopRadius && viewHeight >= Atmosphere.BottomRadius)
++    {
++        // position is inside atmosphere
++        return true;
++    }
++
++    float offset;
++    if (viewHeight > Atmosphere.TopRadius)
++    {
++        distanceToAtmosphere = RaySphereClosestHitWS(float3(0.0, 0.0, 0.0), Atmosphere.TopRadius, worldPos, worldDir);
++        offset = -PLANET_RADIUS_OFFSET_KM;
++    }
++    else if(viewHeight < Atmosphere.BottomRadius)
++    {
++        distanceToAtmosphere = RaySphereClosestHitWS(float3(0.0, 0.0, 0.0), Atmosphere.BottomRadius, worldPos, worldDir);
++        offset = PLANET_RADIUS_OFFSET_KM;
++    }
++
++    if (distanceToAtmosphere < 0.0 || distanceToAtmosphere > depth)
++    {
++        // ray is not intersecting the atmosphere
++        return false;
++    }
++
++    const float3 upVector = worldPos / viewHeight;
++    worldPos = worldPos + worldDir * distanceToAtmosphere + upVector * offset;
++    return true;
++}
++
++// For sunlight of 1, per unit of scattering.
++float3 GetMultiScattering(AtmosphereParameters Atmosphere, float viewHeight, float sunZenithCosAngle)
++{
++#if USE_MULTI_SCATTERING
++    float2 uv = saturate(float2(sunZenithCosAngle * 0.5 + 0.5, (viewHeight - Atmosphere.BottomRadius) / (Atmosphere.TopRadius - Atmosphere.BottomRadius)));
++    uv = float2(fromUnitToSubUvs(uv.x, MULTI_SCATTERING_SIZE), fromUnitToSubUvs(uv.y, MULTI_SCATTERING_SIZE));
++    return PassSrg::m_multiScatteringLUT.SampleLevel(PassSrg::LinearSampler, uv, 0).rgb;
++#else
++    return 0.0;
++#endif
++}
++
++struct SingleScatteringResult
++{
++    float3 L;                        // Scattered light (luminance)
++    float3 OpticalDepth;            // Optical depth (1/m)
++    float3 Transmittance;            // Transmittance in [0,1] (unitless)
++    float3 MultiScattering;          // The part of light of 1 from everywhere that is scattered here
++};
++
++SingleScatteringResult IntegrateScatteredLuminance(
++    in float2 pixPos, in float3 worldPos, in float3 worldDir, in float3 sunDir, in AtmosphereParameters Atmosphere,
++    in bool ground, in float sampleCountIni, in float depthBufferValue, in bool variablesampleCount,
++    in bool mieRayPhase, in float tMaxMax = 9000000.0)
++{
++    SingleScatteringResult result = (SingleScatteringResult)0;
++
++    // Compute next intersection with atmosphere or ground 
++    const float3 earthOrigin = float3(0.0, 0.0, 0.0);
++    float tBottom = RaySphereClosestHitWS(earthOrigin, Atmosphere.BottomRadius, worldPos, worldDir);
++    float tTop = RaySphereClosestHitWS(earthOrigin, Atmosphere.TopRadius, worldPos, worldDir);
++    float tMax = 0.0;
++
++    // this logic assumes the camera is not inside the planet surface
++    if (tBottom < 0.0)
++    {
++        if (tTop < 0.0)
++        {
++            tMax = 0.0; // No intersection with earth nor atmosphere: stop right away  
++            return result;
++        }
++        else
++        {
++            tMax = tTop;
++        }
++    }
++    else
++    {
++        if (tTop > 0.0)
++        {
++            // when in the sky looking down we hit the bottom and the top
++            // but we just want the distance to the bottom
++            tMax = min(tTop, tBottom);
++        }
++    }
++
++    tMax = min(tMax, tMaxMax);
++
++    float sampleCount = sampleCountIni;
++    float sampleCountFloor = sampleCountIni;
++    float tMaxFloor = tMax;
++    if (variablesampleCount)
++    {
++        // tMax which indicates the maximum distance we will trace is in kilometers
++        // if min rays = 4 and max rays = 14 (14 - 4 = 10 steps) so 1.0/steps is 0.01
++        // if tMax is < 1Km then floor(1 * 0.01) = 0, so 4 ray segments
++        // if tMax is > 100Km then floor(100 * 0.01) = 1, so 14 ray segments
++
++        // use max samples for anything >= atmosphere height 
++        const float sampleRange = 1.0  / (Atmosphere.TopRadius - Atmosphere.BottomRadius);
++
++        sampleCount = lerp(PassSrg::m_constants.m_rayMarchMin, PassSrg::m_constants.m_rayMarchMax, saturate(tMax * sampleRange));
++        sampleCountFloor = floor(sampleCount);
++        tMaxFloor = tMax * sampleCountFloor / sampleCount;    // rescale tMax to map to the last entire step segment.
++    }
++    float dt = tMax / sampleCount;
++
++    // Phase functions
++    const float uniformPhase = 1.0 / (4.0 * PI);
++    const float cosTheta = dot(sunDir, worldDir);
++    const float miePhaseValue = HgPhase(Atmosphere.MiePhaseG, -cosTheta);    // negate cosTheta due to worldDir being a "in" direction. 
++    const float rayleighPhaseValue = RayleighPhase(cosTheta);
++    const float3 globalL = PassSrg::m_constants.m_luminanceFactor;
++
++    // Ray march the atmosphere to integrate optical depth
++    float3 luminance = 0.0;
++    float3 throughput = 1.0;
++    float3 multiScattering = 0.0;
++    float3 opticalDepth = 0.0;
++    float t = 0.0;
++    float tPrev = 0.0;
++    const float sampleSegmentT = 0.3;
++    for (float s = 0.0; s < sampleCount; s += 1.0)
++    {
++        if (variablesampleCount)
++        {
++            // More expenssive but artefact free
++            float t0 = (s) / sampleCountFloor;
++            float t1 = (s + 1.0) / sampleCountFloor;
++            // Non linear distribution of sample within the range.
++            t0 = t0 * t0;
++            t1 = t1 * t1;
++            // Make t0 and t1 world space distances.
++            t0 = tMaxFloor * t0;
++            if (t1 > 1.0)
++            {
++                t1 = tMax;
++            }
++            else
++            {
++                t1 = tMaxFloor * t1;
++            }
++            t = t0 + (t1 - t0) * sampleSegmentT;
++            dt = t1 - t0;
++        }
++        else
++        {
++            // use exact difference, important for accuracy of multiple scattering
++            float newT = tMax * (s + sampleSegmentT) / sampleCount;
++            dt = newT - t;
++            t = newT;
++        }
++        float3 samplePos = worldPos + t * worldDir;
++
++        MediumSampleRGB medium = SampleMediumRGB(samplePos, Atmosphere);
++        const float3 sampleOpticalDepth = medium.extinction * dt;
++        const float3 sampleTransmittance = exp(-sampleOpticalDepth);
++        opticalDepth += sampleOpticalDepth;
++
++        float pHeight = length(samplePos);
++        const float3 upVector = samplePos / pHeight;
++        float sunZenithCosAngle = dot(sunDir, upVector);
++        float2 uv;
++        LutTransmittanceParamsToUv(Atmosphere, pHeight, sunZenithCosAngle, uv);
++        float3 transmittanceToSun = PassSrg::m_transmittanceLUT.SampleLevel(PassSrg::LinearSampler, uv, 0).rgb;
++
++        float3 phaseTimesScattering;
++        if (mieRayPhase)
++        {
++            phaseTimesScattering = medium.scatteringMie * miePhaseValue + medium.scatteringRay * rayleighPhaseValue;
++        }
++        else
++        {
++            phaseTimesScattering = medium.scattering * uniformPhase;
++        }
++
++        // Earth shadow 
++        const float tEarth = RaySphereClosestHitWS(earthOrigin + PLANET_RADIUS_OFFSET_KM * upVector, Atmosphere.BottomRadius, samplePos, sunDir);
++        const float earthShadow = tEarth >= 0.0 ? 0.0 : 1.0;
++
++    
++        float3 scattering = globalL * (earthShadow * transmittanceToSun * phaseTimesScattering + GetMultiScattering(Atmosphere, pHeight, sunZenithCosAngle) * medium.scattering);
++
++        // See slide 28 at http://www.frostbite.com/2015/08/physically-based-unified-volumetric-rendering-in-frostbite/ 
++        // integrate along the current step segment
++        float3 sampleIntegral = (scattering - scattering * sampleTransmittance) / medium.extinction;     
++
++        // accumulate and also take into account the transmittance from previous steps
++        luminance += throughput * sampleIntegral;                                                        
++        multiScattering += throughput * (medium.scattering - medium.scattering * sampleTransmittance) / medium.extinction;
++        throughput *= sampleTransmittance;
++
++        tPrev = t;
++    }
++
++    if (ground && tMax == tBottom && tBottom > 0.0 && depthBufferValue <= 0.0)
++    {
++        // Account for bounced light off the earth
++        float3 pos = worldPos + tBottom * worldDir;
++        float posHeight = length(pos);
++
++        const float3 upVector = pos / posHeight;
++        float sunZenithCosAngle = dot(sunDir, upVector);
++        float2 uv;
++        LutTransmittanceParamsToUv(Atmosphere, posHeight, sunZenithCosAngle, uv);
++        float3 transmittanceToSun = PassSrg::m_transmittanceLUT.SampleLevel(PassSrg::LinearSampler, uv, 0).rgb;
++
++        const float ndotL = saturate(dot(normalize(upVector), normalize(sunDir)));
++        luminance += globalL * transmittanceToSun * throughput * ndotL * Atmosphere.GroundAlbedo / PI;
++    }
++
++    result.L = luminance;
++    result.OpticalDepth = opticalDepth;
++    result.Transmittance = throughput;
++    result.MultiScattering = multiScattering;
++    return result;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.azsl
+new file mode 100644
+index 0000000000..12ff9a1e05
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.azsl
+@@ -0,0 +1,50 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// The light that is scattered more than once, as if it comes from everywhere: section 5.5 of "A Scalable and Production Ready Sky and
++// Atmosphere Rendering Technique" by Sebastien Hillaire.
++// Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sebastien Hillaire
++
++#define USE_MULTI_SCATTERING 0
++#include <SkyAtmosphereCommon.azsli>
++
++[numthreads(8, 8, 1)]
++void MainCS(uint3 texel : SV_DispatchThreadID)
++{
++    const int directionsPerAxis = 8;
++    const float sampleCount = 20.0;
++
++    AtmosphereParameters atmosphere = GetAtmosphereParameters();
++    const float2 texCoord = (float2(texel.xy) + 0.5) / MULTI_SCATTERING_SIZE;
++    const float2 unit = saturate(float2(fromSubUvsToUnit(texCoord.x, MULTI_SCATTERING_SIZE), fromSubUvsToUnit(texCoord.y, MULTI_SCATTERING_SIZE)));
++    const float sunCosAngle = unit.x * 2.0 - 1.0;
++    const float3 sunDir = float3(0.0, sqrt(saturate(1.0 - sunCosAngle * sunCosAngle)), sunCosAngle);
++    const float height = lerp(atmosphere.BottomRadius + PLANET_RADIUS_OFFSET_KM, atmosphere.TopRadius - PLANET_RADIUS_OFFSET_KM, unit.y);
++
++    float3 light = 0.0; // scattered twice
++    float3 again = 0.0; // the part that each next time scatters
++    for (int i = 0; i < directionsPerAxis; ++i)
++    {
++        for (int j = 0; j < directionsPerAxis; ++j)
++        {
++            const float angle = 2.0 * PI * (float(i) + 0.5) / float(directionsPerAxis);
++            const float cosAngle = 1.0 - 2.0 * (float(j) + 0.5) / float(directionsPerAxis);
++            const float sinAngle = sqrt(1.0 - cosAngle * cosAngle);
++            const float3 direction = float3(cos(angle) * sinAngle, sin(angle) * sinAngle, cosAngle);
++            const SingleScatteringResult result = IntegrateScatteredLuminance(
++                float2(0.0, 0.0), float3(0.0, 0.0, height), direction, sunDir, atmosphere, true, sampleCount, -1.0, false, false);
++            light += result.L;
++            again += result.MultiScattering;
++        }
++    }
++    const float directionCount = float(directionsPerAxis * directionsPerAxis);
++    // The integral has the sunlight in it, which the users of this image multiply with.
++    light /= directionCount * max(PassSrg::m_constants.m_luminanceFactor, 0.000001);
++    again /= directionCount;
++    PassSrg::m_multiScatteringLUTOutput[texel.xy] = float4(light / (1.0 - min(again, 0.99)), 1.0);
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.shader
+new file mode 100644
+index 0000000000..85fc4baa84
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "SkyMultiScatteringLUTCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.azsl
+new file mode 100644
+index 0000000000..6e85768511
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.azsl
+@@ -0,0 +1,54 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++ // Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sébastien Hillaire
++
++#define USE_MULTI_SCATTERING 0
++#include <SkyAtmosphereCommon.azsli>
++
++void UvToLutTransmittanceParams(AtmosphereParameters atmosphere, out float viewHeight, out float viewZenithCosAngle, in float2 uv)
++{
++    float x_mu = uv.x;
++    float x_r = uv.y;
++
++    float H = sqrt(atmosphere.TopRadius * atmosphere.TopRadius - atmosphere.BottomRadius * atmosphere.BottomRadius);
++    float rho = H * x_r;
++    viewHeight = sqrt(rho * rho + atmosphere.BottomRadius * atmosphere.BottomRadius);
++
++    float d_min = atmosphere.TopRadius - viewHeight;
++    float d_max = rho + H;
++    float d = d_min + x_mu * (d_max - d_min);
++    viewZenithCosAngle = d == 0.0 ? 1.0f : (H * H - rho * rho - d * d) / (2.0 * viewHeight * d);
++    viewZenithCosAngle = clamp(viewZenithCosAngle, -1.0, 1.0);
++}
++
++[numthreads(8, 8, 1)]
++void MainCS(uint3 texel : SV_DispatchThreadID)
++{
++    const float2 pixPos = float2(texel.xy);
++    AtmosphereParameters atmosphere = GetAtmosphereParameters();
++
++    // Compute camera position from LUT coords
++    float2 uv = (float2(texel.xy) + 0.5) / float2(256.0, 64.0);
++    float viewHeight;
++    float viewZenithCosAngle;
++    UvToLutTransmittanceParams(atmosphere, viewHeight, viewZenithCosAngle, uv);
++
++    float3 worldPos = float3(0.0f, 0.0f, viewHeight);
++    float3 worldDir = float3(0.0f, sqrt(1.0 - viewZenithCosAngle * viewZenithCosAngle), viewZenithCosAngle);
++
++    const bool ground = false;
++    const float sampleCount = 40.0f;
++    const float depth = -1.0;
++    const bool variableSampleCount = false;
++    const bool mieRayPhase = false;
++    const float3 sunDir = float3(0,0,1); // not actually used to calculate optical depth
++    float3 transmittance = exp(-IntegrateScatteredLuminance(pixPos, worldPos, worldDir, sunDir, atmosphere, ground, sampleCount, depth, variableSampleCount, mieRayPhase).OpticalDepth);
++
++    PassSrg::m_transmittanceLUTOutput[texel.xy] = float4(transmittance, 1.0f);
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.shader
+new file mode 100644
+index 0000000000..6c15438f82
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "SkyTransmittanceLUTCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyViewLUTCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyViewLUTCS.azsl
+new file mode 100644
+index 0000000000..698484bfa4
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyViewLUTCS.azsl
+@@ -0,0 +1,76 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++ // Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sébastien Hillaire
++
++#include <viewsrg_all.srgi>
++#include <SkyAtmosphereCommon.azsli>
++
++[numthreads(8, 8, 1)]
++void MainCS(uint3 texel : SV_DispatchThreadID)
++{
++    const float2 size = float2(192.0, 108.0); // also in the functions for the coordinates
++    if (any(float2(texel.xy) >= size))
++    {
++        return;
++    }
++    const float2 texCoord = (float2(texel.xy) + 0.5) / size;
++    AtmosphereParameters Atmosphere = GetAtmosphereParameters();
++
++    const float worldScale = 0.001;
++    float3 worldPosKm = ViewSrg::m_worldPosition * worldScale - Atmosphere.PlanetOrigin;
++
++    float viewHeight = length(worldPosKm);
++    float3 upVector = worldPosKm / viewHeight;
++
++    // prevent the camera from going below the surface or getting too close - 
++    // we do not current support drawing from under the surface
++    if (viewHeight < Atmosphere.BottomRadius + SKY_MINIMUM_GROUND_OFFSET_KM)
++    {
++        viewHeight = Atmosphere.BottomRadius + SKY_MINIMUM_GROUND_OFFSET_KM;
++        worldPosKm = upVector * viewHeight;
++    }
++
++    float viewZenithCosAngle;
++    float lightViewCosAngle;
++    UvToSkyViewLutParams(Atmosphere, viewZenithCosAngle, lightViewCosAngle, viewHeight, texCoord);
++
++    float sunZenithCosAngle = dot(upVector, PassSrg::m_constants.m_sunDirection);
++    float3 sunDir = float3(0.0, 0.0, sunZenithCosAngle);
++    const float epsilon = 0.0001;
++    if((sunZenithCosAngle < 1.0 - epsilon) && (sunZenithCosAngle > -1.0 + epsilon))
++    {
++        sunDir = normalize(float3(sqrt(1.0 - sunZenithCosAngle * sunZenithCosAngle), 0.0, sunZenithCosAngle));
++    }
++
++    worldPosKm = float3(0.0, 0.0, viewHeight);
++
++    float viewZenithSinAngle = sqrt(1.0 - viewZenithCosAngle * viewZenithCosAngle);
++    const float3 worldDir = float3(
++        viewZenithSinAngle * lightViewCosAngle,
++        viewZenithSinAngle * sqrt(1.0 - lightViewCosAngle * lightViewCosAngle),
++        viewZenithCosAngle);
++
++    float distanceToAtmosphere = 1.0;
++    if (!MoveToAtmosphere(Atmosphere, worldPosKm, distanceToAtmosphere, worldDir, 1.0))
++    {
++        // ray does not intersect the atmosphere
++        PassSrg::m_skyViewLUTOutput[texel.xy] = float4(0.0, 0.0, 0.0, 1.0);
++        return;
++    }
++
++    const bool ground = true;
++    const float sampleCountIni = 30.0;
++    const float depthBufferValue = -1.0;
++    const bool variablesampleCount = true;
++    const bool mieRayPhase = true;
++    const float2 pixPos = float2(texel.xy);
++    SingleScatteringResult ss = IntegrateScatteredLuminance(pixPos, worldPosKm, worldDir, sunDir, Atmosphere, ground, sampleCountIni, depthBufferValue, variablesampleCount, mieRayPhase);
++
++    PassSrg::m_skyViewLUTOutput[texel.xy] = float4(ss.L, 1.0);
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyViewLUTCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyViewLUTCS.shader
+new file mode 100644
+index 0000000000..997aa76ffb
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyViewLUTCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "SkyViewLUTCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyVolumeLUTCS.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyVolumeLUTCS.azsl
+new file mode 100644
+index 0000000000..349fd68d3a
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyVolumeLUTCS.azsl
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++ // Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sébastien Hillaire
++
++#include <viewsrg_all.srgi>
++#include <Atom/Features/SrgSemantics.azsli>
++#include <SkyAtmosphereCommon.azsli>
++
++float4 GetSkyVolumeAtPosition(uint3 position)
++{
++    AtmosphereParameters Atmosphere = GetAtmosphereParameters();
++
++    const float worldScale = 0.001f;
++    const float lutSize = float(SKY_VOLUME_SLICE_COUNT - 1);
++    float2 uv = float2(position.x, position.y) / lutSize;
++    float2 ndcPos = float2(uv.x , 1.0 - uv.y) * 2.0 - 1.0;
++    float4 projectedPos = float4(ndcPos, 0.0, 1.0);
++    float4 positionWS = mul(ViewSrg::m_viewProjectionInverseMatrix, projectedPos);
++    float3 viewToPosition =  positionWS.xyz / positionWS.w - ViewSrg::m_worldPosition;
++    float3 worldDir = normalize(viewToPosition);
++
++    // Atmosphere.PlanetOrigin is in KM already
++    // cameraPlanetPosKm is relative to the planet origin
++    float3 cameraPlanetPosKm = ViewSrg::m_worldPosition * worldScale - Atmosphere.PlanetOrigin;
++
++    float slice = (float(position.z) + 0.5f) / SKY_VOLUME_SLICE_COUNT;
++    slice *= slice;    // squared distribution
++    slice *= SKY_VOLUME_SLICE_COUNT;
++
++    float froxelDepthKm = AerialPerspectiveSliceToDepth(slice);
++
++    // get position relative to planet surface
++    float3 froxelPosition = cameraPlanetPosKm + froxelDepthKm * worldDir;
++
++    // if the froxel is under the ground, make sure to offset it out on the ground.
++    float froxelHeightKm = length(froxelPosition);
++    if (froxelHeightKm <= (Atmosphere.BottomRadius + PLANET_RADIUS_OFFSET_KM))
++    {
++        // Apply a position offset to make sure no artefact are visible close to the earth boundaries for large voxel.
++        froxelHeightKm = Atmosphere.BottomRadius + PLANET_RADIUS_OFFSET_KM + 0.001f;
++        froxelPosition = normalize(froxelPosition) * froxelHeightKm;
++        worldDir = normalize(froxelPosition - cameraPlanetPosKm);
++        froxelDepthKm = length(froxelPosition - cameraPlanetPosKm);
++    }
++
++    float maxTraceDepthKm = froxelDepthKm;
++    float cameraHeightKm = length(cameraPlanetPosKm);
++    if (cameraHeightKm > Atmosphere.TopRadius)
++    {
++        // move ray marching start up to top atmosphere.
++        float distanceToAtmosphereKm = 0.0;
++        const float largeDepth = cameraHeightKm + Atmosphere.TopRadius + SKY_VOLUME_KM_PER_SLICE * SKY_VOLUME_SLICE_COUNT;
++        if (!MoveToAtmosphere(Atmosphere, cameraPlanetPosKm, distanceToAtmosphereKm, worldDir, largeDepth))
++        {
++            // ray is not intersecting the atmosphere
++            return float4(0.0, 0.0, 0.0, 1.0);
++        }
++
++        // Avoid changing trace depth for small atmospheres 
++        // eventually we should adjust the volume based on the frustum and atmosphere size
++        if (Atmosphere.TopRadius > SKY_VOLUME_KM_PER_SLICE * SKY_VOLUME_SLICE_COUNT)
++        {
++            if (maxTraceDepthKm < distanceToAtmosphereKm)
++            {
++                // maxTraceDepth for this voxel is not within earth atmosphere
++                return float4(0.0, 0.0, 0.0, 1.0);
++            }
++
++            // world position has been moved to the atmosphere boundary: we need to reduce maxTraceDepth accordingly.
++            maxTraceDepthKm = max(0.0, maxTraceDepthKm - distanceToAtmosphereKm);
++        }
++    }
++
++    const bool ground = false;
++
++    // setting variableSampleCount false may improve performance, but atmosphere will look thinner 
++    // so you may need to increase sampleCountIni
++    const float sampleCountIni = max(1.0, float(position.z + 1.0) * 2.0);
++    const bool variableSampleCount = true;
++    const bool mieRayPhase = true;
++    const float2 screenCoords = float2(0,0); // unused
++    SingleScatteringResult ss = IntegrateScatteredLuminance(screenCoords, cameraPlanetPosKm, worldDir, PassSrg::m_constants.m_sunDirection, Atmosphere, ground, sampleCountIni, froxelDepthKm, variableSampleCount, mieRayPhase, maxTraceDepthKm);
++
++    const float transmittance = dot(ss.Transmittance, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0));
++    return float4(ss.L, 1.0 - transmittance);
++}
++
++// total thread count is based on the "ThreadCountX/Y/Z" in the SkyVolumeLUT.pass file
++// and the number of threads per group specified in numthreads() below.
++// given a volume texture size is 32x32x32, with 1 thread per froxel
++// the following values are based on intention to improve locality when accessing 
++// the transmission LUT
++[numthreads(1, 8, 32)]
++void MainCS(uint3 dispatchID : SV_DispatchThreadID)
++{
++    PassSrg::m_skyVolumeLUTOutput[dispatchID] = GetSkyVolumeAtPosition(dispatchID); 
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyVolumeLUTCS.shader b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyVolumeLUTCS.shader
+new file mode 100644
+index 0000000000..90dcfabf2d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/SkyAtmosphere/SkyVolumeLUTCS.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "SkyVolumeLUTCS.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/VolumetricFog/VolumetricFogApply.azsl
 new file mode 100644
 index 0000000000..00b51c709c
@@ -6109,7 +7414,7 @@ index 0000000000..10c415fb71
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..b39029bfda 100644
+index 89be0f5315..f9b8cbfdb9 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -6123,10 +7428,16 @@ index 89be0f5315..b39029bfda 100644
      Materials/Types/StandardPBR.azsli
      Materials/Types/StandardPBR_Defines.azsli
      Materials/Types/StandardPBR.materialtype
-@@ -105,6 +109,11 @@ set(FILES
+@@ -105,6 +109,17 @@ set(FILES
      Passes/DebugOverlayParent.pass
      Passes/DebugRayTracingPass.pass
      Passes/DeferredFog.pass
++    Passes/SkyAtmosphereApply.pass
++    Passes/SkyAtmosphereParent.pass
++    Passes/SkyMultiScatteringLUT.pass
++    Passes/SkyTransmittanceLUT.pass
++    Passes/SkyViewLUT.pass
++    Passes/SkyVolumeLUT.pass
 +    Passes/VolumetricFogApply.pass
 +    Passes/VolumetricFogDensity.pass
 +    Passes/VolumetricFogFilter.pass
@@ -6135,7 +7446,7 @@ index 89be0f5315..b39029bfda 100644
      Passes/Depth.pass
      Passes/DepthCheckerboard.pass
      Passes/DepthDownsample.pass
-@@ -121,6 +130,7 @@ set(FILES
+@@ -121,6 +136,7 @@ set(FILES
      Passes/DepthOfFieldReadBackFocusDepth.pass
      Passes/DepthOfFieldWriteFocusDepthFromGpu.pass
      Passes/DepthParent.pass
@@ -6143,7 +7454,7 @@ index 89be0f5315..b39029bfda 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +156,7 @@ set(FILES
+@@ -146,6 +162,7 @@ set(FILES
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
@@ -6151,7 +7462,7 @@ index 89be0f5315..b39029bfda 100644
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +218,9 @@ set(FILES
+@@ -207,6 +224,9 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -6161,7 +7472,7 @@ index 89be0f5315..b39029bfda 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +242,7 @@ set(FILES
+@@ -228,6 +248,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -6169,7 +7480,7 @@ index 89be0f5315..b39029bfda 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +381,7 @@ set(FILES
+@@ -366,6 +387,7 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -6177,7 +7488,7 @@ index 89be0f5315..b39029bfda 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +440,8 @@ set(FILES
+@@ -424,6 +446,8 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -6186,7 +7497,7 @@ index 89be0f5315..b39029bfda 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +518,8 @@ set(FILES
+@@ -500,6 +524,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -6195,7 +7506,7 @@ index 89be0f5315..b39029bfda 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -646,8 +666,15 @@ set(FILES
+@@ -646,8 +672,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -6211,7 +7522,7 @@ index 89be0f5315..b39029bfda 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -682,6 +709,18 @@ set(FILES
+@@ -682,6 +715,29 @@ set(FILES
      Shaders/Reflections/ReflectionScreenSpaceTrace.shader
      Shaders/SceneMaterialSrg.azsl
      Shaders/SceneMaterialSrg.shader
@@ -6227,10 +7538,21 @@ index 89be0f5315..b39029bfda 100644
 +    Shaders/VolumetricFog/VolumetricFogFilterCS.shader
 +    Shaders/VolumetricFog/VolumetricFogIntegrateCS.azsl
 +    Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader
++    Shaders/SkyAtmosphere/SkyAtmosphereCommon.azsli
++    Shaders/SkyAtmosphere/SkyAtmosphereApply.azsl
++    Shaders/SkyAtmosphere/SkyAtmosphereApply.shader
++    Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.azsl
++    Shaders/SkyAtmosphere/SkyMultiScatteringLUTCS.shader
++    Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.azsl
++    Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.shader
++    Shaders/SkyAtmosphere/SkyViewLUTCS.azsl
++    Shaders/SkyAtmosphere/SkyViewLUTCS.shader
++    Shaders/SkyAtmosphere/SkyVolumeLUTCS.azsl
++    Shaders/SkyAtmosphere/SkyVolumeLUTCS.shader
      Shaders/ScreenSpace/DeferredFog.azsl
      Shaders/ScreenSpace/DeferredFog.shader
      Shaders/ScreenSpace/MobileDeferredFog.shader
-@@ -699,6 +738,8 @@ set(FILES
+@@ -699,6 +755,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -6516,6 +7838,63 @@ index a9d318ef08..c3a89da7a1 100644
 +AZ_GFX_FLOAT_PARAM(GodotAerialPerspective, m_godotAerialPerspective, 0.0f)
 +// How much fog covers pixels without geometry
 +AZ_GFX_FLOAT_PARAM(GodotSkyAffect, m_godotSkyAffect, 0.0f)
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h
+new file mode 100644
+index 0000000000..1329b99c5d
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h
+@@ -0,0 +1,51 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/RPI.Public/FeatureProcessor.h>
++#include <Atom/RPI.Public/Image/AttachmentImage.h>
++#include <AzCore/Math/Vector3.h>
++
++namespace AZ::Render
++{
++    //! The air around a planet, from the gem SkyAtmosphere. Colors are linear sRGB. Coefficients are per kilometer.
++    struct SkyAtmosphereSettings
++    {
++        bool m_enabled = false;
++        Vector3 m_sunDirection = Vector3::CreateAxisZ();       //!< towards the sun
++        Vector3 m_sunIlluminance = Vector3::CreateOne();       //!< above the atmosphere
++        Vector3 m_rayleighScattering = Vector3(0.005802f, 0.013558f, 0.0331f); //!< by the air
++        Vector3 m_mieScattering = Vector3(0.003996f);          //!< by dust and water in the air
++        Vector3 m_mieAbsorption = Vector3(0.00044f);
++        Vector3 m_absorption = Vector3(0.00065f, 0.001881f, 0.000085f); //!< by ozone
++        Vector3 m_groundAlbedo = Vector3::CreateZero();
++        float m_rayleighHeight = 8.0f;                         //!< kilometers upwards in which the density drops to 37%
++        float m_mieHeight = 1.2f;
++        float m_mieAnisotropy = 0.8f;                          //!< above -1 and below 1
++        float m_planetRadius = 6360.0f;                        //!< in kilometers
++        float m_groundHeight = 0.0f;                           //!< of the planet in the world, in meters
++        float m_atmosphereHeight = 100.0f;                     //!< in kilometers
++        float m_aerialStrength = 1.0f;                         //!< of the haze over objects
++        float m_aerialEnergy = 1.0f;                           //!< multiplies the light of the haze, not of the sky image
++        float m_aerialDepthFactor = 1.0f;                      //!< higher makes objects look further away
++    };
++
++    class SkyAtmosphereFeatureProcessorInterface : public RPI::FeatureProcessor
++    {
++    public:
++        AZ_RTTI(AZ::Render::SkyAtmosphereFeatureProcessorInterface, "{6D1C7A52-93E8-4F0B-A2D4-58B0C3E9F716}", AZ::RPI::FeatureProcessor);
++
++        static constexpr uint32_t SkyViewWidth = 192;
++        static constexpr uint32_t SkyViewHeight = 108;
++
++        virtual void SetSettings(const SkyAtmosphereSettings& settings) = 0;
++        virtual const SkyAtmosphereSettings& GetSettings() const = 0;
++        //! The image that gets the light of the sky in every direction, in linear sRGB. See SkyViewLutParamsToUv for its layout.
++        virtual void SetSkyViewImage(const Data::Instance<RPI::AttachmentImage>& image) = 0;
++    };
++} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/SpecularReflections/SpecularReflectionsFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/SpecularReflections/SpecularReflectionsFeatureProcessorInterface.h
 index 5c5cc5fd6c..fd91a2a64a 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/SpecularReflections/SpecularReflectionsFeatureProcessorInterface.h
@@ -6613,38 +7992,47 @@ index 0000000000..c74d13129d
 +    };
 +} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp b/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
-index fb06c82f5b..dfdb643f33 100644
+index fb06c82f5b..c431b886d4 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
-@@ -90,6 +90,8 @@
+@@ -90,6 +90,10 @@
  #include <SkyBox/SkyBoxFeatureProcessor.h>
  #include <SplashScreen/SplashScreenFeatureProcessor.h>
  #include <SplashScreen/SplashScreenPass.h>
++#include <SkyAtmosphere/SkyAtmosphereFeatureProcessor.h>
++#include <SkyAtmosphere/SkyAtmospherePass.h>
 +#include <VolumetricFog/VolumetricFogFeatureProcessor.h>
 +#include <VolumetricFog/VolumetricFogPass.h>
  
  #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
  
-@@ -129,6 +131,7 @@ namespace AZ
+@@ -129,6 +133,8 @@ namespace AZ
              TransformServiceFeatureProcessor::Reflect(context);
              ProjectedShadowFeatureProcessor::Reflect(context);
              SkyBoxFeatureProcessor::Reflect(context);
++            SkyAtmosphereFeatureProcessor::Reflect(context);
 +            VolumetricFogFeatureProcessor::Reflect(context);
              SkyBoxFogSettings::Reflect(context);
              UseTextureFunctor::Reflect(context);
              SubsurfaceTransmissionParameterFunctor::Reflect(context);
-@@ -209,6 +212,7 @@ namespace AZ
+@@ -209,6 +215,8 @@ namespace AZ
              if (!appType.IsHeadless())
              {
                  AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyBoxFeatureProcessor, SkyBoxFeatureProcessorInterface>();
++                AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyAtmosphereFeatureProcessor, SkyAtmosphereFeatureProcessorInterface>();
 +                AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<VolumetricFogFeatureProcessor, VolumetricFogFeatureProcessorInterface>();
                  AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<ImageBasedLightFeatureProcessor, ImageBasedLightFeatureProcessorInterface>();
                  AZ::RPI::FeatureProcessorFactory::Get()
                      ->RegisterFeatureProcessorWithInterface<GradientGlobalIlluminationFeatureProcessor, GradientGlobalIlluminationFeatureProcessorInterface>();
-@@ -330,6 +334,12 @@ namespace AZ
+@@ -330,6 +338,17 @@ namespace AZ
              // Deferred Fog
              passSystem->AddPassCreator(Name("DeferredFogPass"), &DeferredFogPass::Create);
  
++            // Atmosphere
++            passSystem->AddPassCreator(Name("SkyAtmosphereLutPass"), &SkyAtmosphereLutPass::Create);
++            passSystem->AddPassCreator(Name("SkyAtmosphereViewPass"), &SkyAtmosphereViewPass::Create);
++            passSystem->AddPassCreator(Name("SkyAtmosphereApplyPass"), &SkyAtmosphereApplyPass::Create);
++
 +            // Volumetric fog
 +            passSystem->AddPassCreator(Name("VolumetricFogDensityPass"), &VolumetricFogDensityPass::Create);
 +            passSystem->AddPassCreator(Name("VolumetricFogFilterPass"), &VolumetricFogFilterPass::Create);
@@ -6654,11 +8042,12 @@ index fb06c82f5b..dfdb643f33 100644
              // Add SilhouetteComposite pass
              passSystem->AddPassCreator(Name("SilhouetteCompositePass"), &SilhouetteCompositePass::Create);
  
-@@ -379,6 +389,7 @@ namespace AZ
+@@ -379,6 +398,8 @@ namespace AZ
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<DecalTextureArrayFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<ImageBasedLightFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<GradientGlobalIlluminationFeatureProcessor>();
 +                AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<VolumetricFogFeatureProcessor>();
++                AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyAtmosphereFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyBoxFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();
@@ -10490,6 +11879,420 @@ index 4ea7a73c97..3399429d89 100644
          }
  
          void SkinnedMeshSystemComponent::Deactivate()
+diff --git a/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.cpp
+new file mode 100644
+index 0000000000..45ea582378
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.cpp
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#include <SkyAtmosphere/SkyAtmosphereFeatureProcessor.h>
++
++#include <AzCore/Serialization/SerializeContext.h>
++
++namespace AZ::Render
++{
++    void SkyAtmosphereFeatureProcessor::Reflect(ReflectContext* context)
++    {
++        if (auto* serializeContext = azrtti_cast<SerializeContext*>(context))
++        {
++            serializeContext->Class<SkyAtmosphereFeatureProcessor, FeatureProcessor>()->Version(0);
++        }
++    }
++
++    void SkyAtmosphereFeatureProcessor::Deactivate()
++    {
++        m_settings = {};
++        m_skyViewImage = {};
++    }
++
++    void SkyAtmosphereFeatureProcessor::SetSettings(const SkyAtmosphereSettings& settings)
++    {
++        m_settings = settings;
++        ++m_version;
++
++        const float height = AZStd::max(settings.m_atmosphereHeight, 1.0f);
++        const float radius = AZStd::max(settings.m_planetRadius, 1.0f);
++        SkyAtmosphereConstants& constants = m_constants;
++        constants.m_bottomRadius = radius;
++        constants.m_topRadius = radius + height;
++        Vector3(0.0f, 0.0f, settings.m_groundHeight * 0.001f - radius).StoreToFloat3(constants.m_planetOrigin);
++        settings.m_rayleighScattering.StoreToFloat3(constants.m_rayleighScattering);
++        settings.m_mieScattering.StoreToFloat3(constants.m_mieScattering);
++        settings.m_mieAbsorption.StoreToFloat3(constants.m_mieAbsorption);
++        (settings.m_mieScattering + settings.m_mieAbsorption).StoreToFloat3(constants.m_mieExtinction);
++        settings.m_absorption.StoreToFloat3(constants.m_absorption);
++        settings.m_groundAlbedo.StoreToFloat3(constants.m_groundAlbedo);
++        settings.m_sunIlluminance.StoreToFloat3(constants.m_luminanceFactor);
++        settings.m_sunDirection.GetNormalizedSafe().StoreToFloat3(constants.m_sunDirection);
++        constants.m_miePhaseFunctionG = AZStd::clamp(settings.m_mieAnisotropy, -0.99f, 0.99f);
++        constants.m_rayleighDensityExpScale = -1.0f / AZStd::clamp(settings.m_rayleighHeight, 0.01f, height);
++        constants.m_mieDensityExpScale = -1.0f / AZStd::clamp(settings.m_mieHeight, 0.01f, height);
++        // The ozone is around this height, as on Earth.
++        constants.m_absorptionDensity0LayerWidth = height * 0.25f;
++        constants.m_aerialEnergy = AZStd::max(settings.m_aerialEnergy, 0.0f);
++        constants.m_aerialStrength = AZStd::max(settings.m_aerialStrength, 0.0f);
++        constants.m_aerialDepthFactor = AZStd::max(settings.m_aerialDepthFactor, 0.0f);
++    }
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.h
+new file mode 100644
+index 0000000000..0ea8a16074
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.h
+@@ -0,0 +1,76 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h>
++
++namespace AZ::Render
++{
++    //! Matches Constants of SkyAtmosphereCommon.azsli. Lengths are in kilometers.
++    struct SkyAtmosphereConstants
++    {
++        float m_absorption[3] = {};
++        float m_nearClip = 0.0f;
++        float m_rayleighScattering[3] = {};
++        float m_miePhaseFunctionG = 0.0f;
++        float m_mieScattering[3] = {};
++        float m_bottomRadius = 0.0f;
++        float m_mieExtinction[3] = {};
++        float m_topRadius = 0.0f;
++        float m_mieAbsorption[3] = {};
++        float m_rayMarchMin = 4.0f;
++        float m_groundAlbedo[3] = {};
++        float m_rayMarchMax = 14.0f;
++        float m_rayleighDensityExpScale = 0.0f;
++        float m_mieDensityExpScale = 0.0f;
++        float m_absorptionDensity0LayerWidth = 0.0f;
++        float m_absorptionDensity0ConstantTerm = -2.0f / 3.0f;
++        float m_absorptionDensity0LinearTerm = 1.0f / 15.0f;
++        float m_absorptionDensity1ConstantTerm = 8.0f / 3.0f;
++        float m_absorptionDensity1LinearTerm = -1.0f / 15.0f;
++        float m_nearFadeDistance = 0.0f;
++        float m_sunColor[3] = {};
++        float m_sunRadiusFactor = 0.0f;
++        float m_sunDirection[3] = {};
++        float m_sunFalloffFactor = 0.0f;
++        float m_sunLimbColor[3] = {};
++        float m_aerialEnergy = 1.0f;
++        float m_luminanceFactor[3] = {};
++        float m_aerialDepthFactor = 1.0f;
++        float m_planetOrigin[3] = {};
++        float m_aerialStrength = 1.0f;
++    };
++    static_assert(sizeof(SkyAtmosphereConstants) == 13 * 16);
++
++    class SkyAtmosphereFeatureProcessor final : public SkyAtmosphereFeatureProcessorInterface
++    {
++    public:
++        AZ_CLASS_ALLOCATOR(SkyAtmosphereFeatureProcessor, SystemAllocator)
++        AZ_RTTI(AZ::Render::SkyAtmosphereFeatureProcessor, "{B7F3E0D9-2C64-4A1E-8D75-E1960A4B3C28}", SkyAtmosphereFeatureProcessorInterface);
++
++        static void Reflect(ReflectContext* context);
++
++        void Activate() override {}
++        void Deactivate() override;
++
++        void SetSettings(const SkyAtmosphereSettings& settings) override;
++        const SkyAtmosphereSettings& GetSettings() const override { return m_settings; }
++        void SetSkyViewImage(const Data::Instance<RPI::AttachmentImage>& image) override { m_skyViewImage = image; }
++
++        const Data::Instance<RPI::AttachmentImage>& GetSkyViewImage() const { return m_skyViewImage; }
++        const SkyAtmosphereConstants& GetConstants() const { return m_constants; }
++        //! Differs after every change of the settings. Never 0.
++        uint32_t GetVersion() const { return m_version; }
++
++    private:
++        SkyAtmosphereSettings m_settings;
++        SkyAtmosphereConstants m_constants;
++        uint32_t m_version = 1;
++        Data::Instance<RPI::AttachmentImage> m_skyViewImage;
++    };
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.cpp b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.cpp
+new file mode 100644
+index 0000000000..762cba038c
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.cpp
+@@ -0,0 +1,163 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++#include <SkyAtmosphere/SkyAtmospherePass.h>
++
++#include <Atom/RPI.Public/RenderPipeline.h>
++#include <Atom/RPI.Public/Scene.h>
++#include <Atom/RPI.Public/Shader/ShaderResourceGroup.h>
++#include <Atom/RPI.Public/View.h>
++#include <SkyAtmosphere/SkyAtmosphereFeatureProcessor.h>
++
++namespace AZ::Render
++{
++    static const SkyAtmosphereFeatureProcessor* FindSkyAtmosphere(const RPI::Scene* scene)
++    {
++        const auto* atmosphere = scene ? scene->GetFeatureProcessor<SkyAtmosphereFeatureProcessor>() : nullptr;
++        return atmosphere && atmosphere->GetSettings().m_enabled ? atmosphere : nullptr;
++    }
++
++    // --- SkyAtmosphereLutPass ---
++
++    RPI::Ptr<SkyAtmosphereLutPass> SkyAtmosphereLutPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew SkyAtmosphereLutPass(descriptor);
++    }
++
++    SkyAtmosphereLutPass::SkyAtmosphereLutPass(const RPI::PassDescriptor& descriptor)
++        : RPI::ComputePass(descriptor)
++    {
++    }
++
++    bool SkyAtmosphereLutPass::IsEnabled() const
++    {
++        return ComputePass::IsEnabled() && FindSkyAtmosphere(GetScene());
++    }
++
++    void SkyAtmosphereLutPass::BuildInternal()
++    {
++        m_keepsImage = true;
++        m_version = 0;
++        for (RPI::Ptr<RPI::PassAttachment>& attachment : m_ownedAttachments)
++        {
++            // The template cannot set this.
++            RHI::ImageDescriptor& image = attachment->m_descriptor.m_image;
++            image.m_dimension = image.m_size.m_depth > 1 ? RHI::ImageDimension::Image3D : RHI::ImageDimension::Image2D;
++            if (attachment->m_lifetime == RHI::AttachmentLifetimeType::Transient)
++            {
++                m_keepsImage = false;
++            }
++            else
++            {
++                UpdateImportedAttachmentImage(attachment, RHI::ImageBindFlags::ShaderReadWrite);
++            }
++        }
++        ComputePass::BuildInternal();
++    }
++
++    void SkyAtmosphereLutPass::CompileResources(const RHI::FrameGraphCompileContext& context)
++    {
++        if (const SkyAtmosphereFeatureProcessor* atmosphere = FindSkyAtmosphere(GetScene()))
++        {
++            m_shaderResourceGroup->SetConstant(m_constantsIndex, atmosphere->GetConstants());
++            const float cameraHeight = GetCameraHeight();
++            // Half a meter is not visible in the sky.
++            m_isOutdated = !m_keepsImage || m_version != atmosphere->GetVersion() || AZStd::abs(cameraHeight - m_cameraHeight) > 0.5f;
++            if (m_isOutdated)
++            {
++                m_version = atmosphere->GetVersion();
++                m_cameraHeight = cameraHeight;
++            }
++        }
++        ComputePass::CompileResources(context);
++    }
++
++    void SkyAtmosphereLutPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)
++    {
++        if (m_isOutdated)
++        {
++            ComputePass::BuildCommandListInternal(context);
++        }
++    }
++
++    // --- SkyAtmosphereViewPass ---
++
++    RPI::Ptr<SkyAtmosphereViewPass> SkyAtmosphereViewPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew SkyAtmosphereViewPass(descriptor);
++    }
++
++    SkyAtmosphereViewPass::SkyAtmosphereViewPass(const RPI::PassDescriptor& descriptor)
++        : SkyAtmosphereLutPass(descriptor)
++    {
++    }
++
++    bool SkyAtmosphereViewPass::IsEnabled() const
++    {
++        const SkyAtmosphereFeatureProcessor* atmosphere = FindSkyAtmosphere(GetScene());
++        return SkyAtmosphereLutPass::IsEnabled() && atmosphere && atmosphere->GetSkyViewImage();
++    }
++
++    void SkyAtmosphereViewPass::ResetInternal()
++    {
++        m_image = {}; // The next build removes the attachment.
++        SkyAtmosphereLutPass::ResetInternal();
++    }
++
++    void SkyAtmosphereViewPass::UpdateConnectedBindings()
++    {
++        // This is called every frame, before the images are imported.
++        if (IsEnabled())
++        {
++            const Data::Instance<RPI::AttachmentImage>& image = FindSkyAtmosphere(GetScene())->GetSkyViewImage();
++            if (!m_image)
++            {
++                AttachImageToSlot(Name("Output"), image);
++                m_image = image;
++            }
++            else if (m_image != image)
++            {
++                QueueForBuildAndInitialization(); // A slot cannot get another image.
++            }
++        }
++        SkyAtmosphereLutPass::UpdateConnectedBindings();
++    }
++
++    float SkyAtmosphereViewPass::GetCameraHeight() const
++    {
++        const RPI::ViewPtr view = GetRenderPipeline() ? GetRenderPipeline()->GetDefaultView() : nullptr;
++        return view ? view->GetCameraTransform().GetTranslation().GetZ() : 0.0f;
++    }
++
++    // --- SkyAtmosphereApplyPass ---
++
++    RPI::Ptr<SkyAtmosphereApplyPass> SkyAtmosphereApplyPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew SkyAtmosphereApplyPass(descriptor);
++    }
++
++    SkyAtmosphereApplyPass::SkyAtmosphereApplyPass(const RPI::PassDescriptor& descriptor)
++        : RPI::FullscreenTrianglePass(descriptor)
++    {
++    }
++
++    bool SkyAtmosphereApplyPass::IsEnabled() const
++    {
++        const SkyAtmosphereFeatureProcessor* atmosphere = FindSkyAtmosphere(GetScene());
++        return FullscreenTrianglePass::IsEnabled() && atmosphere && atmosphere->GetSettings().m_aerialStrength > 0.0f;
++    }
++
++    void SkyAtmosphereApplyPass::CompileResources(const RHI::FrameGraphCompileContext& context)
++    {
++        if (const SkyAtmosphereFeatureProcessor* atmosphere = FindSkyAtmosphere(GetScene()))
++        {
++            m_shaderResourceGroup->SetConstant(m_constantsIndex, atmosphere->GetConstants());
++        }
++        FullscreenTrianglePass::CompileResources(context);
++    }
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.h b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.h
+new file mode 100644
+index 0000000000..fb230323f9
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmospherePass.h
+@@ -0,0 +1,94 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/RPI.Public/Image/AttachmentImage.h>
++#include <Atom/RPI.Public/Pass/ComputePass.h>
++#include <Atom/RPI.Public/Pass/FullscreenTrianglePass.h>
++
++namespace AZ::Render
++{
++    //! Calculates one of the lookup images of the atmosphere. Images that do not depend on the direction of the camera are kept until
++    //! something changes.
++    class SkyAtmosphereLutPass : public RPI::ComputePass
++    {
++        AZ_RPI_PASS(SkyAtmosphereLutPass);
++
++    public:
++        AZ_RTTI(AZ::Render::SkyAtmosphereLutPass, "{94E5B1C7-0D2A-4F68-B3A9-C6D7E8F01A2B}", RPI::ComputePass);
++        AZ_CLASS_ALLOCATOR(SkyAtmosphereLutPass, SystemAllocator);
++        ~SkyAtmosphereLutPass() override = default;
++
++        static RPI::Ptr<SkyAtmosphereLutPass> Create(const RPI::PassDescriptor& descriptor);
++
++        bool IsEnabled() const override;
++
++    protected:
++        explicit SkyAtmosphereLutPass(const RPI::PassDescriptor& descriptor);
++
++        void BuildInternal() override;
++        void CompileResources(const RHI::FrameGraphCompileContext& context) override;
++        void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
++
++        //! Of the camera, for an image that depends on it.
++        virtual float GetCameraHeight() const { return 0.0f; }
++
++    private:
++        RHI::ShaderInputNameIndex m_constantsIndex = "m_constants";
++        bool m_keepsImage = false;
++        bool m_isOutdated = true;
++        uint32_t m_version = 0; // of the settings in the image, 0 for none
++        float m_cameraHeight = 0.0f;
++    };
++
++    //! Calculates the light of the sky, in the image of the feature processor.
++    class SkyAtmosphereViewPass final : public SkyAtmosphereLutPass
++    {
++        AZ_RPI_PASS(SkyAtmosphereViewPass);
++
++    public:
++        AZ_RTTI(AZ::Render::SkyAtmosphereViewPass, "{2F8D6C40-A5B1-4E97-8C03-7B9E1D5F2A64}", SkyAtmosphereLutPass);
++        AZ_CLASS_ALLOCATOR(SkyAtmosphereViewPass, SystemAllocator);
++        ~SkyAtmosphereViewPass() override = default;
++
++        static RPI::Ptr<SkyAtmosphereViewPass> Create(const RPI::PassDescriptor& descriptor);
++
++        bool IsEnabled() const override;
++
++    private:
++        explicit SkyAtmosphereViewPass(const RPI::PassDescriptor& descriptor);
++
++        void ResetInternal() override;
++        void UpdateConnectedBindings() override;
++        float GetCameraHeight() const override;
++
++        Data::Instance<RPI::AttachmentImage> m_image; // that is attached
++    };
++
++    //! Draws the haze over the image.
++    class SkyAtmosphereApplyPass final : public RPI::FullscreenTrianglePass
++    {
++        AZ_RPI_PASS(SkyAtmosphereApplyPass);
++
++    public:
++        AZ_RTTI(AZ::Render::SkyAtmosphereApplyPass, "{E03A9F17-6B4C-4D82-91F5-3C8A7D2E0B59}", RPI::FullscreenTrianglePass);
++        AZ_CLASS_ALLOCATOR(SkyAtmosphereApplyPass, SystemAllocator);
++        ~SkyAtmosphereApplyPass() override = default;
++
++        static RPI::Ptr<SkyAtmosphereApplyPass> Create(const RPI::PassDescriptor& descriptor);
++
++        bool IsEnabled() const override;
++
++    private:
++        explicit SkyAtmosphereApplyPass(const RPI::PassDescriptor& descriptor);
++
++        void CompileResources(const RHI::FrameGraphCompileContext& context) override;
++
++        RHI::ShaderInputNameIndex m_constantsIndex = "m_constants";
++    };
++} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp
 index ab3963571f..c20676cf61 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/TransformService/TransformServiceFeatureProcessor.cpp
@@ -11300,7 +13103,7 @@ index 0000000000..35efc253b7
 +    };
 +} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake b/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
-index 3f1735fb25..497204d06e 100644
+index 3f1735fb25..418e686853 100644
 --- a/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
 +++ b/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
 @@ -313,6 +313,8 @@ set(FILES
@@ -11312,10 +13115,14 @@ index 3f1735fb25..497204d06e 100644
      Source/SkinnedMesh/SkinnedMeshComputePass.cpp
      Source/SkinnedMesh/SkinnedMeshComputePass.h
      Source/SkinnedMesh/SkinnedMeshDispatchItem.cpp
-@@ -333,6 +335,10 @@ set(FILES
+@@ -333,6 +335,14 @@ set(FILES
      Source/SkinnedMesh/SkinnedMeshVertexStreamProperties.h
      Source/SkyBox/SkyBoxFeatureProcessor.cpp
      Source/SkyBox/SkyBoxFeatureProcessor.h
++    Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.cpp
++    Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.h
++    Source/SkyAtmosphere/SkyAtmospherePass.cpp
++    Source/SkyAtmosphere/SkyAtmospherePass.h
 +    Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp
 +    Source/VolumetricFog/VolumetricFogFeatureProcessor.h
 +    Source/VolumetricFog/VolumetricFogPass.cpp
@@ -11324,13 +13131,14 @@ index 3f1735fb25..497204d06e 100644
      Source/SplashScreen/SplashScreenFeatureProcessor.h
      Source/SplashScreen/SplashScreenPass.cpp
 diff --git a/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake b/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake
-index 06733c2284..844b4241cc 100644
+index 06733c2284..0343442676 100644
 --- a/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake
 +++ b/Gems/Atom/Feature/Common/Code/atom_feature_common_public_files.cmake
-@@ -136,6 +136,7 @@ set(FILES
+@@ -136,6 +136,8 @@ set(FILES
      Include/Atom/Feature/SkinnedMesh/SkinnedMeshStatsBus.h
      Include/Atom/Feature/SkinnedMesh/SkinnedMeshVertexStreams.h
      Include/Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h
++    Include/Atom/Feature/SkyAtmosphere/SkyAtmosphereFeatureProcessorInterface.h
 +    Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
      Include/Atom/Feature/SkyBox/SkyBoxFogBus.h
      Include/Atom/Feature/SkyBox/SkyBoxFogSettings.h

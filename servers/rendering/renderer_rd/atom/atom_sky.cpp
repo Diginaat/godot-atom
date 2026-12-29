@@ -34,6 +34,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
+#include "servers/rendering/rendering_server_default.h"
 #include "servers/rendering/rendering_server_globals.h"
 
 #include "speed_atom_scene.h"
@@ -159,6 +160,152 @@ bool AtomSky::_create_images(int p_specular_size) {
 	return true;
 }
 
+bool AtomSky::_create_atmosphere_image() {
+	if (atmosphere_image.is_valid() || atmosphere_failed) {
+		return !atmosphere_failed;
+	}
+	atmosphere_failed = true;
+	decltype(&speed_atom_scene_atmosphere_create_image) create_image = reinterpret_cast<decltype(&speed_atom_scene_atmosphere_create_image)>(bridge->get_symbol("speed_atom_scene_atmosphere_create_image"));
+	ERR_FAIL_NULL_V(create_image, false);
+	bridge->wait_idle();
+	uint64_t handle = 0;
+	const SpeedAtomStatus status = create_image(bridge->get_instance(), &handle);
+	ERR_FAIL_COND_V_MSG(status != SPEED_ATOM_OK, false, vformat("Atom could not create the image of the atmosphere (status %d).", status));
+	atmosphere_image = bridge->open_texture(handle, Size2i(SPEED_ATOM_ATMOSPHERE_WIDTH, SPEED_ATOM_ATMOSPHERE_HEIGHT), 1, 1, 0);
+	ERR_FAIL_COND_V(atmosphere_image.is_null(), false);
+	atmosphere_failed = false;
+	return true;
+}
+
+bool AtomSky::_set_atmosphere(const SpeedAtomSceneAtmosphere &p_description) {
+	if (atmosphere_settings.is_empty() && !p_description.enabled) {
+		return false; // It never had one.
+	}
+	if (atmosphere_settings.size() == sizeof(p_description) && memcmp(atmosphere_settings.ptr(), &p_description, sizeof(p_description)) == 0) {
+		return false;
+	}
+	atmosphere_settings.resize(sizeof(p_description));
+	memcpy(atmosphere_settings.ptrw(), &p_description, sizeof(p_description));
+	decltype(&speed_atom_scene_atmosphere_set) atmosphere_set = reinterpret_cast<decltype(&speed_atom_scene_atmosphere_set)>(bridge->get_symbol("speed_atom_scene_atmosphere_set"));
+	ERR_FAIL_NULL_V(atmosphere_set, false);
+	const SpeedAtomStatus status = atmosphere_set(bridge->get_instance(), &p_description);
+	ERR_FAIL_COND_V_MSG(status != SPEED_ATOM_OK, false, vformat("Atom rejected the atmosphere (status %d).", status));
+	return true;
+}
+
+void AtomSky::remove_atmosphere() {
+	SpeedAtomSceneAtmosphere description = {};
+	description.struct_size = sizeof(description);
+	_set_atmosphere(description);
+}
+
+// The part of the light that is left after the way from the camera to the sun.
+static Color _get_sun_transmittance(const SpeedAtomSceneAtmosphere &p_atmosphere, float p_altitude) {
+	constexpr int STEPS = 40;
+	const float radius = p_atmosphere.planet_radius + p_altitude;
+	const float top = p_atmosphere.planet_radius + p_atmosphere.atmosphere_height;
+	const float up = Vector3(p_atmosphere.sun_direction[0], p_atmosphere.sun_direction[1], p_atmosphere.sun_direction[2]).normalized().y;
+	const float to_ground = p_atmosphere.planet_radius * p_atmosphere.planet_radius - radius * radius * (1.0f - up * up);
+	if (radius >= top) {
+		return Color(1, 1, 1);
+	}
+	if (up < 0.0f && to_ground > 0.0f) {
+		return Color(0, 0, 0); // The planet is in front of the sun.
+	}
+	const float distance = -radius * up + Math::sqrt(radius * radius * (up * up - 1.0f) + top * top);
+	float depth[3] = {};
+	for (int i = 0; i < STEPS; i++) {
+		// Shorter steps near the camera, where the air is dense.
+		const float start = float(i) / STEPS;
+		const float end = float(i + 1) / STEPS;
+		const float along = distance * (start * start + end * end) * 0.5f;
+		const float step = distance * (end * end - start * start);
+		const float height = MAX(Math::sqrt(radius * radius + along * along + 2.0f * radius * along * up) - p_atmosphere.planet_radius, 0.0f);
+		const float rayleigh = Math::exp(-height / p_atmosphere.rayleigh_height);
+		const float mie = Math::exp(-height / p_atmosphere.mie_height);
+		const float ozone = MAX(1.0f - Math::abs(height - 25.0f) / 15.0f, 0.0f); // As in SkyAtmosphereFeatureProcessor.cpp.
+		for (int channel = 0; channel < 3; channel++) {
+			depth[channel] += step * (rayleigh * p_atmosphere.rayleigh[channel] + mie * (p_atmosphere.mie[channel] + p_atmosphere.mie_absorption[channel]) + ozone * p_atmosphere.ozone[channel]);
+		}
+	}
+	return Color(Math::exp(-depth[0]), Math::exp(-depth[1]), Math::exp(-depth[2]));
+}
+
+void AtomSky::_update_atmosphere(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEnvironment &p_environment, SkyRD::Sky *p_source) {
+	// The uniforms of PhysicalSkyMaterial. Every sky shader that uses the atmosphere can have them.
+	const auto get_float = [&](const char *p_name, float p_default) -> float {
+		const Variant value = p_sky.sky_get_material_param(p_environment.sky, p_name);
+		return value.is_num() && Math::is_finite(float(value)) ? float(value) : p_default;
+	};
+	const auto get_color = [&](const char *p_name, const Color &p_default) -> Color {
+		const Variant value = p_sky.sky_get_material_param(p_environment.sky, p_name);
+		return (value.get_type() == Variant::COLOR ? Color(value) : p_default).srgb_to_linear();
+	};
+	const auto store = [](const Color &p_color, float p_scale, float *r_to) {
+		for (int i = 0; i < 3; i++) {
+			r_to[i] = MAX(p_color[i] * p_scale, 0.0f);
+		}
+	};
+
+	SpeedAtomSceneAtmosphere description = {};
+	description.struct_size = sizeof(description);
+	const SkyRD::SkyDirectionalLightData *sun = p_sky.sky_uses_atmosphere(p_environment.sky) ? p_sky.get_first_light() : nullptr;
+	float altitude = 0.0;
+	if (sun && _create_atmosphere_image()) {
+		description.enabled = 1;
+		for (int i = 0; i < 3; i++) {
+			description.sun_direction[i] = sun->direction[i];
+			// A white surface that faces a light with an energy of 1 has a radiance of 1.
+			description.sun_illuminance[i] = MAX(sun->color[i] * sun->energy * float(Math::PI), 0.0f);
+		}
+		// The defaults of PhysicalSkyMaterial give the air of the Earth.
+		store(get_color("rayleigh_color", Color(0.3, 0.405, 0.6)), get_float("rayleigh", 2.0) * 0.05, description.rayleigh);
+		const float mie = get_float("mie", 0.005) * get_float("turbidity", 10.0) * 0.155;
+		const Color mie_color = get_color("mie_color", Color(0.69, 0.729, 0.812));
+		store(mie_color, mie, description.mie);
+		store(mie_color, mie * 0.11, description.mie_absorption);
+		const float ozone[3] = { 0.00065f, 0.001881f, 0.000085f };
+		memcpy(description.ozone, ozone, sizeof(ozone));
+		store(get_color("ground_color", Color(0.1, 0.07, 0.034)), 1.0, description.ground_albedo);
+		description.rayleigh_height = 8.0;
+		description.mie_height = 1.2;
+		description.mie_anisotropy = CLAMP(get_float("mie_eccentricity", 0.8), -0.99f, 0.99f);
+		description.planet_radius = 6360.0;
+		description.atmosphere_height = 100.0;
+		// A camera below the ground would see nothing. In steps, because every change draws the sky again.
+		const float camera_height = p_render_data->scene_data->cam_transform.origin.y;
+		description.ground_height = MIN(0.0f, Math::floor((camera_height - 10.0f) / 100.0f) * 100.0f);
+		description.aerial_strength = MAX(get_float("aerial_perspective", 1.0), 0.0f);
+		description.aerial_energy = MAX(get_float("exposure", 1.0) * p_environment.sky_energy, 0.0f);
+		description.aerial_distance_scale = MAX(get_float("aerial_distance_scale", 1.0), 0.0f);
+		// The shaders of Atom do not get closer to the ground either.
+		altitude = MAX((camera_height - description.ground_height) * 0.001f, 0.05f);
+	}
+
+	if (_set_atmosphere(description)) {
+		// Atom draws its image in the same frame, but can skip a frame while it builds its passes.
+		atmosphere_redraws = 3;
+	}
+	if (description.enabled && Math::abs(altitude - atmosphere_altitude) > 0.02f + 0.02f * atmosphere_altitude) {
+		atmosphere_redraws = MAX(atmosphere_redraws, 1);
+	}
+	if (atmosphere_redraws > 0) {
+		atmosphere_redraws--;
+		atmosphere_altitude = altitude;
+		p_source->reflection.dirty = true;
+		RenderingServerDefault::redraw_request();
+	}
+
+	SkyRD::Atmosphere atmosphere;
+	if (description.enabled) {
+		atmosphere.sky = p_environment.sky;
+		atmosphere.texture = atmosphere_image;
+		atmosphere.horizon_angle = Math::PI - Math::acos(Math::sqrt(altitude * (altitude + 2.0f * description.planet_radius)) / (altitude + description.planet_radius));
+		atmosphere.sun_transmittance = _get_sun_transmittance(description, altitude);
+	}
+	p_sky.set_atmosphere(atmosphere, p_environment.sky);
+}
+
 void AtomSky::begin_frame(uint64_t p_frame) {
 	if (!written || written_frame == p_frame) {
 		return;
@@ -181,6 +328,7 @@ void AtomSky::draw(SkyRD &p_sky, const RenderDataRD *p_render_data, const AtomEn
 	RENDER_TIMESTAMP("Atom Sky");
 	RD::get_singleton()->draw_command_begin_label("Atom Sky");
 	p_sky.setup_sky(p_render_data, Size2i(images->background_size, images->background_size));
+	_update_atmosphere(p_sky, p_render_data, p_environment, source);
 	if (energy != p_environment.sky_energy) {
 		energy = p_environment.sky_energy;
 		source->reflection.dirty = true;
@@ -293,6 +441,7 @@ AtomSky::AtomSky(const Ref<AtomBridge> &p_bridge, bool p_radiance_arrays) :
 }
 
 AtomSky::~AtomSky() {
+	bridge->close_texture(atmosphere_image);
 	if (images) {
 		// Freeing a texture also frees its slices and framebuffers.
 		bridge->close_texture(images->background);

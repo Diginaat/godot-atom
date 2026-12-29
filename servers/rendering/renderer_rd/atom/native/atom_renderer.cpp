@@ -219,6 +219,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         "AZ::Render::ReflectionProbeFeatureProcessor",
         "AZ::Render::SpecularReflectionsFeatureProcessor",
         "AZ::Render::SMAAFeatureProcessor",
+        "AZ::Render::SkyAtmosphereFeatureProcessor",
         "AZ::Render::VolumetricFogFeatureProcessor",
     };
 

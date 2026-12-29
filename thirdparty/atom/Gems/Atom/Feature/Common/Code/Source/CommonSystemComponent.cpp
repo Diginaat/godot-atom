@@ -90,6 +90,8 @@
 #include <SkyBox/SkyBoxFeatureProcessor.h>
 #include <SplashScreen/SplashScreenFeatureProcessor.h>
 #include <SplashScreen/SplashScreenPass.h>
+#include <SkyAtmosphere/SkyAtmosphereFeatureProcessor.h>
+#include <SkyAtmosphere/SkyAtmospherePass.h>
 #include <VolumetricFog/VolumetricFogFeatureProcessor.h>
 #include <VolumetricFog/VolumetricFogPass.h>
 
@@ -131,6 +133,7 @@ namespace AZ
             TransformServiceFeatureProcessor::Reflect(context);
             ProjectedShadowFeatureProcessor::Reflect(context);
             SkyBoxFeatureProcessor::Reflect(context);
+            SkyAtmosphereFeatureProcessor::Reflect(context);
             VolumetricFogFeatureProcessor::Reflect(context);
             SkyBoxFogSettings::Reflect(context);
             UseTextureFunctor::Reflect(context);
@@ -212,6 +215,7 @@ namespace AZ
             if (!appType.IsHeadless())
             {
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyBoxFeatureProcessor, SkyBoxFeatureProcessorInterface>();
+                AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyAtmosphereFeatureProcessor, SkyAtmosphereFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<VolumetricFogFeatureProcessor, VolumetricFogFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<ImageBasedLightFeatureProcessor, ImageBasedLightFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()
@@ -334,6 +338,11 @@ namespace AZ
             // Deferred Fog
             passSystem->AddPassCreator(Name("DeferredFogPass"), &DeferredFogPass::Create);
 
+            // Atmosphere
+            passSystem->AddPassCreator(Name("SkyAtmosphereLutPass"), &SkyAtmosphereLutPass::Create);
+            passSystem->AddPassCreator(Name("SkyAtmosphereViewPass"), &SkyAtmosphereViewPass::Create);
+            passSystem->AddPassCreator(Name("SkyAtmosphereApplyPass"), &SkyAtmosphereApplyPass::Create);
+
             // Volumetric fog
             passSystem->AddPassCreator(Name("VolumetricFogDensityPass"), &VolumetricFogDensityPass::Create);
             passSystem->AddPassCreator(Name("VolumetricFogFilterPass"), &VolumetricFogFilterPass::Create);
@@ -390,6 +399,7 @@ namespace AZ
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<ImageBasedLightFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<GradientGlobalIlluminationFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<VolumetricFogFeatureProcessor>();
+                AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyAtmosphereFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyBoxFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
                 AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();

@@ -74,12 +74,16 @@ void SkyRD::SkyShaderData::set_code(const String &p_code) {
 	uses_quarter_res = false;
 	uses_position = false;
 	uses_light = false;
+	uses_atmosphere = false;
 
 	actions.render_mode_flags["use_half_res_pass"] = &uses_half_res;
 	actions.render_mode_flags["use_quarter_res_pass"] = &uses_quarter_res;
 
 	actions.usage_flag_pointers["TIME"] = &uses_time;
 	actions.usage_flag_pointers["POSITION"] = &uses_position;
+	actions.usage_flag_pointers["ATMOSPHERE_ENABLED"] = &uses_atmosphere;
+	actions.usage_flag_pointers["ATMOSPHERE_COLOR"] = &uses_atmosphere;
+	actions.usage_flag_pointers["ATMOSPHERE_SUN_COLOR"] = &uses_atmosphere;
 	actions.usage_flag_pointers["LIGHT0_ENABLED"] = &uses_light;
 	actions.usage_flag_pointers["LIGHT0_ENERGY"] = &uses_light;
 	actions.usage_flag_pointers["LIGHT0_DIRECTION"] = &uses_light;
@@ -108,6 +112,7 @@ void SkyRD::SkyShaderData::set_code(const String &p_code) {
 
 	Error err = scene_singleton->sky.sky_shader.compiler.compile(RSE::SHADER_SKY, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
+	uses_light = uses_light || uses_atmosphere; // The first light is its sun.
 
 	if (version.is_null()) {
 		version = scene_singleton->sky.sky_shader.shader.version_create();
@@ -550,6 +555,8 @@ RID SkyRD::SkyShader::get_default_shader_rd(bool p_is_multiview) {
 RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shader_rd, bool p_is_multiview, Ref<RenderSceneBuffersRD> p_render_buffers) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 
+	const RID atmosphere_texture = RendererSceneRenderRD::get_singleton()->get_sky()->atmosphere.texture;
+
 	thread_local LocalVector<RD::Uniform> uniforms;
 	uniforms.clear();
 
@@ -602,6 +609,14 @@ RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shade
 				u.append_id(texture_storage->texture_rd_get_default(p_is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE));
 			}
 		}
+		uniforms.push_back(u);
+	}
+
+	{
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		u.binding = 3;
+		u.append_id(atmosphere_texture.is_valid() ? atmosphere_texture : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK));
 		uniforms.push_back(u);
 	}
 
@@ -799,6 +814,9 @@ void SkyRD::init() {
 		actions.renames["LIGHT3_ENERGY"] = "directional_lights.data[3].direction_energy.w";
 		actions.renames["LIGHT3_COLOR"] = "directional_lights.data[3].color_size.xyz";
 		actions.renames["LIGHT3_SIZE"] = "directional_lights.data[3].color_size.w";
+		actions.renames["ATMOSPHERE_ENABLED"] = "(sky_scene_data.atmosphere_enabled && directional_lights.data[0].enabled)";
+		actions.renames["ATMOSPHERE_COLOR"] = "atmosphere_color(cube_normal)";
+		actions.renames["ATMOSPHERE_SUN_COLOR"] = "(directional_lights.data[0].color_size.xyz * directional_lights.data[0].direction_energy.w * sky_scene_data.atmosphere_sun_transmittance)";
 		actions.renames["AT_CUBEMAP_PASS"] = "AT_CUBEMAP_PASS";
 		actions.renames["AT_HALF_RES_PASS"] = "AT_HALF_RES_PASS";
 		actions.renames["AT_QUARTER_RES_PASS"] = "AT_QUARTER_RES_PASS";
@@ -939,6 +957,13 @@ RID SkyRD::SkySceneState::get_fog_only_texture_uniform_set(RID p_default_shader_
 			u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
 			u.binding = 2;
 			u.append_id(texture_storage->texture_rd_get_default(p_is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE));
+			uniforms.push_back(u);
+		}
+		{
+			RD::Uniform u;
+			u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+			u.binding = 3;
+			u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK));
 			uniforms.push_back(u);
 		}
 
@@ -1276,7 +1301,51 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 	sky_scene_state.ubo.volumetric_fog_sky_affect = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_sky_affect(p_render_data->environment);
 	sky_scene_state.ubo.fog_use_legacy_blending = RendererSceneRenderRD::get_singleton()->fog_use_legacy_blending_get();
 
+	_store_atmosphere(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_render_data->environment));
+
 	RD::get_singleton()->buffer_update(sky_scene_state.uniform_buffer, 0, sizeof(SkySceneState::UBO), &sky_scene_state.ubo);
+}
+
+void SkyRD::_store_atmosphere(RID p_sky) {
+	SkySceneState::UBO &ubo = sky_scene_state.ubo;
+	ubo.atmosphere_enabled = atmosphere.texture.is_valid() && atmosphere.sky == p_sky;
+	ubo.atmosphere_horizon_angle = atmosphere.horizon_angle;
+	ubo.atmosphere_sun_transmittance[0] = atmosphere.sun_transmittance.r;
+	ubo.atmosphere_sun_transmittance[1] = atmosphere.sun_transmittance.g;
+	ubo.atmosphere_sun_transmittance[2] = atmosphere.sun_transmittance.b;
+}
+
+void SkyRD::set_atmosphere(const Atmosphere &p_atmosphere, RID p_current_sky) {
+	atmosphere = p_atmosphere;
+	_store_atmosphere(p_current_sky);
+	RD::get_singleton()->buffer_update(sky_scene_state.uniform_buffer, 0, sizeof(SkySceneState::UBO), &sky_scene_state.ubo);
+}
+
+const SkyRD::SkyDirectionalLightData *SkyRD::get_first_light() const {
+	return sky_scene_state.ubo.directional_light_count > 0 ? &sky_scene_state.last_frame_directional_lights[0] : nullptr;
+}
+
+const SkyRD::SkyShaderData *SkyRD::_sky_get_shader_data(RID p_sky) const {
+	const Sky *sky = get_sky(p_sky);
+	if (!sky || sky->material.is_null()) {
+		return nullptr;
+	}
+	const SkyMaterialData *material_data = static_cast<SkyMaterialData *>(MaterialStorage::get_singleton()->material_get_data(sky->material, MaterialStorage::SHADER_TYPE_SKY));
+	return material_data && material_data->shader_data && material_data->shader_data->valid ? material_data->shader_data : nullptr;
+}
+
+bool SkyRD::sky_uses_atmosphere(RID p_sky) const {
+	const SkyShaderData *shader_data = _sky_get_shader_data(p_sky);
+	return shader_data && shader_data->uses_atmosphere;
+}
+
+Variant SkyRD::sky_get_material_param(RID p_sky, const StringName &p_param) const {
+	const SkyShaderData *shader_data = _sky_get_shader_data(p_sky);
+	if (!shader_data || !shader_data->uniforms.has(p_param)) {
+		return Variant();
+	}
+	const Variant value = MaterialStorage::get_singleton()->material_get_param(get_sky(p_sky)->material, p_param);
+	return value.get_type() != Variant::NIL ? value : shader_data->get_default_parameter(p_param);
 }
 
 void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env, const Vector3 &p_global_pos, double p_time, float p_luminance_multiplier, float p_brightness_multiplier) {

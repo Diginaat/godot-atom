@@ -123,6 +123,7 @@ private:
 		bool uses_half_res = false;
 		bool uses_quarter_res = false;
 		bool uses_light = false;
+		bool uses_atmosphere = false;
 
 		virtual void set_code(const String &p_Code);
 		virtual bool is_animated() const;
@@ -159,7 +160,10 @@ public:
 			float z_far; // 4 - 340
 			uint32_t directional_light_count; // 4 - 344
 			uint32_t fog_use_legacy_blending; // 4 - 348
-			uint32_t pad1; // 4 - 352
+			uint32_t atmosphere_enabled; // 4 - 352
+
+			float atmosphere_sun_transmittance[3]; // 12 - 364
+			float atmosphere_horizon_angle; // 4 - 368
 		};
 
 		UBO ubo;
@@ -252,7 +256,17 @@ public:
 		virtual ~SkyMaterialData();
 	};
 
+	// The light of the sky that Atom calculated for the shader of one sky.
+	struct Atmosphere {
+		RID sky;
+		RID texture; // Null when there is none.
+		float horizon_angle = Math::PI * 0.5; // From straight up, for the height of the camera.
+		Color sun_transmittance; // The part of the sunlight that reaches the camera.
+	} atmosphere;
+
 private:
+	const SkyShaderData *_sky_get_shader_data(RID p_sky) const;
+	void _store_atmosphere(RID p_sky);
 	SkyMaterialData *_get_sky_material_data(RID p_env);
 	SkyMaterialData *_get_flat_color_sky_material_data(RID p_env);
 
@@ -327,6 +341,9 @@ public:
 	~SkyRD();
 
 	void setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_size);
+	// Both are for after setup_sky.
+	void set_atmosphere(const Atmosphere &p_atmosphere, RID p_current_sky);
+	const SkyDirectionalLightData *get_first_light() const; // Null without lights, or when the shader does not use them.
 	void update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env, const Vector3 &p_global_pos, double p_time, float p_luminance_multiplier = 1.0, float p_brightness_multiplier = 1.0);
 	void update_res_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env, double p_time, float p_luminance_multiplier = 1.0, float p_brightness_multiplier = 1.0);
 	void draw_sky(RD::DrawListID p_draw_list, Ref<RenderSceneBuffersRD> p_render_buffers, RID p_env, RID p_fb, double p_time, float p_luminance_multiplier = 1.0, float p_brightness_multiplier = 1.0);
@@ -335,6 +352,9 @@ public:
 	void update_dirty_skys();
 
 	RID sky_get_material(RID p_sky) const;
+	bool sky_uses_atmosphere(RID p_sky) const;
+	// The value or default of a uniform, null when the shader does not have it.
+	Variant sky_get_material_param(RID p_sky, const StringName &p_param) const;
 	RID sky_get_radiance_texture_rd(RID p_sky) const;
 	float sky_get_baked_exposure(RID p_sky) const;
 

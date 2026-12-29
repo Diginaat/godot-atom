@@ -767,7 +767,15 @@ float henyey_greenstein(float cos_theta, float g) {
 }
 
 void sky() {
-	if (LIGHT0_ENABLED) {
+	if (ATMOSPHERE_ENABLED) {
+		// The renderer calculates the atmosphere from the uniforms above.
+		float disk_angle = LIGHT0_SIZE * sun_disk_scale;
+		float disk = smoothstep(cos(disk_angle), cos(disk_angle * 0.5), dot(EYEDIR, normalize(LIGHT0_DIRECTION)));
+		const float SUN_DISK_ENERGY = 10.0;
+		COLOR = ATMOSPHERE_COLOR + ATMOSPHERE_SUN_COLOR * disk * SUN_DISK_ENERGY;
+		%s
+		COLOR *= exposure;
+	} else if (LIGHT0_ENABLED) {
 		float zenith_angle = clamp( dot(UP, normalize(LIGHT0_DIRECTION)), -1.0, 1.0 );
 		float sun_energy = max(0.0, 0.757 * zenith_angle) * LIGHT0_ENERGY;
 		float sun_fade = 1.0 - clamp(1.0 - exp(LIGHT0_DIRECTION.y), 0.0, 1.0);
@@ -820,7 +828,7 @@ void sky() {
 	}
 }
 )",
-																		  p_use_debanding ? "render_mode use_debanding;" : "", p_use_night_sky ? "L0 += texture(night_sky, SKY_COORDS).xyz * extinction;" : "", p_use_night_sky ? "COLOR = texture(night_sky, SKY_COORDS).xyz;" : ""));
+																		  p_use_debanding ? "render_mode use_debanding;" : "", p_use_night_sky ? "COLOR += texture(night_sky, SKY_COORDS).xyz;" : "", p_use_night_sky ? "L0 += texture(night_sky, SKY_COORDS).xyz * extinction;" : "", p_use_night_sky ? "COLOR = texture(night_sky, SKY_COORDS).xyz;" : ""));
 	}
 }
 

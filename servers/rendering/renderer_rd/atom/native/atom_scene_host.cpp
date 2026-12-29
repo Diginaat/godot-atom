@@ -660,11 +660,12 @@ bool SceneHost::Init(RPI::Scene& scene, std::string& error)
     m_reflectionsFp = scene.GetFeatureProcessor<Render::SpecularReflectionsFeatureProcessorInterface>();
     m_probeFp = scene.GetFeatureProcessor<ProbeFp>();
     m_fogFp = scene.GetFeatureProcessor<Render::VolumetricFogFeatureProcessorInterface>();
+    m_atmosphereFp = scene.GetFeatureProcessor<Render::SkyAtmosphereFeatureProcessorInterface>();
     auto* postFp = scene.GetFeatureProcessor<Render::PostProcessFeatureProcessorInterface>();
     // The producer keeps its settings under the same id.
     m_postSettings = postFp ? postFp->GetOrCreateSettingsInterface(EntityId(1)) : nullptr;
     if (!m_meshFp || !m_skinFp || !m_directionalFp || !m_pointFp || !m_diskFp || !m_quadFp || !m_iblFp || !m_skyFp || !m_displayMapperFp || !m_reflectionsFp ||
-        !m_probeFp || !m_fogFp || !m_postSettings)
+        !m_probeFp || !m_fogFp || !m_atmosphereFp || !m_postSettings)
     {
         error = "a feature processor needed by the host scene is not available";
         return false;
@@ -2856,6 +2857,63 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
     return SPEED_ATOM_OK;
 }
 
+SpeedAtomStatus SceneHost::SetAtmosphere(const SpeedAtomSceneAtmosphere& atmosphere)
+{
+    Render::SkyAtmosphereSettings settings;
+    if (!atmosphere.enabled)
+    {
+        m_atmosphereFp->SetSettings(settings);
+        return SPEED_ATOM_OK;
+    }
+    const float values[] = { atmosphere.rayleigh_height, atmosphere.mie_height, atmosphere.mie_anisotropy, atmosphere.planet_radius,
+        atmosphere.atmosphere_height, atmosphere.ground_height, atmosphere.aerial_strength, atmosphere.aerial_energy, atmosphere.aerial_distance_scale };
+    if (!AllFinite(values, AZ_ARRAY_SIZE(values)) || !AllFinite(atmosphere.sun_direction, 3) || !AllFinite(atmosphere.sun_illuminance, 3) ||
+        !AllFinite(atmosphere.rayleigh, 3) || !AllFinite(atmosphere.mie, 3) || !AllFinite(atmosphere.mie_absorption, 3) ||
+        !AllFinite(atmosphere.ozone, 3) || !AllFinite(atmosphere.ground_albedo, 3) || atmosphere.rayleigh_height <= 0.0f ||
+        atmosphere.mie_height <= 0.0f || atmosphere.planet_radius <= 0.0f || atmosphere.atmosphere_height <= 0.0f)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid atmosphere description");
+    }
+    settings.m_enabled = true;
+    settings.m_sunDirection = ToAtom(atmosphere.sun_direction[0], atmosphere.sun_direction[1], atmosphere.sun_direction[2]);
+    settings.m_sunIlluminance = Vector3::CreateFromFloat3(atmosphere.sun_illuminance);
+    settings.m_rayleighScattering = Vector3::CreateFromFloat3(atmosphere.rayleigh);
+    settings.m_mieScattering = Vector3::CreateFromFloat3(atmosphere.mie);
+    settings.m_mieAbsorption = Vector3::CreateFromFloat3(atmosphere.mie_absorption);
+    settings.m_absorption = Vector3::CreateFromFloat3(atmosphere.ozone);
+    settings.m_groundAlbedo = Vector3::CreateFromFloat3(atmosphere.ground_albedo);
+    settings.m_rayleighHeight = atmosphere.rayleigh_height;
+    settings.m_mieHeight = atmosphere.mie_height;
+    settings.m_mieAnisotropy = atmosphere.mie_anisotropy;
+    settings.m_planetRadius = atmosphere.planet_radius;
+    settings.m_groundHeight = atmosphere.ground_height;
+    settings.m_atmosphereHeight = atmosphere.atmosphere_height;
+    settings.m_aerialStrength = atmosphere.aerial_strength;
+    settings.m_aerialEnergy = atmosphere.aerial_energy;
+    settings.m_aerialDepthFactor = atmosphere.aerial_distance_scale;
+    m_atmosphereFp->SetSettings(settings);
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::CreateAtmosphereImage(uint64_t& handle)
+{
+    using Atmosphere = Render::SkyAtmosphereFeatureProcessorInterface;
+    static_assert(Atmosphere::SkyViewWidth == SPEED_ATOM_ATMOSPHERE_WIDTH && Atmosphere::SkyViewHeight == SPEED_ATOM_ATMOSPHERE_HEIGHT);
+    constexpr RHI::Format format = RHI::Format::R16G16B16A16_FLOAT;
+    SharedImage image = CreateSharedImage("SpeedAtmosphere",
+        RHI::ImageDescriptor::Create2D(
+            RHI::ImageBindFlags::Color | RHI::ImageBindFlags::ShaderReadWrite, Atmosphere::SkyViewWidth, Atmosphere::SkyViewHeight, format),
+        RHI::ImageViewDescriptor::Create(format, 0, 0));
+    if (!image.image)
+    {
+        return Fail(SPEED_ATOM_SHARING_UNSUPPORTED, "cannot create the shared image of the atmosphere");
+    }
+    handle = image.handle.ForHost();
+    m_atmosphereFp->SetSkyViewImage(azrtti_cast<RPI::AttachmentImage*>(image.image.get()));
+    m_atmosphereImage = AZStd::move(image);
+    return SPEED_ATOM_OK;
+}
+
 SpeedAtomStatus SceneHost::SetVolumetricFog(const SpeedAtomSceneVolumetricFog& fog)
 {
     Render::VolumetricFogSettings settings;
@@ -3105,6 +3163,16 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post_effects_set(void* in
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_volumetric_fog_set(void* instance, const SpeedAtomSceneVolumetricFog* fog)
 {
     return Call(instance, 1, HasSize(fog), [&](SceneHost& host) { return host.SetVolumetricFog(*fog); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_atmosphere_set(void* instance, const SpeedAtomSceneAtmosphere* atmosphere)
+{
+    return Call(instance, 1, HasSize(atmosphere), [&](SceneHost& host) { return host.SetAtmosphere(*atmosphere); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_atmosphere_create_image(void* instance, uint64_t* handle)
+{
+    return Call(instance, 1, handle != nullptr, [&](SceneHost& host) { return host.CreateAtmosphereImage(*handle); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_sky_create(void* instance, SpeedAtomSceneSkyImages* images)

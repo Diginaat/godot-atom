@@ -339,6 +339,8 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	atom_scene->set_volumetric_fog(_get_volumetric_fog(p_render_data, environment));
 	if (atom_sky && environment.sky.is_valid()) {
 		atom_sky->draw(sky, p_render_data, environment, time, frame);
+	} else if (atom_sky) {
+		atom_sky->remove_atmosphere();
 	}
 
 	Ref<AtomViewport> viewport;

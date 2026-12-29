@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 18u
+#define SPEED_ATOM_SCENE_VERSION 19u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -443,6 +443,32 @@ typedef struct SpeedAtomSceneSkyImages {
     uint64_t diffuse_handle;    /* cosine weighted average radiance around the direction; one mip */
 } SpeedAtomSceneSkyImages;
 
+/* Size of the image of speed_atom_scene_atmosphere_create_image. */
+#define SPEED_ATOM_ATMOSPHERE_WIDTH 192u
+#define SPEED_ATOM_ATMOSPHERE_HEIGHT 108u
+
+/* The air around a planet. Colors are linear sRGB, coefficients are per kilometer. */
+typedef struct SpeedAtomSceneAtmosphere {
+    uint32_t struct_size;
+    uint32_t enabled;           /* 0: the other values are ignored */
+    float sun_direction[3];     /* towards the sun, in the host's world */
+    float sun_illuminance[3];   /* above the atmosphere */
+    float rayleigh[3];          /* scattering by the air */
+    float mie[3];               /* scattering by dust and water in the air */
+    float mie_absorption[3];
+    float ozone[3];             /* absorption */
+    float ground_albedo[3];
+    float rayleigh_height;      /* kilometers in which the density drops to 37%, > 0 */
+    float mie_height;
+    float mie_anisotropy;       /* -1..1 */
+    float planet_radius;        /* kilometers, > 0 */
+    float atmosphere_height;    /* kilometers, > 0 */
+    float ground_height;        /* of the planet in the host's world, meters */
+    float aerial_strength;      /* of the haze over objects, >= 0 */
+    float aerial_energy;        /* multiplies the light of that haze, >= 0 */
+    float aerial_distance_scale; /* > 1 makes objects look further away */
+} SpeedAtomSceneAtmosphere;
+
 enum SpeedAtomProbeAmbient {
     SPEED_ATOM_PROBE_AMBIENT_NONE = 0,   /* does not change the ambient light */
     SPEED_ATOM_PROBE_AMBIENT_IMAGE = 1,  /* the roughest mip of the image */
@@ -540,6 +566,13 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_post
 /* Applies to all viewports. There is no volumetric fog until the first call. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_volumetric_fog_set(
     void* instance, const SpeedAtomSceneVolumetricFog* fog);
+/* There is no atmosphere until the first call. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_atmosphere_set(
+    void* instance, const SpeedAtomSceneAtmosphere* atmosphere);
+/* Creates or replaces the R16G16B16A16_FLOAT image that every frame with an atmosphere fills with the light of the sky, before the
+ * ready fence of that frame. The host only reads it. The horizontal axis is the angle to the sun around the vertical axis, the vertical
+ * one goes from straight up through the horizon (in the middle) to straight down. The library keeps ownership of the handle. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_atmosphere_create_image(void* instance, uint64_t* handle);
 #define SPEED_ATOM_AA_TAA 0x1u  /* with sharpening */
 #define SPEED_ATOM_AA_SMAA 0x2u
 /* Applies to the following frames of one viewport. msaa_samples is 1, 2, 4 or 8; Atom has one number of samples for all

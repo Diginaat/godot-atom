@@ -41,6 +41,12 @@ project setting `rendering/atom/look` can use Godot's tonemappers and glow inste
 Environment has no effect, and of the glow only on/off, intensity, strength and threshold do. Brightness, contrast, saturation and
 color correction work with both.
 
+**The atmosphere:** a sky with a `PhysicalSkyMaterial` and a `DirectionalLight3D` gets a simulated atmosphere, with haze over objects far
+away. A sky shader can use it too: `ATMOSPHERE_ENABLED`, `ATMOSPHERE_COLOR` (the sky in this direction) and `ATMOSPHERE_SUN_COLOR`
+(sunlight after its way through the air). Put them inside `#ifdef ATMOSPHERE_AVAILABLE` for other versions of Godot. The shader's uniforms
+control it when they have these names: `rayleigh`, `rayleigh_color`, `mie`, `mie_color`, `mie_eccentricity`, `turbidity`,
+`ground_color`, `exposure`, and for the haze `aerial_perspective` and `aerial_distance_scale`.
+
 **Custom shaders:** a `ShaderMaterial` with a spatial shader works, and is lit by Atom. The first time, it is gray for a moment while
 it compiles in the background; after that it comes from the shader cache of the project.
 
