@@ -327,6 +327,9 @@
 			Adjusts the brightness of values before they are provided to the tonemapper. Higher [member tonemap_exposure] values result in a brighter image. See also [member tonemap_white].
 			[b]Note:[/b] Values provided to the tonemapper will also be multiplied by [code]2.0[/code] and [code]1.8[/code] for [constant TONE_MAPPER_FILMIC] and [constant TONE_MAPPER_ACES] respectively to produce a similar apparent brightness as [constant TONE_MAPPER_LINEAR].
 		</member>
+		<member name="tonemap_exposure_stops" type="float" setter="set_tonemap_exposure_stops" getter="get_tonemap_exposure_stops" default="0.0">
+			Adjusts [member tonemap_exposure] in stops, as on a camera. Each stop up makes the image twice as bright before tonemapping, and each stop down half as bright: [code]2.0[/code] multiplies [member tonemap_exposure] by 4, and [code]-2.0[/code] divides it by 4.
+		</member>
 		<member name="tonemap_mode" type="int" setter="set_tonemapper" getter="get_tonemapper" enum="Environment.ToneMapper" default="0">
 			The tonemapping mode to use. Tonemapping is the process that "converts" HDR values to be suitable for rendering on an LDR display. (Godot doesn't support rendering on HDR displays yet.)
 		</member>

@@ -2942,10 +2942,10 @@ index 032e7f38a5..b8d44b2e27 100644
      uint m_instanceId : SV_InstanceID;
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli
 new file mode 100644
-index 0000000000..dd72be28d5
+index 0000000000..7a0218ef0a
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,151 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -2970,6 +2970,8 @@ index 0000000000..dd72be28d5
 +#define GODOT_TONEMAP_AGX 4
 +// Not a curve of Godot: the ACES transforms of DisplayMapper.azsl, followed by the adjustments of Godot.
 +#define GODOT_TONEMAP_ATOM_ACES 5
++// Not a curve of Godot either: TonemapPiecewise.azsli.
++#define GODOT_TONEMAP_PIECEWISE 6
 +
 +float3 GodotTonemapReinhard(float3 color, float whiteSquared)
 +{
@@ -3094,6 +3096,50 @@ index 0000000000..dd72be28d5
 +{
 +    const float3 dither = frac(dot(float2(171.0, 231.0), pixel) / float3(103.0, 71.0, 97.0));
 +    return (dither - 0.5) / 255.0;
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapPiecewise.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapPiecewise.azsli
+new file mode 100644
+index 0000000000..9d139445ee
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PostProcessing/TonemapPiecewise.azsli
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++
++// A tone mapping curve of three pieces: a toe for the dark colors, a straight line, and a shoulder for the bright ones.
++// After "Filmic Tonemapping with Piecewise Power Curves" by John Hable (http://filmicworlds.com, CC0).
++
++#pragma once
++
++// parameters, from AtomScene::set_post_effects of the Godot Engine:
++//   [0]: end of the toe, start of the shoulder, ln of the height of the toe, power of the toe
++//   [1]: slope and offset of the line, 1 / width of the shoulder, its top
++//   [2]: ln of the height of the shoulder, its power, the brightness that becomes white, unused
++// The powers are relative to where the pieces start: a high shoulder power would lose too much precision otherwise.
++float3 PiecewiseCurve(float3 color, float4 parameters[3])
++{
++    const float smallest = 1.0e-7; // log needs a positive number
++    // All pieces are calculated for every color. The upper limits of 1 keep high powers finite outside their own piece.
++    color = clamp(color, 0.0, parameters[2].z);
++    const float3 toe = exp(parameters[0].z + parameters[0].w * log(clamp(color / parameters[0].x, smallest, 1.0)));
++    const float3 middle = parameters[1].x * color + parameters[1].y;
++    const float3 rest = 1.0 - (color - parameters[0].y) * parameters[1].z;
++    const float3 shoulder = parameters[1].w - exp(parameters[2].x + parameters[2].y * log(clamp(rest, smallest, 1.0)));
++    return lerp(lerp(toe, middle, step(parameters[0].x, color)), shoulder, step(parameters[0].y, color));
++}
++
++// color is ACEScg, before and after. Every channel has its own curve, so very bright colors become white, as with ACES.
++float3 TonemapPiecewise(float3 color, float4 parameters[3])
++{
++    const float3 luminanceWeights = float3(0.2722287, 0.6740818, 0.0536895); // of ACEScg
++    const float saturation = 0.96 * 0.93; // of the two transforms of ACES
++    color = PiecewiseCurve(color, parameters);
++    return lerp(dot(color, luminanceWeights), color, saturation);
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/ScreenSpace/GodotFog.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/ScreenSpace/GodotFog.azsli
 new file mode 100644
@@ -5148,18 +5194,19 @@ index b5741581f8..40b5de9290 100644
      // Clamp CoC
      cocGather = clamp(cocGather, -1.0f, 1.0f);
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl
-index 5bd96a446d..725371175e 100644
+index 5bd96a446d..4f9870b6b4 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/PostProcessing/OutputTransform.azsl
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,8 @@
  #include <Atom/Features/PostProcessing/PostProcessUtil.azsli>
  #include <Atom/Features/PostProcessing/Aces.azsli>
  #include <Atom/Features/PostProcessing/Tonemap.azsli>
 +#include <Atom/Features/PostProcessing/TonemapGodot.azsli>
++#include <Atom/Features/PostProcessing/TonemapPiecewise.azsli>
  #include <Atom/Features/PostProcessing/Shapers.azsli>
  #include <Atom/Features/ColorManagement/TransformColor.azsli>
  
-@@ -32,17 +33,39 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
+@@ -32,17 +34,39 @@ ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
          AddressW = Clamp;
      };
  
@@ -5182,7 +5229,7 @@ index 5bd96a446d..725371175e 100644
      float m_shaperScale;
 +
 +    // ToneMapperType::Godot; see GodotTonemapParameters
-+    float4 m_godotCurveParameters;
++    float4 m_godotCurveParameters[3]; // the curves of Godot only use the first
 +    float4 m_godotAdjustments; // brightness, contrast, saturation, unused
 +    uint m_godotCurve;
 +    uint m_godotFlags;
@@ -5200,7 +5247,7 @@ index 5bd96a446d..725371175e 100644
  // Option shader variable to select transfer function.
  option enum class TransferFunctionType {None, Gamma22, PerceptualQuantizer} o_transferFunctionType = TransferFunctionType::None;
  // Option to enable color grading
-@@ -61,6 +84,59 @@ float3 NormalizedToCinemaLimits(const float3 inputColor)
+@@ -61,6 +85,66 @@ float3 NormalizedToCinemaLimits(const float3 inputColor)
      return linearColor;
  }
  
@@ -5232,7 +5279,14 @@ index 5bd96a446d..725371175e 100644
 +    }
 +    else
 +    {
-+        color = GodotTonemap(AcesCg_To_LinearSrgb(color), PassSrg::m_godotCurve, PassSrg::m_godotCurveParameters);
++        if (PassSrg::m_godotCurve == GODOT_TONEMAP_PIECEWISE)
++        {
++            color = AcesCg_To_LinearSrgb(TonemapPiecewise(color, PassSrg::m_godotCurveParameters));
++        }
++        else
++        {
++            color = GodotTonemap(AcesCg_To_LinearSrgb(color), PassSrg::m_godotCurve, PassSrg::m_godotCurveParameters[0]);
++        }
 +        color = GodotLinearToSrgb(adjust ? color * PassSrg::m_godotAdjustments.x : color);
 +    }
 +    if (adjust)
@@ -5260,7 +5314,7 @@ index 5bd96a446d..725371175e 100644
  PSOutput MainPS(VSOutput IN)
  {
      PSOutput OUT;
-@@ -105,6 +181,9 @@ PSOutput MainPS(VSOutput IN)
+@@ -105,6 +189,9 @@ PSOutput MainPS(VSOutput IN)
          case ToneMapperType::PbrNeutral:
              color = TonemapPbrNeutral(AcesCg_To_LinearSrgb(color));
              break;
@@ -8257,7 +8311,7 @@ index 0000000000..10c415fb71
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..45621b3d3b 100644
+index 89be0f5315..9482e64647 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,10 @@ set(FILES
@@ -8324,15 +8378,16 @@ index 89be0f5315..45621b3d3b 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +388,7 @@ set(FILES
+@@ -366,6 +388,8 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
 +    ShaderLib/Atom/Features/PostProcessing/TonemapGodot.azsli
++    ShaderLib/Atom/Features/PostProcessing/TonemapPiecewise.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +447,8 @@ set(FILES
+@@ -424,6 +448,8 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -8341,7 +8396,7 @@ index 89be0f5315..45621b3d3b 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +525,8 @@ set(FILES
+@@ -500,6 +526,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -8350,7 +8405,7 @@ index 89be0f5315..45621b3d3b 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -598,6 +625,10 @@ set(FILES
+@@ -598,6 +626,10 @@ set(FILES
      Shaders/PostProcessing/MotionBlurTileFilter.azsl
      Shaders/PostProcessing/MotionBlurTileFilter.shader
      Shaders/PostProcessing/MSAAResolveCustom.azsl
@@ -8361,7 +8416,7 @@ index 89be0f5315..45621b3d3b 100644
      Shaders/PostProcessing/MSAAResolveCustom.shader
      Shaders/PostProcessing/MSAAResolveDepth.azsl
      Shaders/PostProcessing/MSAAResolveDepth.shader
-@@ -646,8 +677,15 @@ set(FILES
+@@ -646,8 +678,15 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -8377,7 +8432,7 @@ index 89be0f5315..45621b3d3b 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -682,6 +720,29 @@ set(FILES
+@@ -682,6 +721,29 @@ set(FILES
      Shaders/Reflections/ReflectionScreenSpaceTrace.shader
      Shaders/SceneMaterialSrg.azsl
      Shaders/SceneMaterialSrg.shader
@@ -8407,7 +8462,7 @@ index 89be0f5315..45621b3d3b 100644
      Shaders/ScreenSpace/DeferredFog.azsl
      Shaders/ScreenSpace/DeferredFog.shader
      Shaders/ScreenSpace/MobileDeferredFog.shader
-@@ -699,6 +760,8 @@ set(FILES
+@@ -699,6 +761,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -8441,7 +8496,7 @@ index b76cba25db..c2c9c0f0a7 100644
  
          enum class TransferFunctionType
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
-index 7012f8fd48..8472a790af 100644
+index 7012f8fd48..d228ec59bf 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
 +++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
 @@ -13,6 +13,7 @@
@@ -8460,8 +8515,8 @@ index 7012f8fd48..8472a790af 100644
 +        //! Changing them takes effect in the next frame that is rendered, without rebuilding passes.
 +        struct GodotTonemapParameters final
 +        {
-+            uint32_t m_curve = 0; //!< Godot's EnvironmentToneMapper; 0 is linear, 5 is Atom's own ACES.
-+            float m_curveParameters[4] = { 1.0f, 0.0f, 0.0f, 0.0f }; //!< Calculated by Godot; see TonemapGodot.azsli.
++            uint32_t m_curve = 0; //!< Godot's EnvironmentToneMapper; 0 is linear, 5 is Atom's own ACES, 6 is piecewise.
++            float m_curveParameters[12] = { 1.0f }; //!< Calculated by Godot; see TonemapGodot.azsli and TonemapPiecewise.azsli.
 +            bool m_adjustmentsEnabled = false; //!< For everything below except the dithering.
 +            float m_brightness = 1.0f;
 +            float m_contrast = 1.0f;
@@ -9131,10 +9186,10 @@ index 8b923eca52..b2af48804a 100644
  
              // Return true if it needs a separate ldr color grading pass
 diff --git a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp
-index 0e80ca7042..80892d6b0d 100644
+index 0e80ca7042..35e865eaa4 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.cpp
-@@ -83,10 +83,40 @@ namespace AZ
+@@ -83,10 +83,41 @@ namespace AZ
              CompileShaderVariant(m_shaderResourceGroup);
  
              m_shaderResourceGroup->SetConstant(m_shaderInputCinemaLimitsIndex, m_displayMapperParameters.m_cinemaLimits);
@@ -9156,7 +9211,8 @@ index 0e80ca7042..80892d6b0d 100644
 +            {
 +                flags |= parameters.m_colorCorrectionIsCurves ? 8 : 4;
 +            }
-+            m_shaderResourceGroup->SetConstant(m_godotCurveParametersIndex, Vector4::CreateFromFloat4(parameters.m_curveParameters));
++            m_shaderResourceGroup->SetConstantRaw(
++                m_godotCurveParametersIndex, parameters.m_curveParameters, sizeof(parameters.m_curveParameters));
 +            m_shaderResourceGroup->SetConstant(
 +                m_godotAdjustmentsIndex, Vector4(parameters.m_brightness, parameters.m_contrast, parameters.m_saturation, 0.0f));
 +            m_shaderResourceGroup->SetConstant(m_godotCurveIndex, parameters.m_curve);
@@ -9175,7 +9231,7 @@ index 0e80ca7042..80892d6b0d 100644
          void OutputTransformPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)
          {
              AZ_Assert(m_shaderResourceGroup != nullptr, "LookModificationPass %s has a null shader resource group when calling Execute.", GetPathName().GetCStr());
-@@ -145,6 +175,11 @@ namespace AZ
+@@ -145,6 +176,11 @@ namespace AZ
              }
          }
  
@@ -9187,7 +9243,7 @@ index 0e80ca7042..80892d6b0d 100644
          void OutputTransformPass::InitializeShaderVariant()
          {
              AZ_Assert(m_shader != nullptr, "OutputTransformPass %s has a null shader when calling InitializeShaderVariant.", GetPathName().GetCStr());
-@@ -159,7 +194,8 @@ namespace AZ
+@@ -159,7 +195,8 @@ namespace AZ
                                                                   AZ::Name("ToneMapperType::AgxGolden"),
                                                                   AZ::Name("ToneMapperType::AgxPunchy"),
                                                                   AZ::Name("ToneMapperType::AgxWarm"),
@@ -9197,7 +9253,7 @@ index 0e80ca7042..80892d6b0d 100644
              AZStd::vector<AZ::Name> transferFunctionVariationTypes = {
                  AZ::Name("TransferFunctionType::None"),
                  AZ::Name("TransferFunctionType::Gamma22"),
-@@ -228,6 +264,9 @@ namespace AZ
+@@ -228,6 +265,9 @@ namespace AZ
              case ToneMapperType::PbrNeutral:
                  shaderOption.SetValue(m_toneMapperShaderVariantOptionName, AZ::Name("ToneMapperType::PbrNeutral"));
                  break;

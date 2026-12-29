@@ -1834,6 +1834,57 @@ void AtomScene::_update_color_correction(RID p_texture, bool p_1d) {
 	}
 }
 
+// After "Filmic Tonemapping with Piecewise Power Curves" by John Hable (http://filmicworlds.com, CC0), without its gamma.
+void AtomPiecewiseCurve::get_parameters(float r_parameters[12]) const {
+	constexpr double middle_gray = 0.18;
+	constexpr double middle_gray_result = 0.10972; // About the same as with ACES.
+	constexpr double smallest = 1e-5; // Keeps the pieces from getting empty.
+	const double toe = CLAMP(double(toe_strength), 0.0, 0.99);
+	const double stops = CLAMP(double(shoulder_strength), 0.0, 8.0);
+	const double angle = CLAMP(double(shoulder_angle), 0.0, 1.0);
+
+	// The ends of the straight line, which has a slope of 1 here.
+	const double x0 = MAX(0.5 * Math::pow(CLAMP(double(toe_length), 0.0, 1.0), 2.2), smallest);
+	const double y0 = (1.0 - toe) * x0;
+	const double line = CLAMP((1.0 - double(shoulder_length)) * (1.0 - y0), smallest, 1.0 - y0 - smallest);
+	const double x1 = x0 + line;
+	const double y1 = y0 + line;
+	const double white = x0 + (1.0 - y0) + Math::pow(2.0, stops) - 1.0;
+
+	// The toe is a power of x, the shoulder one upside down from a point past white. Both continue the line smoothly.
+	const double toe_b = x0 / y0;
+	const double end_x = white * (1.0 + 2.0 * angle * stops);
+	const double end_y = 1.0 + 0.5 * angle * stops;
+	const double shoulder_b = (end_x - x1) / (end_y - y1);
+	const double at_white = end_y - (end_x > white ? (end_y - y1) * Math::pow((end_x - white) / (end_x - x1), shoulder_b) : 0.0);
+
+	// White becomes 1.
+	const double scale = 1.0 / at_white;
+
+	// Middle gray keeps its brightness, whatever the shape: find where the curve has it, and scale the scene to get there.
+	const double middle_y = middle_gray_result / scale;
+	double middle_x = x0 + middle_y - y0;
+	if (middle_y < y0) {
+		middle_x = x0 * Math::pow(middle_y / y0, 1.0 / toe_b);
+	} else if (middle_y > y1) {
+		middle_x = end_x - (end_x - x1) * Math::pow((end_y - middle_y) / (end_y - y1), 1.0 / shoulder_b);
+	}
+	const double scene_scale = middle_x / middle_gray;
+
+	r_parameters[0] = x0 / scene_scale;
+	r_parameters[1] = x1 / scene_scale;
+	r_parameters[2] = Math::log(y0 * scale);
+	r_parameters[3] = toe_b;
+	r_parameters[4] = scene_scale * scale;
+	r_parameters[5] = (y0 - x0) * scale;
+	r_parameters[6] = scene_scale / (end_x - x1);
+	r_parameters[7] = end_y * scale;
+	r_parameters[8] = Math::log((end_y - y1) * scale);
+	r_parameters[9] = shoulder_b;
+	r_parameters[10] = white / scene_scale;
+	r_parameters[11] = 0.0f;
+}
+
 void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 	if (!sync_lighting) {
 		return;
@@ -1845,9 +1896,16 @@ void AtomScene::set_post_effects(const AtomPostEffects &p_effects) {
 	description.struct_size = sizeof(description);
 	description.flags = (p_effects.adjustments ? SPEED_ATOM_POST_ADJUSTMENTS : 0) | (p_effects.debanding ? SPEED_ATOM_POST_DITHER : 0) |
 			(p_effects.color_correction_1d ? SPEED_ATOM_POST_CORRECTION_CURVES : 0);
-	description.tonemapper = p_effects.atom_look ? uint32_t(SPEED_ATOM_TONEMAP_ATOM_ACES) : uint32_t(p_effects.tone_mapper);
+	if (!p_effects.atom_look) {
+		description.tonemapper = p_effects.tone_mapper;
+		memcpy(description.curve, p_effects.curve, sizeof(p_effects.curve));
+	} else if (p_effects.piecewise) {
+		description.tonemapper = SPEED_ATOM_TONEMAP_PIECEWISE;
+		p_effects.piecewise_curve.get_parameters(description.curve);
+	} else {
+		description.tonemapper = SPEED_ATOM_TONEMAP_ATOM_ACES;
+	}
 	description.exposure = MAX(p_effects.exposure, 0.0f);
-	memcpy(description.curve, p_effects.curve, sizeof(description.curve));
 	description.brightness = p_effects.brightness;
 	description.contrast = p_effects.contrast;
 	description.saturation = p_effects.saturation;

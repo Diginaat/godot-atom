@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 21u
+#define SPEED_ATOM_SCENE_VERSION 22u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -299,7 +299,9 @@ enum SpeedAtomTonemapper {
     SPEED_ATOM_TONEMAP_ACES = 3,
     SPEED_ATOM_TONEMAP_AGX = 4,
     /* Atom's own ACES */
-    SPEED_ATOM_TONEMAP_ATOM_ACES = 5
+    SPEED_ATOM_TONEMAP_ATOM_ACES = 5,
+    /* A toe, a straight line and a shoulder; the parameters are explained in TonemapPiecewise.azsli */
+    SPEED_ATOM_TONEMAP_PIECEWISE = 6
 };
 
 #define SPEED_ATOM_POST_ADJUSTMENTS 0x1u /* use brightness, contrast, saturation and color_correction */
@@ -340,7 +342,7 @@ typedef struct SpeedAtomScenePostEffects {
     uint32_t flags;      /* SPEED_ATOM_POST_* */
     uint32_t tonemapper; /* SpeedAtomTonemapper */
     float exposure;      /* the scene is multiplied with this; not negative */
-    float curve[4];      /* parameters of the curve */
+    float curve[12];     /* parameters of the curve; those of Godot use the first 4 */
     float brightness;
     float contrast;
     float saturation;

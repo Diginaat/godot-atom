@@ -36,10 +36,14 @@ An exported game gets the `atom` folder next to it.
 it. It traces what is on screen and the collision shapes of what is not. Objects without collision shapes only count while they
 are visible, except glowing meshes. Glass and other transparent objects get the light of the surface behind them.
 
-**The look:** the picture has Atom's own colors (ACES), glow and ambient occlusion, so it has more contrast than Forward+. The
-project setting `rendering/atom/look` can use Godot's tonemappers and glow instead. With Atom's look, the tonemapper of the
-Environment has no effect, and of the glow only on/off, intensity, strength and threshold do. Brightness, contrast, saturation and
-color correction work with both.
+**The look:** the picture has Atom's own colors, glow and ambient occlusion, so it has more contrast than Forward+. The project
+setting `rendering/atom/look` can use Godot's tonemappers and glow instead. With Atom's look, the tonemapper of the Environment has
+no effect, and of the glow only on/off, intensity, strength and threshold do. Exposure, brightness, contrast, saturation and color
+correction work with both. `tonemap_exposure_stops` of the Environment makes the image up to 2 stops brighter or darker.
+
+**The tonemapper** of Atom's look is a piecewise curve that follows ACES, with a toe and a shoulder that can be adjusted:
+`rendering/atom/piecewise_toe_strength` and `_toe_length` for the shadows, and `_shoulder_strength` (in stops), `_shoulder_length` and
+`_shoulder_angle` for the highlights. `rendering/atom/tonemapper` can use Atom's original ACES instead. Changes are visible at once.
 
 **The atmosphere:** a sky with a `PhysicalSkyMaterial` and a `DirectionalLight3D` gets a simulated atmosphere, with haze over objects far
 away. A sky shader can use it too: `ATMOSPHERE_ENABLED`, `ATMOSPHERE_COLOR` (the sky in this direction) and `ATMOSPHERE_SUN_COLOR`

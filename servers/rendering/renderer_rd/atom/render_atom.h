@@ -48,7 +48,6 @@ class RenderAtom : public RenderForwardClustered {
 	RID scenario; // Of the viewport being rendered.
 	bool bridge_failed = false;
 	bool render_in_editor = false;
-	bool use_atom_look = true;
 	bool default_ssao = true;
 
 	bool _can_render(const Ref<RenderSceneBuffersRD> &p_render_buffers, RID p_reflection_probe, const Projection &p_projection, bool p_orthogonal, uint32_t p_visible_layers) const;

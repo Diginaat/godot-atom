@@ -42,6 +42,17 @@ class AtomProbes;
 struct AtomSceneApi;
 struct SpeedAtomSceneInstance;
 
+// The shape of Atom's piecewise tonemapper. The defaults follow Atom's ACES: gray differs at most 10 of 255 steps.
+struct AtomPiecewiseCurve {
+	float toe_strength = 0.385; // 0 for no toe, up to 1 for black shadows.
+	float toe_length = 0.766; // The part of the dark colors in the toe.
+	float shoulder_strength = 4.0; // Stops of extra light before colors are white.
+	float shoulder_length = 0.923; // The part of the bright colors in the shoulder.
+	float shoulder_angle = 0.632; // How steep the shoulder still is at white.
+
+	void get_parameters(float r_parameters[12]) const; // See TonemapPiecewise.azsli.
+};
+
 // The settings of an Environment and its viewport for the finished image.
 struct AtomPostEffects {
 	// Atom's own tonemapper, bloom and strength of ambient occlusion. The settings below scale them, but the type of tonemapper,
@@ -49,6 +60,8 @@ struct AtomPostEffects {
 	bool atom_look = true;
 	RSE::EnvironmentToneMapper tone_mapper = RSE::ENV_TONE_MAPPER_LINEAR;
 	float curve[4] = {}; // Its parameters.
+	bool piecewise = true; // Instead of ACES, for Atom's look.
+	AtomPiecewiseCurve piecewise_curve;
 	float exposure = 1.0;
 	bool adjustments = false;
 	float brightness = 1.0;

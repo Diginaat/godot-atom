@@ -718,7 +718,14 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "rendering/atom/sun_illuminance", PROPERTY_HINT_RANGE, "0.01,100,0.01,or_greater,suffix:lx"), 12.0);
 	GLOBAL_DEF_RST("rendering/atom/sun_direction", Vector3(-0.35, -0.56, 0.75));
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/sky_size", PROPERTY_HINT_RANGE, "128,4096,1,suffix:px"), 1024); // Of a cubemap face.
-	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/atom/look", PROPERTY_HINT_ENUM, "Atom,Forward+"), 0); // Tonemapper, glow and strength of SSAO.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/atom/look", PROPERTY_HINT_ENUM, "Atom,Forward+"), 0); // Tonemapper, glow and strength of SSAO.
+	// For Atom's look. The shape of the piecewise tonemapper is explained at AtomPiecewiseCurve.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/atom/tonemapper", PROPERTY_HINT_ENUM, "Piecewise,ACES"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_toe_strength", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.385);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_toe_length", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.766);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_shoulder_strength", PROPERTY_HINT_RANGE, "0,8,0.01"), 4.0); // In stops.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_shoulder_length", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.923);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_shoulder_angle", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.632);
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
 	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
 	GLOBAL_DEF_RST("rendering/atom/render_ahead", false);

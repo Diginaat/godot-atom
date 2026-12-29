@@ -101,7 +101,8 @@ namespace AZ
             {
                 flags |= parameters.m_colorCorrectionIsCurves ? 8 : 4;
             }
-            m_shaderResourceGroup->SetConstant(m_godotCurveParametersIndex, Vector4::CreateFromFloat4(parameters.m_curveParameters));
+            m_shaderResourceGroup->SetConstantRaw(
+                m_godotCurveParametersIndex, parameters.m_curveParameters, sizeof(parameters.m_curveParameters));
             m_shaderResourceGroup->SetConstant(
                 m_godotAdjustmentsIndex, Vector4(parameters.m_brightness, parameters.m_contrast, parameters.m_saturation, 0.0f));
             m_shaderResourceGroup->SetConstant(m_godotCurveIndex, parameters.m_curve);

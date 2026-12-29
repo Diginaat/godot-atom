@@ -2766,8 +2766,8 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
         effects.reflections_fade_in, effects.reflections_fade_out, effects.reflections_depth_tolerance };
     const bool glow = (effects.flags & SPEED_ATOM_POST_GLOW) != 0;
     const bool autoExposure = (effects.flags & SPEED_ATOM_POST_AUTO_EXPOSURE) != 0;
-    if (effects.tonemapper > SPEED_ATOM_TONEMAP_ATOM_ACES || effects.fog_mode > SPEED_ATOM_FOG_DEPTH || effects.dof_radius < 0.0f || !AllFinite(values, AZ_ARRAY_SIZE(values)) ||
-        effects.exposure < 0.0f || !AllFinite(effects.curve, 4) || !AllFinite(effects.glow_levels, SPEED_ATOM_GLOW_LEVELS) ||
+    if (effects.tonemapper > SPEED_ATOM_TONEMAP_PIECEWISE || effects.fog_mode > SPEED_ATOM_FOG_DEPTH || effects.dof_radius < 0.0f || !AllFinite(values, AZ_ARRAY_SIZE(values)) ||
+        effects.exposure < 0.0f || !AllFinite(effects.curve, AZ_ARRAY_SIZE(effects.curve)) || !AllFinite(effects.glow_levels, SPEED_ATOM_GLOW_LEVELS) ||
         effects.ambient_occlusion > SPEED_ATOM_AO_CUSTOM || effects.glow_blend_mode > SPEED_ATOM_GLOW_MIX ||
         (effects.ambient_occlusion == SPEED_ATOM_AO_CUSTOM && effects.ao_radius <= 0.0f) ||
         effects.reflections_fade_in < 0.0f || effects.reflections_fade_out < 0.0f ||
@@ -2788,9 +2788,10 @@ SpeedAtomStatus SceneHost::SetPostEffects(const SpeedAtomScenePostEffects& effec
     Render::DisplayMapperConfigurationDescriptor configuration;
     // This type also has Atom's ACES. The type Aces has no adjustments.
     configuration.m_operationType = Render::DisplayMapperOperationType::Godot;
-    static_assert(SPEED_ATOM_TONEMAP_ATOM_ACES == 5, "has to match GODOT_TONEMAP_ATOM_ACES of TonemapGodot.azsli");
+    static_assert(SPEED_ATOM_TONEMAP_ATOM_ACES == 5 && SPEED_ATOM_TONEMAP_PIECEWISE == 6, "have to match GODOT_TONEMAP_* of TonemapGodot.azsli");
     Render::GodotTonemapParameters& parameters = configuration.m_godotTonemapParameters;
     parameters.m_curve = effects.tonemapper;
+    static_assert(sizeof(parameters.m_curveParameters) == sizeof(effects.curve));
     std::memcpy(parameters.m_curveParameters, effects.curve, sizeof(effects.curve));
     parameters.m_adjustmentsEnabled = (effects.flags & SPEED_ATOM_POST_ADJUSTMENTS) != 0;
     parameters.m_brightness = effects.brightness;

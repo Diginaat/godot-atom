@@ -224,6 +224,15 @@ float Environment::get_tonemap_exposure() const {
 	return tonemap_exposure;
 }
 
+void Environment::set_tonemap_exposure_stops(float p_stops) {
+	tonemap_exposure_stops = p_stops;
+	_update_tonemap();
+}
+
+float Environment::get_tonemap_exposure_stops() const {
+	return tonemap_exposure_stops;
+}
+
 void Environment::set_tonemap_white(float p_white) {
 	tonemap_white = p_white;
 	_update_tonemap();
@@ -255,7 +264,7 @@ void Environment::_update_tonemap() {
 	RS::get_singleton()->environment_set_tonemap(
 			environment,
 			RSE::EnvironmentToneMapper(tone_mapper),
-			tonemap_exposure,
+			tonemap_exposure * Math::pow(2.0f, tonemap_exposure_stops),
 			tone_mapper == TONE_MAPPER_AGX ? tonemap_agx_white : tonemap_white);
 }
 
@@ -1304,6 +1313,8 @@ void Environment::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_tonemapper"), &Environment::get_tonemapper);
 	ClassDB::bind_method(D_METHOD("set_tonemap_exposure", "exposure"), &Environment::set_tonemap_exposure);
 	ClassDB::bind_method(D_METHOD("get_tonemap_exposure"), &Environment::get_tonemap_exposure);
+	ClassDB::bind_method(D_METHOD("set_tonemap_exposure_stops", "stops"), &Environment::set_tonemap_exposure_stops);
+	ClassDB::bind_method(D_METHOD("get_tonemap_exposure_stops"), &Environment::get_tonemap_exposure_stops);
 	ClassDB::bind_method(D_METHOD("set_tonemap_white", "white"), &Environment::set_tonemap_white);
 	ClassDB::bind_method(D_METHOD("get_tonemap_white"), &Environment::get_tonemap_white);
 	ClassDB::bind_method(D_METHOD("set_tonemap_agx_white", "white"), &Environment::set_tonemap_agx_white);
@@ -1314,6 +1325,7 @@ void Environment::_bind_methods() {
 	ADD_GROUP("Tonemap", "tonemap_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "tonemap_mode", PROPERTY_HINT_ENUM, "Linear,Reinhard,Filmic,ACES,AgX"), "set_tonemapper", "get_tonemapper");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_exposure", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_tonemap_exposure", "get_tonemap_exposure");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_exposure_stops", PROPERTY_HINT_RANGE, "-2,2,0.01"), "set_tonemap_exposure_stops", "get_tonemap_exposure_stops");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_white", PROPERTY_HINT_RANGE, "1,16,0.01,or_greater"), "set_tonemap_white", "get_tonemap_white");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_agx_white", PROPERTY_HINT_RANGE, "2,16.5,0.01,or_greater"), "set_tonemap_agx_white", "get_tonemap_agx_white");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_agx_contrast", PROPERTY_HINT_RANGE, "1.0,2.0,0.01,or_greater"), "set_tonemap_agx_contrast", "get_tonemap_agx_contrast");

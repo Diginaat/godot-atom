@@ -122,7 +122,14 @@ AtomEnvironment RenderAtom::_get_environment(RID p_environment, const Color &p_c
 
 AtomPostEffects RenderAtom::_get_post_effects(RID p_environment, RID p_camera_attributes, bool p_debanding, float p_z_far) const {
 	AtomPostEffects result;
-	result.atom_look = use_atom_look;
+	// Read every frame, so that changes are visible at once.
+	result.atom_look = GLOBAL_GET_CACHED(int, "rendering/atom/look") == 0;
+	result.piecewise = GLOBAL_GET_CACHED(int, "rendering/atom/tonemapper") == 0;
+	result.piecewise_curve.toe_strength = GLOBAL_GET_CACHED(float, "rendering/atom/piecewise_toe_strength");
+	result.piecewise_curve.toe_length = GLOBAL_GET_CACHED(float, "rendering/atom/piecewise_toe_length");
+	result.piecewise_curve.shoulder_strength = GLOBAL_GET_CACHED(float, "rendering/atom/piecewise_shoulder_strength");
+	result.piecewise_curve.shoulder_length = GLOBAL_GET_CACHED(float, "rendering/atom/piecewise_shoulder_length");
+	result.piecewise_curve.shoulder_angle = GLOBAL_GET_CACHED(float, "rendering/atom/piecewise_shoulder_angle");
 	result.debanding = p_debanding;
 	result.default_ssao = default_ssao;
 	if (p_camera_attributes.is_valid() && RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_camera_attributes)) {
@@ -434,7 +441,6 @@ void RenderAtom::instance_moved(RID p_instance) {
 
 RenderAtom::RenderAtom() {
 	render_in_editor = GLOBAL_GET("rendering/atom/render_in_editor");
-	use_atom_look = int(GLOBAL_GET("rendering/atom/look")) == 0;
 	default_ssao = GLOBAL_GET("rendering/atom/default_ambient_occlusion");
 	RendererRD::MeshStorage::get_singleton()->keep_multimesh_buffers = true;
 	RendererRD::MeshStorage::get_singleton()->keep_surface_data = true;
