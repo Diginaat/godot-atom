@@ -81,6 +81,10 @@ Atom uses Godot's D3D12 device, so that the GPU can work for both at the same ti
 queue beside Atom's next frame. `rendering/atom/indirect_light_on_compute_queue` can switch that off. It is always off with
 reflections of probes, debug views, or the profiler of the GPU, and with drivers that have no enhanced barriers.
 
+Textures are used where Godot has them in video memory, without copies. Only a few kinds still need a copy of their own: a metallic texture
+together with a metallic value between 0 and 1, a colored texture of which the average is used for roughness or metallic, and color
+textures in shades of gray (`L8`, `LA8`).
+
 ## What does not work yet
 
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.

@@ -81,6 +81,8 @@ class AtomBridge : public RefCounted {
 
 	AtomBridgeData *data = nullptr;
 
+	bool _signal_textures();
+
 public:
 	static void register_project_settings();
 
@@ -89,6 +91,8 @@ public:
 
 	// Blocks until the frame that is being rendered in the background is done. Needed before any call into the library.
 	void wait_idle();
+	// Hands everything Godot recorded to the GPU, and makes the next frame of Atom wait for it.
+	bool submit_textures();
 
 	void *get_instance() const;
 	void *get_symbol(const char *p_name) const;

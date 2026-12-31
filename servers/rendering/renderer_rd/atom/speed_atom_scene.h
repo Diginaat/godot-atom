@@ -53,7 +53,21 @@ enum SpeedAtomTextureFormat {
     SPEED_ATOM_TEXTURE_BC7_SRGB = 9,
     SPEED_ATOM_TEXTURE_RGBA16F = 10,
     SPEED_ATOM_TEXTURE_R32F = 11,
-    SPEED_ATOM_TEXTURE_RGBA32F = 12
+    SPEED_ATOM_TEXTURE_RGBA32F = 12,
+    /* Only for speed_atom_scene_texture_set_host. */
+    SPEED_ATOM_TEXTURE_RG8 = 13,
+    SPEED_ATOM_TEXTURE_BC2 = 14,
+    SPEED_ATOM_TEXTURE_BC2_SRGB = 15,
+    SPEED_ATOM_TEXTURE_BC4 = 16,
+    SPEED_ATOM_TEXTURE_BC5 = 17,
+    SPEED_ATOM_TEXTURE_BC6H_UF = 18,
+    SPEED_ATOM_TEXTURE_BC6H_SF = 19,
+    SPEED_ATOM_TEXTURE_R16F = 20,
+    SPEED_ATOM_TEXTURE_RG16F = 21,
+    SPEED_ATOM_TEXTURE_RG32F = 22,
+    SPEED_ATOM_TEXTURE_R16 = 23,
+    SPEED_ATOM_TEXTURE_RG16 = 24,
+    SPEED_ATOM_TEXTURE_RGBA16 = 25
 };
 
 enum SpeedAtomTextureKind {
@@ -77,6 +91,31 @@ typedef struct SpeedAtomSceneTexture {
     uint32_t kind;     /* SpeedAtomTextureKind */
     uint32_t reserved; /* 0 */
 } SpeedAtomSceneTexture;
+
+/* What a channel of a texture reads. */
+enum SpeedAtomTextureChannel {
+    SPEED_ATOM_CHANNEL_R = 0,
+    SPEED_ATOM_CHANNEL_G = 1,
+    SPEED_ATOM_CHANNEL_B = 2,
+    SPEED_ATOM_CHANNEL_A = 3,
+    SPEED_ATOM_CHANNEL_ZERO = 4,
+    SPEED_ATOM_CHANNEL_ONE = 5
+};
+
+/* A texture of the host itself, on the device that Atom shares with it. */
+typedef struct SpeedAtomSceneHostTexture {
+    uint32_t struct_size;
+    uint32_t format; /* SpeedAtomTextureFormat */
+    uint32_t width;  /* 1..16384 */
+    uint32_t height;
+    uint32_t mip_count;
+    uint32_t depth; /* layers of an array or slices of a 3D texture: 1..2048. Else 0 */
+    uint32_t kind;  /* SpeedAtomTextureKind */
+    uint32_t channels[4]; /* SpeedAtomTextureChannel */
+    uint32_t reserved;    /* 0 */
+    void* resource;       /* ID3D12Resource */
+    void* memory;         /* D3D12MA::Allocation */
+} SpeedAtomSceneHostTexture;
 
 enum SpeedAtomOpacityMode {
     SPEED_ATOM_OPACITY_OPAQUE = 0,
@@ -575,6 +614,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_envi
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(
     void* instance, uint64_t id, const SpeedAtomSceneTexture* texture);
+/* Atom reads the texture of the host without a copy, and keeps its memory alive for as long as it needs that. Every frame that can use it
+ * has to find it readable for shaders: see speed_atom_scene_images_written. Normal maps are unsigned here, and have G, R, ONE, ONE as channels. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set_host(
+    void* instance, uint64_t id, const SpeedAtomSceneHostTexture* texture);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_remove(void* instance, uint64_t id);
 /* Creates a 2D texture with one mip that the host writes itself, in one of the formats with an F. The handle stays valid
  * until the next call of this function. See speed_atom_scene_image_fence for when the host may write. */

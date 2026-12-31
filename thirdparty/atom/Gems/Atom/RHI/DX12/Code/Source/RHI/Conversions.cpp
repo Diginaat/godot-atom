@@ -441,7 +441,8 @@ namespace AZ
             const RHI::ImageDescriptor& imageDescriptor = image.GetDescriptor();
 
             shaderResourceView = {};
-            shaderResourceView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            const auto& channels = image.GetChannels();
+            shaderResourceView.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(channels[0], channels[1], channels[2], channels[3]);
             shaderResourceView.Format = GetSRVFormat(ConvertImageViewFormat(image, imageViewDescriptor));
 
             const bool bIsArray = imageDescriptor.m_arraySize > 1 || imageViewDescriptor.m_isArray;;

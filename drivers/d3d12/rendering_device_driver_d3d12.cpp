@@ -1908,6 +1908,11 @@ uint64_t RenderingDeviceDriverD3D12::texture_get_allocation_size(TextureID p_tex
 	return tex_info->owner_info.allocation ? tex_info->owner_info.allocation->GetSize() : 0;
 }
 
+uint64_t RenderingDeviceDriverD3D12::texture_get_native_memory(TextureID p_texture) {
+	const TextureInfo *tex_info = (const TextureInfo *)p_texture.id;
+	return (uint64_t)tex_info->owner_info.allocation.Get();
+}
+
 void RenderingDeviceDriverD3D12::texture_get_copyable_layout(TextureID p_texture, const TextureSubresource &p_subresource, TextureCopyableLayout *r_layout) {
 	TextureInfo *tex_info = (TextureInfo *)p_texture.id;
 

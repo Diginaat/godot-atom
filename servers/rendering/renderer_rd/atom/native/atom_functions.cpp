@@ -27,6 +27,7 @@ extern "C" void* speed_atom_find_function(const char* name)
         ATOM_FUNCTION(speed_atom_scene_world_select),
         ATOM_FUNCTION(speed_atom_scene_environment_select),
         ATOM_FUNCTION(speed_atom_scene_texture_set),
+        ATOM_FUNCTION(speed_atom_scene_texture_set_host),
         ATOM_FUNCTION(speed_atom_scene_texture_remove),
         ATOM_FUNCTION(speed_atom_scene_texture_create_shared),
         ATOM_FUNCTION(speed_atom_scene_shader_set),

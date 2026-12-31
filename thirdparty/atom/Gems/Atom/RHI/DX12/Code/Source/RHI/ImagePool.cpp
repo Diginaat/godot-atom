@@ -248,6 +248,13 @@ namespace AZ
             AZStd::vector<D3D12_RESOURCE_TRANSITION_BARRIER> m_epilogueBarriers;
         };
 
+        static thread_local const ImagePool::HostImage* s_hostImage = nullptr;
+
+        void ImagePool::SetHostImage(const HostImage* hostImage)
+        {
+            s_hostImage = hostImage;
+        }
+
         RHI::Ptr<ImagePool> ImagePool::Create()
         {
             return aznew ImagePool();
@@ -283,6 +290,17 @@ namespace AZ
                     AZ_Error("ImagePool", false, "Shareable image requested with unsupported descriptor: %s", reason.c_str());
                     return RHI::ResultCode::InvalidArgument;
                 }
+            }
+
+            if (s_hostImage)
+            {
+                // Released together with the image, after the last frame that uses it.
+                s_hostImage->m_allocation->AddRef();
+                image->m_memoryView = MemoryView(s_hostImage->m_allocation, s_hostImage->m_resource, 0, 0, 0, MemoryViewType::Image);
+                image->m_channels = s_hostImage->m_channels;
+                image->GenerateSubresourceLayouts();
+                image->m_streamedMipLevel = image->GetResidentMipLevel();
+                return RHI::ResultCode::Success;
             }
 
             D3D12_RESOURCE_ALLOCATION_INFO allocationInfo;

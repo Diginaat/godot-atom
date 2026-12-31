@@ -35,6 +35,7 @@
 #include <RHI/CommandQueueContext.h>
 #include <RHI/Device.h>
 #include <RHI/Image.h>
+#include <RHI/ImagePool.h>
 
 #include <cmath>
 #include <cstdarg>
@@ -150,6 +151,19 @@ namespace
         case SPEED_ATOM_TEXTURE_RGBA16F: return RHI::Format::R16G16B16A16_FLOAT;
         case SPEED_ATOM_TEXTURE_R32F: return RHI::Format::R32_FLOAT;
         case SPEED_ATOM_TEXTURE_RGBA32F: return RHI::Format::R32G32B32A32_FLOAT;
+        case SPEED_ATOM_TEXTURE_RG8: return RHI::Format::R8G8_UNORM;
+        case SPEED_ATOM_TEXTURE_BC2: return RHI::Format::BC2_UNORM;
+        case SPEED_ATOM_TEXTURE_BC2_SRGB: return RHI::Format::BC2_UNORM_SRGB;
+        case SPEED_ATOM_TEXTURE_BC4: return RHI::Format::BC4_UNORM;
+        case SPEED_ATOM_TEXTURE_BC5: return RHI::Format::BC5_UNORM;
+        case SPEED_ATOM_TEXTURE_BC6H_UF: return RHI::Format::BC6H_UF16;
+        case SPEED_ATOM_TEXTURE_BC6H_SF: return RHI::Format::BC6H_SF16;
+        case SPEED_ATOM_TEXTURE_R16F: return RHI::Format::R16_FLOAT;
+        case SPEED_ATOM_TEXTURE_RG16F: return RHI::Format::R16G16_FLOAT;
+        case SPEED_ATOM_TEXTURE_RG32F: return RHI::Format::R32G32_FLOAT;
+        case SPEED_ATOM_TEXTURE_R16: return RHI::Format::R16_UNORM;
+        case SPEED_ATOM_TEXTURE_RG16: return RHI::Format::R16G16_UNORM;
+        case SPEED_ATOM_TEXTURE_RGBA16: return RHI::Format::R16G16B16A16_UNORM;
         default: return RHI::Format::Unknown;
         }
     }
@@ -897,7 +911,7 @@ void SceneHost::SetShadowCamera(const ::Camera::Configuration& configuration, co
 SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& texture)
 {
     const RHI::Format format = ToFormat(texture.format);
-    if (format == RHI::Format::Unknown || !texture.data || texture.width == 0 || texture.height == 0 ||
+    if (format == RHI::Format::Unknown || texture.format > SPEED_ATOM_TEXTURE_RGBA32F || !texture.data || texture.width == 0 || texture.height == 0 ||
         texture.width > kMaxTextureSize || texture.height > kMaxTextureSize)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid texture description");
@@ -937,6 +951,56 @@ SpeedAtomStatus SceneHost::SetTexture(uint64_t id, const SpeedAtomSceneTexture& 
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "cannot create a %ux%u texture of format %u from %llu bytes", texture.width, texture.height,
             texture.format, static_cast<unsigned long long>(texture.data_size));
+    }
+    m_assets->textures[id] = image;
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::SetHostTexture(uint64_t id, const SpeedAtomSceneHostTexture& texture)
+{
+    const RHI::Format format = ToFormat(texture.format);
+    const bool is3D = texture.kind == SPEED_ATOM_TEXTURE_KIND_3D;
+    const bool isArray = texture.kind == SPEED_ATOM_TEXTURE_KIND_ARRAY;
+    const bool isCube = texture.kind == SPEED_ATOM_TEXTURE_KIND_CUBE;
+    bool valid = format != RHI::Format::Unknown && texture.resource && texture.memory && texture.width > 0 && texture.height > 0 &&
+        texture.width <= kMaxTextureSize && texture.height <= kMaxTextureSize && texture.mip_count > 0 &&
+        texture.mip_count <= RHI::Limits::Image::MipCountMax && texture.kind <= SPEED_ATOM_TEXTURE_KIND_CUBE && texture.reserved == 0 &&
+        texture.depth <= kMaxTextureSize3D && (texture.depth != 0) == (is3D || isArray) && (!isCube || texture.width == texture.height);
+    DX12::ImagePool::HostImage hostImage;
+    for (uint32_t i = 0; i < 4; ++i)
+    {
+        valid = valid && texture.channels[i] <= SPEED_ATOM_CHANNEL_ONE;
+        hostImage.m_channels[i] = texture.channels[i];
+    }
+    if (!valid)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid texture of the host (format %u, %ux%u, %u mips, kind %u)", texture.format, texture.width,
+            texture.height, texture.mip_count, texture.kind);
+    }
+    hostImage.m_resource = static_cast<ID3D12Resource*>(texture.resource);
+    hostImage.m_allocation = static_cast<D3D12MA::Allocation*>(texture.memory);
+
+    RPI::CreateAttachmentImageRequest request;
+    request.m_imageName = Name("SpeedHostTexture");
+    request.m_imagePool = RPI::ImageSystemInterface::Get()->GetSystemAttachmentPool().get();
+    request.m_imageDescriptor = is3D
+        ? RHI::ImageDescriptor::Create3D(RHI::ImageBindFlags::ShaderRead, texture.width, texture.height, texture.depth, format)
+        : (isCube ? RHI::ImageDescriptor::CreateCubemap(RHI::ImageBindFlags::ShaderRead, texture.width, format)
+                  : RHI::ImageDescriptor::Create2D(RHI::ImageBindFlags::ShaderRead, texture.width, texture.height, format));
+    if (isArray)
+    {
+        request.m_imageDescriptor.m_arraySize = static_cast<uint16_t>(texture.depth);
+    }
+    request.m_imageDescriptor.m_mipLevels = static_cast<uint16_t>(texture.mip_count);
+    RHI::ImageViewDescriptor view = isCube ? RHI::ImageViewDescriptor::CreateCubemap() : RHI::ImageViewDescriptor{};
+    view.m_isArray = isArray ? 1 : view.m_isArray; // also with a single layer
+    request.m_imageViewDescriptor = &view;
+    DX12::ImagePool::SetHostImage(&hostImage);
+    const Data::Instance<RPI::AttachmentImage> image = RPI::AttachmentImage::Create(request);
+    DX12::ImagePool::SetHostImage(nullptr);
+    if (!image)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "cannot use a texture of the host (format %u, %ux%u)", texture.format, texture.width, texture.height);
     }
     m_assets->textures[id] = image;
     return SPEED_ATOM_OK;
@@ -3435,6 +3499,11 @@ uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(void)
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set(void* instance, uint64_t id, const SpeedAtomSceneTexture* texture)
 {
     return Call(instance, id, HasSize(texture), [&](SceneHost& host) { return host.SetTexture(id, *texture); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_set_host(void* instance, uint64_t id, const SpeedAtomSceneHostTexture* texture)
+{
+    return Call(instance, id, HasSize(texture), [&](SceneHost& host) { return host.SetHostTexture(id, *texture); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_texture_create_shared(

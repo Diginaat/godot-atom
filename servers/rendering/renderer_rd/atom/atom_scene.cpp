@@ -34,6 +34,7 @@
 #include "core/io/image.h"
 #include "core/io/marshalls.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/os.h"
 #include "servers/rendering/renderer_rd/atom/atom_probes.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
@@ -71,6 +72,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_world_select) world_select = nullptr;
 	decltype(&speed_atom_scene_environment_select) environment_select = nullptr;
 	decltype(&speed_atom_scene_texture_set) texture_set = nullptr;
+	decltype(&speed_atom_scene_texture_set_host) texture_set_host = nullptr;
 	decltype(&speed_atom_scene_texture_remove) texture_remove = nullptr;
 	decltype(&speed_atom_scene_texture_create_shared) texture_create_shared = nullptr;
 	decltype(&speed_atom_scene_shader_set) shader_set = nullptr;
@@ -134,6 +136,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->world_select, "speed_atom_scene_world_select") ||
 			!_load(p_bridge, api->environment_select, "speed_atom_scene_environment_select") ||
 			!_load(p_bridge, api->texture_set, "speed_atom_scene_texture_set") ||
+			!_load(p_bridge, api->texture_set_host, "speed_atom_scene_texture_set_host") ||
 			!_load(p_bridge, api->texture_remove, "speed_atom_scene_texture_remove") ||
 			!_load(p_bridge, api->texture_create_shared, "speed_atom_scene_texture_create_shared") ||
 			!_load(p_bridge, api->shader_set, "speed_atom_scene_shader_set") ||
@@ -616,7 +619,10 @@ uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float
 		return textures[key] = _create_live_texture(key);
 	}
 
-	uint64_t id = 0;
+	uint64_t id = _use_host_texture(key);
+	if (id != 0) {
+		return textures[key] = id;
+	}
 	const uint32_t kind = _get_texture_kind(texture);
 	if (kind != SPEED_ATOM_TEXTURE_KIND_2D) {
 		Vector<uint8_t> data;
@@ -652,6 +658,153 @@ uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float
 	}
 	textures[key] = id;
 	return id;
+}
+
+// Returns the format in Atom, or UINT32_MAX for one that has to be converted.
+static uint32_t _get_host_format(RD::DataFormat p_format) {
+	switch (p_format) {
+		case RD::DATA_FORMAT_R8_UNORM:
+			return SPEED_ATOM_TEXTURE_R8;
+		case RD::DATA_FORMAT_R8G8_UNORM:
+			return SPEED_ATOM_TEXTURE_RG8;
+		case RD::DATA_FORMAT_R8G8B8A8_UNORM:
+			return SPEED_ATOM_TEXTURE_RGBA8;
+		case RD::DATA_FORMAT_R8G8B8A8_SRGB:
+			return SPEED_ATOM_TEXTURE_RGBA8_SRGB;
+		case RD::DATA_FORMAT_BC1_RGB_UNORM_BLOCK:
+		case RD::DATA_FORMAT_BC1_RGBA_UNORM_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC1;
+		case RD::DATA_FORMAT_BC1_RGB_SRGB_BLOCK:
+		case RD::DATA_FORMAT_BC1_RGBA_SRGB_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC1_SRGB;
+		case RD::DATA_FORMAT_BC2_UNORM_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC2;
+		case RD::DATA_FORMAT_BC2_SRGB_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC2_SRGB;
+		case RD::DATA_FORMAT_BC3_UNORM_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC3;
+		case RD::DATA_FORMAT_BC3_SRGB_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC3_SRGB;
+		case RD::DATA_FORMAT_BC4_UNORM_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC4;
+		case RD::DATA_FORMAT_BC5_UNORM_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC5;
+		case RD::DATA_FORMAT_BC6H_UFLOAT_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC6H_UF;
+		case RD::DATA_FORMAT_BC6H_SFLOAT_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC6H_SF;
+		case RD::DATA_FORMAT_BC7_UNORM_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC7;
+		case RD::DATA_FORMAT_BC7_SRGB_BLOCK:
+			return SPEED_ATOM_TEXTURE_BC7_SRGB;
+		case RD::DATA_FORMAT_R16_SFLOAT:
+			return SPEED_ATOM_TEXTURE_R16F;
+		case RD::DATA_FORMAT_R16G16_SFLOAT:
+			return SPEED_ATOM_TEXTURE_RG16F;
+		case RD::DATA_FORMAT_R16G16B16A16_SFLOAT:
+			return SPEED_ATOM_TEXTURE_RGBA16F;
+		case RD::DATA_FORMAT_R32_SFLOAT:
+			return SPEED_ATOM_TEXTURE_R32F;
+		case RD::DATA_FORMAT_R32G32_SFLOAT:
+			return SPEED_ATOM_TEXTURE_RG32F;
+		case RD::DATA_FORMAT_R32G32B32A32_SFLOAT:
+			return SPEED_ATOM_TEXTURE_RGBA32F;
+		case RD::DATA_FORMAT_R16_UNORM:
+			return SPEED_ATOM_TEXTURE_R16;
+		case RD::DATA_FORMAT_R16G16_UNORM:
+			return SPEED_ATOM_TEXTURE_RG16;
+		case RD::DATA_FORMAT_R16G16B16A16_UNORM:
+			return SPEED_ATOM_TEXTURE_RGBA16;
+		default:
+			return UINT32_MAX;
+	}
+}
+
+static bool _is_float_format(uint32_t p_format) {
+	return (p_format >= SPEED_ATOM_TEXTURE_RGBA16F && p_format <= SPEED_ATOM_TEXTURE_RGBA32F) || (p_format >= SPEED_ATOM_TEXTURE_BC6H_UF && p_format <= SPEED_ATOM_TEXTURE_RG32F);
+}
+
+// Lets Atom read Godot's own texture. Returns 0 when it needs a version with other values.
+uint64_t AtomScene::_use_host_texture(const TextureKey &p_key) {
+	static const bool disabled = OS::get_singleton()->has_environment("SPEED_ATOM_COPY_TEXTURES"); // To compare.
+	if (disabled) {
+		return 0;
+	}
+	TextureStorage::TextureLayout layout;
+	const uint32_t kind = _get_texture_kind(p_key.texture);
+	if (kind == UINT32_MAX || !TextureStorage::get_singleton()->texture_get_layout(p_key.texture, layout)) {
+		return 0;
+	}
+	SpeedAtomSceneHostTexture description = {};
+	description.struct_size = sizeof(description);
+	const bool has_srgb = p_key.use == TEXTURE_COLOR && layout.rd_format_srgb != RD::DATA_FORMAT_MAX;
+	description.format = _get_host_format(has_srgb ? layout.rd_format_srgb : layout.rd_format);
+	// Godot has no sRGB version of formats such as LA8, but their colors still are.
+	if (description.format == UINT32_MAX || (p_key.use == TEXTURE_COLOR && !has_srgb && !_is_float_format(description.format))) {
+		return 0;
+	}
+
+	const RD::TextureSwizzle swizzles[4] = { layout.rd_view.swizzle_r, layout.rd_view.swizzle_g, layout.rd_view.swizzle_b, layout.rd_view.swizzle_a };
+	uint32_t channels[4];
+	for (uint32_t i = 0; i < 4; i++) {
+		switch (swizzles[i]) {
+			case RD::TEXTURE_SWIZZLE_IDENTITY:
+				channels[i] = i;
+				break;
+			case RD::TEXTURE_SWIZZLE_ZERO:
+				channels[i] = SPEED_ATOM_CHANNEL_ZERO;
+				break;
+			case RD::TEXTURE_SWIZZLE_ONE:
+				channels[i] = SPEED_ATOM_CHANNEL_ONE;
+				break;
+			default:
+				channels[i] = SPEED_ATOM_CHANNEL_R + (swizzles[i] - RD::TEXTURE_SWIZZLE_R);
+				break;
+		}
+	}
+	if (p_key.use == TEXTURE_COLOR || p_key.use == TEXTURE_RAW) {
+		memcpy(description.channels, channels, sizeof(channels));
+	} else {
+		if (kind != SPEED_ATOM_TEXTURE_KIND_2D) {
+			return 0;
+		}
+		description.channels[2] = SPEED_ATOM_CHANNEL_ONE;
+		description.channels[3] = SPEED_ATOM_CHANNEL_ONE;
+		if (p_key.use == TEXTURE_NORMAL) {
+			description.channels[0] = channels[1];
+			description.channels[1] = channels[0];
+		} else {
+			const bool is_gray = channels[0] == channels[1] && channels[0] == channels[2];
+			if (p_key.scale != 255 || (p_key.use == TEXTURE_CHANNEL_GRAY && !is_gray)) {
+				return 0;
+			}
+			description.channels[0] = channels[p_key.use == TEXTURE_CHANNEL_GRAY ? 0 : p_key.use - TEXTURE_CHANNEL_R];
+			description.channels[1] = description.channels[0];
+		}
+	}
+
+	const RD::TextureFormat format = RD::get_singleton()->texture_get_format(layout.rd_texture);
+	description.kind = kind;
+	description.width = format.width;
+	description.height = format.height;
+	description.mip_count = format.mipmaps;
+	if (kind == SPEED_ATOM_TEXTURE_KIND_3D) {
+		description.depth = format.depth;
+	} else if (kind == SPEED_ATOM_TEXTURE_KIND_ARRAY) {
+		description.depth = format.array_layers;
+	}
+	uint64_t resource = 0;
+	uint64_t memory = 0;
+	if (!RD::get_singleton()->texture_use_outside(layout.rd_texture, resource, memory)) {
+		return 0;
+	}
+	description.resource = reinterpret_cast<void *>(resource);
+	description.memory = reinterpret_cast<void *>(memory);
+	if (!_check(api->texture_set_host(api->instance, next_texture_id, &description), "texture of Godot")) {
+		return 0;
+	}
+	has_new_host_textures = true;
+	return next_texture_id++;
 }
 
 // Gives Atom a texture of its own, that gets the contents of Godot's in every frame. Returns 0 when that is not possible.
@@ -1146,7 +1299,9 @@ void AtomScene::_update_material(RID p_material) {
 				// The reflectance is 0.16 * specular^2 in Godot, and 0.08 * specular in Atom, which has no more than that.
 				const float specular = get("specular");
 				description.specular = MIN(2.0f * specular * specular, 1.0f);
-				description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry.textures);
+				if (description.metallic * 255.0f >= 0.5f) { // Otherwise the texture has no effect.
+					description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry.textures);
+				}
 				uint32_t roughness_channel = TEXTURE_CHANNEL_GRAY;
 				static const char *hints[] = { "texture_roughness : hint_roughness_r,", "texture_roughness : hint_roughness_g,", "texture_roughness : hint_roughness_b,", "texture_roughness : hint_roughness_a," };
 				for (int i = 0; i < 4; i++) {
@@ -2713,6 +2868,10 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 	if (has_unused && p_frame - last_cleanup_frame >= CLEANUP_INTERVAL_FRAMES) {
 		last_cleanup_frame = p_frame;
 		_remove_unused();
+	}
+	if (has_new_host_textures) {
+		has_new_host_textures = false;
+		bridge->submit_textures();
 	}
 	return true;
 }

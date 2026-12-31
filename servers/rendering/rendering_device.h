@@ -373,6 +373,7 @@ public:
 		bool is_subsampled = false;
 		bool has_initial_data = false;
 		bool pending_clear = false;
+		bool used_outside = false; // See texture_use_outside().
 
 		BitField<RDD::TextureAspectBits> read_aspect_flags = {};
 		BitField<RDD::TextureAspectBits> barrier_aspect_flags = {};
@@ -1753,6 +1754,8 @@ private:
 	/***********************/
 
 	bool _texture_make_mutable(Texture *p_texture, RID p_texture_id);
+	LocalVector<RID> mutable_outside_textures;
+	void _make_outside_textures_readable();
 	bool _buffer_make_mutable(Buffer *p_buffer, RID p_buffer_id);
 	bool _vertex_array_make_mutable(VertexArray *p_vertex_array, RID p_resource_id, RDG::ResourceTracker *p_resource_tracker);
 	bool _index_array_make_mutable(IndexArray *p_index_array, RDG::ResourceTracker *p_resource_tracker);
@@ -1945,6 +1948,10 @@ public:
 	void swap_buffers(bool p_present);
 	// Hands everything that was recorded so far to the GPU without ending the frame, so that work on another device can wait for it.
 	bool flush_main();
+	// Lets another renderer on the same native device read a texture. From now on every submission of the graph leaves it readable for
+	// shaders. The other renderer has to wait for the next one, and add a reference to the memory for as long as it uses the texture.
+	// Returns false when that is not possible.
+	bool texture_use_outside(RID p_texture, uint64_t &r_resource, uint64_t &r_memory);
 
 	uint32_t get_frame_delay() const;
 

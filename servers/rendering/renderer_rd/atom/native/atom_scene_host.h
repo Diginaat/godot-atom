@@ -68,6 +68,7 @@ public:
     void SetShadowCamera(const ::Camera::Configuration& configuration, const AZ::Transform& transform);
 
     SpeedAtomStatus SetTexture(uint64_t id, const SpeedAtomSceneTexture& texture);
+    SpeedAtomStatus SetHostTexture(uint64_t id, const SpeedAtomSceneHostTexture& texture);
     SpeedAtomStatus CreateSharedTexture(uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint64_t& handle);
     void RemoveTexture(uint64_t id);
     SpeedAtomStatus SetShader(uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shaderCount);

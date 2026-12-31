@@ -2373,6 +2373,10 @@ bool TextureStorage::texture_get_layout(RID p_texture, TextureLayout &r_layout) 
 	r_layout.depth = tex->depth;
 	r_layout.layers = tex->layers;
 	r_layout.mipmaps = tex->mipmaps;
+	r_layout.rd_texture = tex->rd_texture;
+	r_layout.rd_format = tex->rd_format;
+	r_layout.rd_format_srgb = tex->rd_format_srgb;
+	r_layout.rd_view = tex->rd_view;
 	return true;
 }
 

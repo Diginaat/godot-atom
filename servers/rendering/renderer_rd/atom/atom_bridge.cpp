@@ -504,6 +504,15 @@ bool AtomBridge::publish_textures(uint64_t p_frame) {
 	if (!data->textures_written || data->textures_written_frame == p_frame) {
 		return true;
 	}
+	return _signal_textures();
+}
+
+bool AtomBridge::submit_textures() {
+	RenderingDevice::get_singleton()->flush_main();
+	return _signal_textures();
+}
+
+bool AtomBridge::_signal_textures() {
 	data->textures_written = false;
 	decltype(&speed_atom_scene_image_fence) image_fence = nullptr;
 	decltype(&speed_atom_scene_images_written) images_written = nullptr;
@@ -1065,6 +1074,10 @@ RID AtomBridge::open_texture(uint64_t p_handle, const Size2i &p_size, int p_laye
 void AtomBridge::close_texture(RID p_texture, bool p_idle) {}
 
 void AtomBridge::textures_written(uint64_t p_frame) {}
+
+bool AtomBridge::submit_textures() {
+	return false;
+}
 
 bool AtomBridge::publish_textures(uint64_t p_frame) {
 	return false;

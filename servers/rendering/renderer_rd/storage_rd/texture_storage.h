@@ -602,6 +602,10 @@ public:
 		int depth = 0;
 		int layers = 0;
 		int mipmaps = 0;
+		RID rd_texture;
+		RD::DataFormat rd_format = RD::DATA_FORMAT_MAX;
+		RD::DataFormat rd_format_srgb = RD::DATA_FORMAT_MAX; // Not every format has one.
+		RD::TextureView rd_view; // How shaders see the channels.
 	};
 	// Returns false when it is not a texture.
 	bool texture_get_layout(RID p_texture, TextureLayout &r_layout) const;

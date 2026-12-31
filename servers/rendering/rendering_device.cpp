@@ -7620,6 +7620,9 @@ bool RenderingDevice::_texture_make_mutable(Texture *p_texture, RID p_texture_id
 			p_texture->draw_tracker->reference_count = 1;
 
 			if (p_texture_id.is_valid()) {
+				if (p_texture->used_outside) {
+					mutable_outside_textures.push_back(p_texture_id);
+				}
 				if (p_texture->has_initial_data) {
 					// If the texture was initialized with initial data but wasn't made mutable from the start, assume the texture sampling usage.
 					p_texture->draw_tracker->usage = RDG::RESOURCE_USAGE_TEXTURE_SAMPLE;
@@ -7630,6 +7633,58 @@ bool RenderingDevice::_texture_make_mutable(Texture *p_texture, RID p_texture_id
 		}
 
 		return true;
+	}
+}
+
+bool RenderingDevice::texture_use_outside(RID p_texture, uint64_t &r_resource, uint64_t &r_memory) {
+	ERR_RENDER_THREAD_GUARD_V(false);
+	Texture *texture = texture_owner.get_or_null(p_texture);
+	RID id = p_texture;
+	if (texture && texture->owner.is_valid()) {
+		id = texture->owner;
+		texture = texture_owner.get_or_null(id);
+	}
+	if (!texture || texture->samples != TEXTURE_SAMPLES_1 || texture->pending_clear || !(texture->usage_flags & TEXTURE_USAGE_SAMPLING_BIT)) {
+		return false;
+	}
+	r_resource = driver->get_resource_native_handle(DRIVER_RESOURCE_TEXTURE, texture->driver_id);
+	r_memory = driver->texture_get_native_memory(texture->driver_id);
+	if (r_resource == 0 || r_memory == 0) {
+		return false;
+	}
+	_check_transfer_worker_texture(texture);
+	if (!texture->used_outside) {
+		texture->used_outside = true;
+		if (texture->draw_tracker) {
+			mutable_outside_textures.push_back(id);
+		}
+	}
+	return true;
+}
+
+static void _no_commands(RDD *p_driver, RDD::CommandBufferID p_command_buffer, void *p_userdata) {
+}
+
+// The graph only changes the layout of a texture for its own next use.
+void RenderingDevice::_make_outside_textures_readable() {
+	thread_local LocalVector<RDG::ResourceTracker *> trackers;
+	thread_local LocalVector<RDG::ResourceUsage> usages;
+	trackers.clear();
+	usages.clear();
+	for (uint32_t i = 0; i < mutable_outside_textures.size();) {
+		const Texture *texture = texture_owner.get_or_null(mutable_outside_textures[i]);
+		if (!texture) {
+			mutable_outside_textures.remove_at_unordered(i);
+			continue;
+		}
+		if (texture->draw_tracker->usage != RDG::RESOURCE_USAGE_TEXTURE_SAMPLE || texture->draw_tracker->dirty_shared_list) {
+			trackers.push_back(texture->draw_tracker);
+			usages.push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
+		}
+		i++;
+	}
+	if (!trackers.is_empty()) {
+		draw_graph.add_driver_callback(_no_commands, nullptr, trackers, usages);
 	}
 }
 
@@ -8393,6 +8448,8 @@ void RenderingDevice::_end_frame() {
 	if (raytracing_list.active) {
 		ERR_PRINT("Found open raytracing list at the end of the frame, this should never happen (further raytracing will likely not work).");
 	}
+
+	_make_outside_textures_readable();
 
 	// The command buffer must be copied into a stack variable as the driver workarounds can change the command buffer in use.
 	RDD::CommandBufferID command_buffer = frames[frame].command_buffer;

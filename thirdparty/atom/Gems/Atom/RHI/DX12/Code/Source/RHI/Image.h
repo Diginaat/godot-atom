@@ -84,6 +84,9 @@ namespace AZ
 
             // Returns whether the image is using a tiled resource.
             bool IsTiled() const;
+
+            // Returns what each channel reads in shaders (D3D12_SHADER_COMPONENT_MAPPING).
+            const AZStd::array<uint32_t, 4>& GetChannels() const { return m_channels; }
             
             void SetUploadFenceValue(uint64_t fenceValue);
             uint64_t GetUploadFenceValue() const;
@@ -154,6 +157,8 @@ namespace AZ
             
             // The memory view allocated to this image.
             MemoryView m_memoryView;
+
+            AZStd::array<uint32_t, 4> m_channels = { { 0, 1, 2, 3 } };
 
             // The number of bytes actually resident.
             // For tiled resources, this size is same as the memory of tiles are used for mipmaps which are resident. It would be updated every time the image's mipmap

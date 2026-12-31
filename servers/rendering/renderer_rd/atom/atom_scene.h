@@ -347,6 +347,7 @@ class AtomScene {
 	LocalVector<RemovedLiveTexture> removed_live_textures; // Still used by Godot's last frames.
 	uint64_t last_live_textures_frame = UINT64_MAX;
 	uint64_t next_texture_id = 1;
+	bool has_new_host_textures = false; // Godot's work on them has not been submitted yet.
 	bool has_unused = false;
 	uint64_t last_cleanup_frame = 0;
 
@@ -383,6 +384,7 @@ class AtomScene {
 	bool _get_copies(RID p_base, RSE::InstanceType p_type, AtomCopies::Source &r_source);
 	void _draw_copies();
 	uint64_t _create_live_texture(const TextureKey &p_key);
+	uint64_t _use_host_texture(const TextureKey &p_key);
 	void _draw_live_textures();
 	void _free_live_textures();
 	void _remove_texture(const TextureKey &p_key, uint64_t p_id);
