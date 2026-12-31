@@ -3,7 +3,7 @@
 This fork of Godot 4.8 has an extra rendering method, `atom`. Scenes, nodes, materials and scripts are ordinary Godot; O3DE's Atom
 draws the 3D scene, in games and in the 3D editor. Projects that use another rendering method do not change.
 
-Atom is part of the Godot program. O3DE does not have to be installed or downloaded.
+Atom is a module of Godot, `modules/atom`, and part of the program. O3DE does not have to be installed or downloaded.
 
 It is an early version. See [what does not work yet](#what-does-not-work-yet).
 
@@ -23,7 +23,8 @@ Git history. Messages about AccessKit and ANGLE can be ignored; those are option
 Add `module_mono_enabled=yes` for C#, and follow Godot's instructions for it. The build puts Atom's shaders in `bin\atom`. That
 folder belongs next to the program.
 
-Builds for other platforms, with MinGW or without `d3d12=yes` do not have Atom. A project that uses it is then drawn by Forward+.
+Builds for other platforms, with MinGW, without `d3d12=yes` or with `module_atom_enabled=no` do not have Atom. A project that uses it is then
+drawn by Forward+, with a warning in the output.
 
 ## Using it
 
@@ -106,23 +107,29 @@ textures in shades of gray (`L8`, `LA8`).
 
 | Path | Contents |
 |---|---|
-| `../servers/rendering/renderer_rd/atom/` | The rendering method in Godot |
-| `../servers/rendering/renderer_rd/atom/native/` | Starts Atom and gives it Godot's scene |
-| `../servers/rendering/renderer_rd/atom/native/builder/` | Prepares Atom's shaders, passes and material types, in the editor |
-| `../thirdparty/atom/` | Atom, and the parts of O3DE that it uses, with the source files of its shaders |
-| `../thirdparty/atom/data.zip` | Atom's prepared shaders, passes and materials |
-| `import_o3de.py` | Takes over another version of O3DE |
-| `pack_data.py` | Makes `data.zip` |
-| `describe_materials.py` | Lists the properties of Atom's material types for `../modules/atom/` |
-| `o3de.patch` | Our changes to O3DE, for commit `c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa` |
-| `o3de-project/` | O3DE project for the build that `import_o3de.py` reads |
+| `*.cpp`, `editor/` | Nodes and resources: `AtomMaterial`, terrain, plants and the streaming of scenes |
+| `renderer/` | The rendering method in Godot |
+| `renderer/shaders/` | Godot shaders of the rendering method |
+| `renderer/native/` | Starts Atom and gives it Godot's scene |
+| `renderer/native/builder/` | Prepares Atom's shaders, passes and material types, in the editor |
+| `../../thirdparty/atom/` | Atom, and the parts of O3DE that it uses, with the source files of its shaders |
+| `../../thirdparty/atom/data.zip` | Atom's prepared shaders, passes and materials |
+| `tools/import_o3de.py` | Takes over another version of O3DE |
+| `tools/pack_data.py` | Makes `data.zip` |
+| `tools/describe_materials.py` | Lists the properties of Atom's material types for the module |
+| `tools/o3de.patch` | Our changes to O3DE, for commit `c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa` |
+| `tools/o3de-project/` | O3DE project for the build that `import_o3de.py` reads |
+
+The module adds its rendering method with `ModuleRenderingMethod` in `../../servers/rendering/`, which any module can use. Godot's own code
+does not name Atom, but a module alone is not enough: the rendering server and the D3D12 driver have extra functions for renderers that
+keep their own copy of the scene, so this folder does not work in an unchanged Godot.
 
 C++ changes only need a new build of Godot. After a change to Atom's own shaders, passes or material types in
-`../thirdparty/atom/Gems`, the editor prepares them, without O3DE:
+`../../thirdparty/atom/Gems`, the editor prepares them, without O3DE:
 
 ```powershell
 bin\godot.windows.editor.x86_64.console.exe --headless --atom-build-data thirdparty\atom <work folder>
-python atom\pack_data.py <work folder>
+python modules\atom\tools\pack_data.py <work folder>
 scons platform=windows target=editor d3d12=yes
 ```
 

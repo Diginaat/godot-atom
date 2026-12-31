@@ -35,7 +35,7 @@
 #include "core/io/dir_access.h"
 #include "core/os/os.h"
 #include "servers/display/display_server.h"
-#include "servers/rendering/renderer_rd/atom/render_atom.h"
+#include "servers/rendering/module_rendering_method.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -383,13 +383,14 @@ RendererCompositorRD::RendererCompositorRD() {
 		scene = memnew(RendererSceneRenderImplementation::RenderForwardMobile());
 #endif // MOBILE_RD_ENABLED
 	} else {
-		if (rendering_method != "forward_plus" && rendering_method != "atom") {
+		const ModuleRenderingMethod *module_method = ModuleRenderingMethod::find(rendering_method);
+		if (rendering_method != "forward_plus" && !module_method) {
 			// Fall back to our high end renderer.
 			ERR_PRINT(vformat("Cannot instantiate RenderingDevice-based renderer with renderer type '%s'. Attempting to fallback to the to Forward+ renderer.", rendering_method));
 		}
 #ifdef FORWARD_RD_ENABLED
-		if (rendering_method == "atom") {
-			scene = memnew(RendererSceneRenderImplementation::RenderAtom());
+		if (module_method) {
+			scene = module_method->create_renderer();
 		} else {
 			scene = memnew(RendererSceneRenderImplementation::RenderForwardClustered());
 		}

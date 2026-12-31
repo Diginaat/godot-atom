@@ -31,9 +31,9 @@
 #pragma once
 
 #include "core/templates/local_vector.h"
-#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
+#include "atom_bridge.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
-#include "servers/rendering/renderer_rd/shaders/atom_copies.glsl.gen.h"
+#include "shaders/atom_copies.glsl.gen.h"
 
 // How a material places and shows its mesh, apart from its surface.
 struct AtomPlacement {

@@ -40,6 +40,39 @@
 
 #include "core/object/class_db.h"
 
+#ifdef ATOM_ENABLED
+#include "renderer/atom_bridge.h"
+#include "renderer/atom_data_builder.h"
+#include "renderer/render_atom.h"
+
+#include "servers/rendering/module_rendering_method.h"
+
+static RendererSceneRenderRD *_create_renderer() {
+	return memnew(RendererSceneRenderImplementation::RenderAtom());
+}
+
+static void _add_rendering_method() {
+	ModuleRenderingMethod method;
+	method.name = "atom";
+	method.title = "Atom";
+	method.color = Color::hex(0xc9822bff);
+	method.description = {
+		"Supports Windows only.",
+		"Advanced 3D graphics, drawn by O3DE's Atom.",
+		"Early version: some features of Forward+ are missing.",
+		"Uses Direct3D 12.",
+	};
+	method.driver = "d3d12"; // Atom shares its frames with Godot through D3D12.
+	method.data_folder = "atom";
+	method.create_renderer = _create_renderer;
+	method.register_project_settings = AtomBridge::register_project_settings;
+#ifdef TOOLS_ENABLED
+	method.handle_cmdline_args = AtomDataBuilder::handle_cmdline_args;
+#endif
+	ModuleRenderingMethod::add(method);
+}
+#endif // ATOM_ENABLED
+
 #ifdef TOOLS_ENABLED
 #include "editor/atom_material_conversion_plugin.h"
 #include "editor/atom_terrain_editor_plugin.h"
@@ -57,6 +90,11 @@ static Ref<ResourceFormatLoaderAtomMaterial> resource_loader_atom_material;
 static Ref<ResourceFormatSaverAtomMaterial> resource_saver_atom_material;
 
 void initialize_atom_module(ModuleInitializationLevel p_level) {
+#ifdef ATOM_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
+		_add_rendering_method(); // Before Godot chooses one.
+	}
+#endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		AtomMaterial::initialize_types();
 		GDREGISTER_CLASS(AtomMaterial);
@@ -81,6 +119,11 @@ void initialize_atom_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_atom_module(ModuleInitializationLevel p_level) {
+#ifdef ATOM_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
+		ModuleRenderingMethod::remove("atom");
+	}
+#endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		ResourceLoader::remove_resource_format_loader(resource_loader_atom_material);
 		resource_loader_atom_material.unref();

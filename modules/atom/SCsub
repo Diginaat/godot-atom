@@ -1,10 +1,23 @@
 #!/usr/bin/env python
 from misc.utility.scons_hints import *
 
+import atom_builders
+
 Import("env")
 Import("env_modules")
 
 env_atom = env_modules.Clone()
+
+if env["rendering_device"] and env["forward_plus_renderer"]:
+    # The rendering method itself. Without this, the module still has its resources and nodes, for other rendering methods.
+    if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] == "x86_64":
+        env_atom.Append(CPPDEFINES=["ATOM_ENABLED"])
+        # Its prepared shaders. See tools/pack_data.py.
+        env.CommandNoCache(
+            "#bin/atom/assetcatalog.xml", "#thirdparty/atom/data.zip", env.Run(atom_builders.unpack_data)
+        )
+    SConscript("renderer/SCsub")
+
 env_atom.add_source_files(env.modules_sources, "*.cpp")
 if env.editor_build:
     env_atom.add_source_files(env.modules_sources, "editor/*.cpp")

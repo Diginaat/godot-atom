@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  atom_terrain.h                                                        */
+/*  atom_shaders.h                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,49 +27,89 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+
 #pragma once
 
-#include "core/math/color.h"
-#include "core/math/rect2i.h"
-#include "core/templates/hash_map.h"
-#include "core/templates/local_vector.h"
-#include "core/templates/rid.h"
-#include "core/templates/vector.h"
+#include "atom_shader_translator.h"
 
-// The ground of a scenario, for Atom's own terrain renderer. A module fills this in. Everything runs on the rendering thread.
-struct AtomTerrainSource {
-	struct Settings {
-		int region_size = 0; // Points along a side, a power of 2.
-		float spacing = 1.0; // Between two points.
-		float min_height = 0.0; // No point may be outside of these.
-		float max_height = 1.0;
-		float distance = 4096.0;
-		float detail_distance = 128.0;
-		float layer_distance = 512.0;
-		float layer_fade = 64.0;
-		float layer_scale = 1.0;
-		bool height_blending = false;
-		bool tint = false; // The color textures also color the layers.
-		LocalVector<RID> layers; // An AtomMaterial for each.
+#include "core/os/semaphore.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
+
+// Which of Atom's shaders a material needs.
+enum AtomShaderUse {
+	ATOM_SHADER_OPAQUE,
+	ATOM_SHADER_CUTOUT,
+	ATOM_SHADER_BLENDED,
+	ATOM_SHADER_USE_COUNT,
+};
+
+struct AtomCompiledStage {
+	Vector<uint8_t> code;
+	Vector<uint32_t> offsets; // Pairs of a specialization constant and its place in the code.
+};
+
+// A spatial shader for Atom. Compiling takes seconds, so that happens in the background.
+class AtomShader {
+	friend class AtomShaders;
+
+	struct Job {
+		String shader; // Of Atom.
+		String source;
+		bool fragment = false;
+		AtomCompiledStage result;
+		String error;
 	};
 
-	// All points with x first. The contents are those of an image, FORMAT_RF and FORMAT_RGBA8.
-	struct Region {
-		Vector<uint8_t> heights;
-		Vector<uint8_t> layers; // The numbers of two layers, how much of the second one is visible, and 1 for a hole.
-		RID color; // A texture of the whole region.
-		uint64_t version = 0;
-		// To send only this part to who has the previous version.
-		uint64_t previous_version = 0;
-		Rect2i changed;
+	LocalVector<Job> jobs;
+	SafeNumeric<uint32_t> unfinished_jobs;
+
+	void _compile(uint32_t p_index);
+
+public:
+	enum State {
+		COMPILING,
+		READY,
+		FAILED,
 	};
 
-	RID scenario;
-	bool visible = false;
-	Settings settings;
-	uint64_t version = 0; // Of the settings.
-	HashMap<Vector2i, Region> regions;
+	struct Pass {
+		String name;
+		AtomCompiledStage vertex;
+		AtomCompiledStage fragment;
+	};
 
-	static inline HashMap<uint64_t, AtomTerrainSource> all;
-	static inline uint64_t last_version = 0;
+	AtomTranslatedShader translated;
+	LocalVector<Pass> passes; // When ready.
+	uint64_t id = 0; // In Atom. 0 until the owner of this has sent the passes.
+	State state = COMPILING;
+};
+
+class AtomShaders {
+	AtomShaderTranslator translator;
+	HashMap<String, AtomShader *> shaders; // By the code and use.
+	bool compiling = false;
+
+	// Not in Godot's pool, as running another program would keep its threads from loading the game.
+	struct QueuedJob {
+		AtomShader *shader = nullptr;
+		uint32_t index = 0;
+	};
+	LocalVector<Thread *> threads;
+	Semaphore queued;
+	Mutex queue_mutex;
+	List<QueuedJob> queue;
+	SafeFlag stopping;
+
+	static void _thread_function(void *p_shaders);
+	void _start_threads();
+
+public:
+	// Starts to compile a shader that was not asked for before.
+	AtomShader *get_shader(const String &p_code, const String &p_path, AtomShaderUse p_use);
+	// Returns true when a shader has become ready.
+	bool update();
+	bool is_compiling() const { return compiling; }
+
+	~AtomShaders();
 };

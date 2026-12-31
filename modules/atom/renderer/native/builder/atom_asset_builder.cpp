@@ -96,7 +96,7 @@ namespace
     constexpr const char* kCompilerFolder = "compiler";
     constexpr const char* kCompilerTarget = "Builders/DirectXShaderCompiler";
 
-    // Below the folder with the `Gems` folder. The first one with a file wins, as in O3DE. Also in atom/import_o3de.py.
+    // Below the folder with the `Gems` folder. The first one with a file wins, as in O3DE. Also in modules/atom/tools/import_o3de.py.
     constexpr const char* kSourceFolders[] = {
         "Gems/Atom/Feature/Common/Assets",
         "Gems/Atom/RPI/Assets",

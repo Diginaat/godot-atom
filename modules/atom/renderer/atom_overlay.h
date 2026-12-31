@@ -30,7 +30,7 @@
 #pragma once
 
 #include "servers/rendering/renderer_rd/pipeline_cache_rd.h"
-#include "servers/rendering/renderer_rd/shaders/effects/atom_overlay.glsl.gen.h"
+#include "shaders/atom_overlay.glsl.gen.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
 
 // The buffers in which Godot draws over an image of Atom: linear color and depth, with the MSAA setting of the viewport.

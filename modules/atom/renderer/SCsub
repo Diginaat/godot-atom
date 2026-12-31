@@ -3,7 +3,7 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-# O3DE's Atom, and the parts of O3DE's base code that it uses. See atom/import_o3de.py.
+# O3DE's Atom, and the parts of O3DE's base code that it uses. See ../tools/import_o3de.py.
 env_bridge = env.Clone()
 if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] == "x86_64":
     thirdparty_dir = "#thirdparty/atom/"
@@ -130,5 +130,7 @@ if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] ==
     env_spirv["CPPDEFINES"] = [define for define in env_spirv["CPPDEFINES"] if "_HAS_EXCEPTIONS" not in str(define)]
     spirv_dir = "#thirdparty/spirv-cross/"
     names = ["spirv_cfg", "spirv_cross", "spirv_cross_parsed_ir", "spirv_glsl", "spirv_hlsl", "spirv_parser"]
-    env_spirv.add_source_files(env.servers_sources, [spirv_dir + name + ".cpp" for name in names] + ["atom_spirv.cpp"])
-env_bridge.add_source_files(env.servers_sources, sources)
+    env_spirv.add_source_files(env.modules_sources, [spirv_dir + name + ".cpp" for name in names] + ["atom_spirv.cpp"])
+env_bridge.add_source_files(env.modules_sources, sources)
+
+SConscript("shaders/SCsub")

@@ -43,7 +43,7 @@
 #include "scene/main/viewport.h"
 #include "scene/resources/3d/height_map_shape_3d.h"
 #include "scene/resources/3d/world_3d.h"
-#include "servers/rendering/renderer_rd/atom/atom_terrain.h"
+#include "renderer/atom_terrain_source.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifdef TOOLS_ENABLED

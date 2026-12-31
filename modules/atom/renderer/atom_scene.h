@@ -30,11 +30,11 @@
 
 #pragma once
 
-#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
-#include "servers/rendering/renderer_rd/atom/atom_copies.h"
-#include "servers/rendering/renderer_rd/atom/atom_shaders.h"
-#include "servers/rendering/renderer_rd/atom/atom_sky.h"
-#include "servers/rendering/renderer_rd/atom/speed_atom_scene.h"
+#include "atom_bridge.h"
+#include "atom_copies.h"
+#include "atom_shaders.h"
+#include "atom_sky.h"
+#include "speed_atom_scene.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_scene_cull.h"
 

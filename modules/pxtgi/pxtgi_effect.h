@@ -37,7 +37,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "scene/resources/compositor.h"
-#include "servers/rendering/renderer_rd/atom/atom_light.h"
+#include "modules/atom/renderer/atom_light.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h"
 #include "servers/rendering/rendering_device.h"
 

@@ -34,7 +34,7 @@ layout(push_constant, std430) uniform Params {
 }
 params;
 
-#include "../oct_inc.glsl"
+#include "../../../../servers/rendering/renderer_rd/shaders/oct_inc.glsl"
 
 // The layers are filtered for a roughness that rises with the square of the layer.
 vec3 sample_sky(vec3 dir, float roughness, float mip) {

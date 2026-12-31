@@ -187,6 +187,7 @@
 #include "servers/navigation_2d/navigation_server_2d.h"
 #include "servers/navigation_3d/navigation_server_3d.h"
 #include "servers/physics_3d/physics_server_3d_manager.h"
+#include "servers/rendering/module_rendering_method.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -6269,8 +6270,8 @@ String EditorNode::_get_system_info() const {
 	// Prettify
 	if (rendering_method == "forward_plus") {
 		rendering_method = "Forward+";
-	} else if (rendering_method == "atom") {
-		rendering_method = "Atom";
+	} else if (const ModuleRenderingMethod *method = ModuleRenderingMethod::find(rendering_method)) {
+		rendering_method = method->title;
 	} else if (rendering_method == "mobile") {
 		rendering_method = "Mobile";
 	} else if (rendering_method == "gl_compatibility") {
@@ -7980,7 +7981,7 @@ void EditorNode::_renderer_selected(int p_index) {
 		video_restart_dialog->disconnect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_set_renderer_name_save_and_restart));
 	}
 
-	const String mobile_rendering_method = (rendering_method == "forward_plus" || rendering_method == "atom") ? "mobile" : rendering_method;
+	const String mobile_rendering_method = (rendering_method == "forward_plus" || ModuleRenderingMethod::find(rendering_method)) ? "mobile" : rendering_method;
 	const String web_rendering_method = "gl_compatibility";
 	video_restart_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_set_renderer_name_save_and_restart).bind(rendering_method));
 	video_restart_dialog->set_text(
@@ -7995,8 +7996,8 @@ String EditorNode::_to_rendering_method_display_name(const String &p_rendering_m
 	if (p_rendering_method == "forward_plus") {
 		return TTR("Forward+");
 	}
-	if (p_rendering_method == "atom") {
-		return "Atom";
+	if (const ModuleRenderingMethod *method = ModuleRenderingMethod::find(p_rendering_method)) {
+		return method->title;
 	}
 	if (p_rendering_method == "mobile") {
 		return TTR("Mobile");
@@ -8014,7 +8015,7 @@ void EditorNode::_set_renderer_name_save_and_restart(const String &p_rendering_m
 		// Also change the mobile override if changing to a compatible renderer.
 		// This prevents visual discrepancies between desktop and mobile platforms.
 		ProjectSettings::get_singleton()->set("rendering/renderer/rendering_method.mobile", p_rendering_method);
-	} else if (p_rendering_method == "forward_plus" || p_rendering_method == "atom") {
+	} else if (p_rendering_method == "forward_plus" || ModuleRenderingMethod::find(p_rendering_method)) {
 		// Use the equivalent mobile renderer. This prevents the renderer from staying
 		// on its old choice if moving from `gl_compatibility` to `forward_plus`.
 		ProjectSettings::get_singleton()->set("rendering/renderer/rendering_method.mobile", "mobile");

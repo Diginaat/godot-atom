@@ -40,14 +40,11 @@
 #include "servers/rendering/storage/material_storage.h"
 #include "servers/rendering/storage/utilities.h"
 
-class AtomScene;
 struct Projection;
 
 namespace RendererRD {
 
 class MaterialStorage : public RendererMaterialStorage {
-	friend class ::AtomScene; // Translates materials for the Atom renderer.
-
 public:
 	enum ShaderType {
 		SHADER_TYPE_2D,
@@ -189,7 +186,7 @@ public:
 		return get_singleton()->_create_tex_blit_material_func(static_cast<TexBlitShaderData *>(p_shader));
 	}
 
-private:
+public: // Renderers of modules read materials and global uniforms.
 	static MaterialStorage *singleton;
 
 	/* Samplers */

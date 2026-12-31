@@ -31,11 +31,12 @@
 #pragma once
 
 #include "core/os/os.h"
+#include "servers/rendering/module_rendering_method.h"
 
-// The Atom renderer keeps the Forward+ storage, shaders and auxiliary passes, so everything that is
+// Rendering methods of modules keep the Forward+ storage, shaders and auxiliary passes, so everything that is
 // available in Forward+ is available there too.
 inline bool rendering_method_has_forward_plus_features(const String &p_rendering_method) {
-	return p_rendering_method == "forward_plus" || p_rendering_method == "atom";
+	return p_rendering_method == "forward_plus" || ModuleRenderingMethod::find(p_rendering_method);
 }
 
 inline bool current_rendering_method_has_forward_plus_features() {

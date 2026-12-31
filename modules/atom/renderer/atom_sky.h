@@ -29,10 +29,10 @@
 /**************************************************************************/
 #pragma once
 
-#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
+#include "atom_bridge.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
-#include "servers/rendering/renderer_rd/shaders/environment/atom_sky.glsl.gen.h"
+#include "shaders/atom_sky.glsl.gen.h"
 
 class RenderDataRD;
 struct SpeedAtomSceneAtmosphere;

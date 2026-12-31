@@ -2,7 +2,7 @@
 """Copies the parts of O3DE that the Atom renderer needs into thirdparty/atom.
 
 Only needed to take over a newer O3DE or a change to our O3DE; building Godot does not use it.
-Usage: python atom/import_o3de.py <O3DE source> <O3DE build made with CMake for Visual Studio>
+Usage: python modules/atom/tools/import_o3de.py <O3DE source> <O3DE build made with CMake for Visual Studio>
 
 The compiled files come from the projects in the O3DE build. Of the headers, only those that these files include are copied.
 """
@@ -67,7 +67,7 @@ TERRAIN_INCLUDES = ["Gems/Terrain/Code/Source", "Gems/SurfaceData/Code/Include"]
 COMPILER_PROJECTS = ["Azslc", "ShaderCompiler", "ShaderCompiler.Grammar", "antlr4", "jsoncpp"]
 # A copy of the headers of ANTLR that the O3DE build makes. The originals are used.
 SKIPPED_DIRECTORY = r"\3rdParty\antlr4\Include"
-# The source files of Atom's shaders, passes and material types, for `--atom-build-data`. Also in native/builder.
+# The source files of Atom's shaders, passes and material types, for `--atom-build-data`. Also in ../renderer/native/builder.
 ASSET_FOLDERS = [
     "Gems/Atom/Feature/Common/Assets",
     "Gems/Atom/RPI/Assets",
@@ -150,7 +150,7 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     source, build = (os.path.normpath(path) for path in sys.argv[1:])
-    target = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "thirdparty", "atom"))
+    target = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "thirdparty", "atom"))
     projects = find_projects(build)
     files = []
     groups = {}  # Files that O3DE compiles together, which is much faster.

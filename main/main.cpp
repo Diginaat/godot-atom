@@ -77,10 +77,9 @@
 #include "servers/display/display_server.h"
 #include "servers/movie_writer/movie_writer.h"
 #include "servers/register_server_types.h"
+#include "servers/rendering/module_rendering_method.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
-#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
-#include "servers/rendering/renderer_rd/atom/atom_data_builder.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
@@ -2495,9 +2494,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	renderer_hints = "forward_plus";
 #endif // FORWARD_RD_ENABLED
 
-#if defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
-	renderer_hints += ",atom";
-#endif
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		renderer_hints += "," + method.name;
+	}
 
 #ifdef MOBILE_RD_ENABLED
 	if (!renderer_hints.is_empty()) {
@@ -2527,7 +2526,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 	if (!rendering_method.is_empty()) {
 		if (rendering_method != "forward_plus" &&
-				rendering_method != "atom" &&
+				!ModuleRenderingMethod::find(rendering_method) &&
 				rendering_method != "mobile" &&
 				rendering_method != "gl_compatibility" &&
 				rendering_method != "dummy") {
@@ -2628,11 +2627,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 #endif // RD_ENABLED
 
-#if defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
-		if (rendering_method == "atom") {
-			available_drivers.push_back("d3d12");
+		if (const ModuleRenderingMethod *method = ModuleRenderingMethod::find(rendering_method)) {
+			available_drivers.push_back(method->driver);
 		}
-#endif
 
 #ifdef GLES3_ENABLED
 		if (rendering_method == "gl_compatibility") {
@@ -2672,22 +2669,29 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	default_renderer = renderer_hints.get_slicec(',', 0);
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method", PROPERTY_HINT_ENUM, renderer_hints), default_renderer);
 	GLOBAL_DEF_RST_BASIC("rendering/renderer/rendering_method.mobile", default_renderer_mobile);
-#if defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
-	AtomBridge::register_project_settings();
-#endif
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		if (method.register_project_settings) {
+			method.register_project_settings();
+		}
+	}
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method.web", PROPERTY_HINT_ENUM, "gl_compatibility"), "gl_compatibility"); // This is a bit of a hack until we have WebGPU support.
 
 	// Default to ProjectSettings default if nothing set on the command line.
 	if (rendering_method.is_empty()) {
 		rendering_method = GLOBAL_GET("rendering/renderer/rendering_method");
 		rendering_method_source = OS::RenderingSource::RENDERING_SOURCE_PROJECT_SETTING;
+		if (rendering_method != "forward_plus" && rendering_method != "mobile" && rendering_method != "gl_compatibility" && rendering_method != "dummy" && !ModuleRenderingMethod::find(rendering_method)) {
+			// Of a module that this program does not have, or that does not work on this platform.
+			WARN_PRINT(vformat("The rendering method '%s' of the project is not available, using '%s'.", rendering_method, default_renderer));
+			rendering_method = default_renderer;
+		}
 	}
 
 	if (rendering_driver.is_empty()) {
 		if (rendering_method == "dummy") {
 			rendering_driver = "dummy";
-		} else if (rendering_method == "atom") {
-			rendering_driver = "d3d12"; // Atom shares its frames with Godot through D3D12.
+		} else if (const ModuleRenderingMethod *method = ModuleRenderingMethod::find(rendering_method)) {
+			rendering_driver = method->driver;
 		} else if (rendering_method == "gl_compatibility") {
 			rendering_driver = GLOBAL_GET("rendering/gl_compatibility/driver");
 			rendering_driver_source = OS::RenderingSource::RENDERING_SOURCE_PROJECT_SETTING;
@@ -3948,7 +3952,11 @@ Error Main::setup2(bool p_show_boot_logo) {
 	BindingsGenerator::handle_cmdline_args(cmdline_args);
 #endif
 #ifdef TOOLS_ENABLED
-	AtomDataBuilder::handle_cmdline_args(OS::get_singleton()->get_cmdline_args());
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		if (method.handle_cmdline_args) {
+			method.handle_cmdline_args(OS::get_singleton()->get_cmdline_args());
+		}
+	}
 #endif
 
 #ifdef DEBUG_ENABLED

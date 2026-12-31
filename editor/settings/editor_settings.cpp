@@ -63,6 +63,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/animation.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/module_rendering_method.h"
 
 // PRIVATE METHODS
 
@@ -1224,7 +1225,11 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	// No other options.
 	const String default_renderer = "gl_compatibility";
 #endif
-	EDITOR_SETTING_BASIC(Variant::STRING, PROPERTY_HINT_ENUM, "project_manager/default_renderer", default_renderer, "forward_plus,mobile,gl_compatibility")
+	String renderer_hints = "forward_plus";
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		renderer_hints += "," + method.name;
+	}
+	EDITOR_SETTING_BASIC(Variant::STRING, PROPERTY_HINT_ENUM, "project_manager/default_renderer", default_renderer, renderer_hints + ",mobile,gl_compatibility")
 
 #undef EDITOR_SETTING
 #undef EDITOR_SETTING_BASIC

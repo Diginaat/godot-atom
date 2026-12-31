@@ -30,8 +30,8 @@
 
 #pragma once
 
-#include "servers/rendering/renderer_rd/atom/atom_overlay.h"
-#include "servers/rendering/renderer_rd/atom/atom_scene.h"
+#include "atom_overlay.h"
+#include "atom_scene.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
 
 namespace RendererSceneRenderImplementation {

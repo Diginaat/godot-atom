@@ -2,7 +2,7 @@
 """Packs the prepared files that Atom reads while running into thirdparty/atom/data.zip.
 
 Only needed after a change to Atom's shaders, passes or materials; building Godot unpacks the archive next to the program.
-Usage: python atom/pack_data.py <work folder of `godot --headless --atom-build-data thirdparty/atom <work folder>`>
+Usage: python modules/atom/tools/pack_data.py <work folder of `godot --headless --atom-build-data thirdparty/atom <work folder>`>
 """
 
 import os
@@ -58,7 +58,7 @@ SKIPPED_NAMES = re.compile(r"_(vulkan|null)_\d+\.azshadervariant$")
 
 def without_folders(data):
     """Shaders contain the full path of their source. Replaces the folders of this computer; the formats need the same length."""
-    for folder in (os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "~"):
+    for folder in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."), "~"):
         folder = os.path.normpath(os.path.expanduser(folder)).replace("\\", "/").encode()
         pattern = rb"[/\\]+".join(re.escape(part) for part in folder.split(b"/"))
         data = re.sub(pattern, lambda match: b"C:/".ljust(len(match[0]), b"_"), data, flags=re.IGNORECASE)
@@ -69,7 +69,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     source = os.path.normpath(os.path.join(sys.argv[1], "Cache", "pc"))
-    target = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "thirdparty", "atom", "data.zip"))
+    target = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "thirdparty", "atom", "data.zip"))
     files = ["assetcatalog.xml"]
     for root, folders, names in os.walk(source):
         if root == source:

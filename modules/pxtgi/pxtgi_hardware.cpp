@@ -1,6 +1,8 @@
 #include "pxtgi_hardware.h"
 
-#ifndef D3D12_ENABLED
+#include "modules/modules_enabled.gen.h" // For atom, which translates the shaders.
+
+#if !defined(D3D12_ENABLED) || !defined(MODULE_ATOM_ENABLED) || !defined(FORWARD_RD_ENABLED)
 
 struct PXTGIHardware::Data {};
 
@@ -34,7 +36,7 @@ PXTGIHardware::~PXTGIHardware() {
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "drivers/d3d12/rendering_device_driver_d3d12.h"
-#include "servers/rendering/renderer_rd/atom/atom_shader_translator.h"
+#include "modules/atom/renderer/atom_shader_translator.h"
 
 #include <memory>
 
@@ -599,4 +601,4 @@ PXTGIHardware::~PXTGIHardware() {
 	memdelete(data);
 }
 
-#endif // D3D12_ENABLED
+#endif // D3D12_ENABLED && MODULE_ATOM_ENABLED && FORWARD_RD_ENABLED

@@ -48,6 +48,7 @@
 #include "scene/gui/margin_container.h"
 #include "scene/gui/separator.h"
 #include "servers/physics_3d/physics_server_3d_manager.h"
+#include "servers/rendering/module_rendering_method.h"
 
 #include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
 
@@ -693,6 +694,9 @@ EditorBuildProfile::EditorBuildProfile() {
 		{ "rendering/renderer/rendering_method.mobile", { "forward_plus", "mobile" } },
 		{ "rendering/renderer/rendering_method.web", { "forward_plus", "mobile" } },
 	};
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		settings_rd["rendering/renderer/rendering_method"].push_back(method.name);
+	}
 	build_option_settings.insert(BUILD_OPTION_RENDERING_DEVICE, settings_rd);
 
 	HashMap<String, LocalVector<Variant>> settings_vulkan = {
@@ -715,6 +719,11 @@ EditorBuildProfile::EditorBuildProfile() {
 		{ "rendering/rendering_device/driver.macos", { "d3d12" } },
 		{ "rendering/rendering_device/fallback_to_d3d12", { true } },
 	};
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		if (method.driver == "d3d12") {
+			settings_d3d12["rendering/renderer/rendering_method"].push_back(method.name);
+		}
+	}
 	build_option_settings.insert(BUILD_OPTION_D3D12, settings_d3d12);
 
 	HashMap<String, LocalVector<Variant>> settings_metal = {

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  atom_probes.h                                                         */
+/*  atom_terrain_source.h                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -27,52 +27,49 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
-
 #pragma once
 
-#include "servers/rendering/renderer_rd/atom/atom_bridge.h"
-#include "servers/rendering/renderer_rd/atom/atom_sky.h"
-#include "servers/rendering/renderer_scene_cull.h"
+#include "core/math/color.h"
+#include "core/math/rect2i.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/rid.h"
+#include "core/templates/vector.h"
 
-// Gives Atom the reflection probes of a scenario. Godot draws and blurs what a probe sees with Forward+, and this copies the
-// result to a cubemap that Atom shares. Atom shows it one frame later.
-// Everything here must be called on the rendering thread.
-class AtomProbes {
-	struct Probe {
-		RID image; // Null until the first reflection is complete.
-		RID mips[AtomCubemapFilter::SPECULAR_MIPS];
-		int image_size = 0;
-		uint64_t version = 0; // Of the reflection in the image.
-		Basis orientation;
-		bool ready = false; // Atom may use the image.
-		uint64_t drawn_frame = 0;
-		Vector<uint8_t> sent; // The description that Atom has.
+// The ground of a scenario, for Atom's own terrain renderer. A module fills this in. Everything runs on the rendering thread.
+struct AtomTerrainSource {
+	struct Settings {
+		int region_size = 0; // Points along a side, a power of 2.
+		float spacing = 1.0; // Between two points.
+		float min_height = 0.0; // No point may be outside of these.
+		float max_height = 1.0;
+		float distance = 4096.0;
+		float detail_distance = 128.0;
+		float layer_distance = 512.0;
+		float layer_fade = 64.0;
+		float layer_scale = 1.0;
+		bool height_blending = false;
+		bool tint = false; // The color textures also color the layers.
+		LocalVector<RID> layers; // An AtomMaterial for each.
 	};
 
-	struct Api;
+	// All points with x first. The contents are those of an image, FORMAT_RF and FORMAT_RGBA8.
+	struct Region {
+		Vector<uint8_t> heights;
+		Vector<uint8_t> layers; // The numbers of two layers, how much of the second one is visible, and 1 for a hole.
+		RID color; // A texture of the whole region.
+		uint64_t version = 0;
+		// To send only this part to who has the previous version.
+		uint64_t previous_version = 0;
+		Rect2i changed;
+	};
 
-	Ref<AtomBridge> bridge;
-	Api *api = nullptr;
-	AtomCubemapFilter filter;
-	HashMap<RID, Probe> probes;
-	HashMap<RID, LocalVector<RID>> atlas_views; // One view per reflection, by the texture of the atlas. Freed with that texture.
+	RID scenario;
+	bool visible = false;
+	Settings settings;
+	uint64_t version = 0; // Of the settings.
+	HashMap<Vector2i, Region> regions;
 
-	bool _check(int32_t p_status, const char *p_what) const;
-	RID _get_atlas_view(RID p_reflections, uint32_t p_index);
-	bool _create_image(RID p_instance, Probe &r_probe, int p_size);
-	void _draw(RID p_instance, Probe &r_probe, RID p_probe_instance, const Basis &p_orientation, uint64_t p_frame);
-	void _send(RID p_instance, Probe &r_probe, const RendererSceneCull::Instance &p_source, float p_exposure);
-	void _free(RID p_instance, Probe &r_probe);
-
-public:
-	// Of an instance with a reflection probe.
-	void add(RID p_instance);
-	void remove(RID p_instance);
-	void clear();
-
-	// Call this after publishing the textures, before Atom renders.
-	void update(float p_exposure, uint64_t p_frame);
-
-	AtomProbes(const Ref<AtomBridge> &p_bridge);
-	~AtomProbes();
+	static inline HashMap<uint64_t, AtomTerrainSource> all;
+	static inline uint64_t last_version = 0;
 };

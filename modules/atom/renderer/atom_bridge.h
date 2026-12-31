@@ -32,7 +32,7 @@
 
 #include "core/math/transform_3d.h"
 #include "core/object/ref_counted.h"
-#include "servers/rendering/renderer_rd/atom/atom_light.h"
+#include "atom_light.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h"
 #include "servers/rendering/rendering_device.h"
 

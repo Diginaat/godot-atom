@@ -80,7 +80,7 @@ Files extracted from upstream source:
 - Version: git (c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa, 2026)
 - License: Apache-2.0 or MIT, and the licenses of the libraries in `libraries/`
 
-Copied by `atom/import_o3de.py` from an O3DE source tree with our changes:
+Copied by `modules/atom/tools/import_o3de.py` from an O3DE source tree with our changes:
 
 - `Code/`, `Gems/`: the renderer Atom, and the parts of `AzCore` and `AzFramework` that it uses
 - `generated/`: files that O3DE's build generates
@@ -88,9 +88,9 @@ Copied by `atom/import_o3de.py` from an O3DE source tree with our changes:
 - `groups/`, `sources.txt`, `includes.txt`: what is compiled, together in the same way as in O3DE
 - `LICENSE.txt`, `LICENSE_APACHE2.TXT`, `LICENSE_MIT.TXT`
 
-`data.zip` has Atom's shaders, passes and materials, prepared by O3DE's asset tool and packed by `atom/pack_data.py`.
+`data.zip` has Atom's shaders, passes and materials, prepared by O3DE's asset tool and packed by `modules/atom/tools/pack_data.py`.
 
-Patches: `atom/o3de.patch`, for the version above. It is already applied.
+Patches: `modules/atom/tools/o3de.patch`, for the version above. It is already applied.
 
 ## basis_universal
 

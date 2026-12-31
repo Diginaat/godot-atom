@@ -9,4 +9,4 @@ Made by uno1982 as part of the PhysX module of https://github.com/uno1982/godot 
 
 - It is a module of its own, without PhysX. Bodies that can move are checked in every frame.
 - The Atom rendering method gets the light directly, without SDFGI. See `AtomLightProvider` in
-  `servers/rendering/renderer_rd/atom/atom_light.h`.
+  `modules/atom/renderer/atom_light.h`.

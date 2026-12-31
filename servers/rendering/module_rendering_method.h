@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  atom_shaders.h                                                        */
+/*  module_rendering_method.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,86 +30,31 @@
 
 #pragma once
 
-#include "servers/rendering/renderer_rd/atom/atom_shader_translator.h"
+#include "core/math/color.h"
+#include "core/string/ustring.h"
+#include "core/templates/list.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/vector.h"
 
-#include "core/os/semaphore.h"
-#include "core/os/thread.h"
-#include "core/templates/safe_refcount.h"
+class RendererSceneRenderRD;
 
-// Which of Atom's shaders a material needs.
-enum AtomShaderUse {
-	ATOM_SHADER_OPAQUE,
-	ATOM_SHADER_CUTOUT,
-	ATOM_SHADER_BLENDED,
-	ATOM_SHADER_USE_COUNT,
-};
+// A rendering method that a module adds to Godot's own. It has the storage and features of Forward+, and draws the 3D scenes in
+// its own way. The module adds it in MODULE_INITIALIZATION_LEVEL_CORE, and only when it can work in this program: a project that
+// uses an unknown rendering method is drawn by the default one.
+struct ModuleRenderingMethod {
+	String name; // The value of the project setting.
+	String title; // For the editor, not translated.
+	Color color; // For the editor.
+	Vector<String> description; // Lines for the project manager.
+	String driver; // The only rendering driver that it works with.
+	String data_folder; // Next to the program, and copied with exported games. Can be empty.
 
-struct AtomCompiledStage {
-	Vector<uint8_t> code;
-	Vector<uint32_t> offsets; // Pairs of a specialization constant and its place in the code.
-};
+	RendererSceneRenderRD *(*create_renderer)() = nullptr;
+	void (*register_project_settings)() = nullptr; // Optional.
+	void (*handle_cmdline_args)(const List<String> &p_args) = nullptr; // Optional. Only in the editor, when everything has started.
 
-// A spatial shader for Atom. Compiling takes seconds, so that happens in the background.
-class AtomShader {
-	friend class AtomShaders;
-
-	struct Job {
-		String shader; // Of Atom.
-		String source;
-		bool fragment = false;
-		AtomCompiledStage result;
-		String error;
-	};
-
-	LocalVector<Job> jobs;
-	SafeNumeric<uint32_t> unfinished_jobs;
-
-	void _compile(uint32_t p_index);
-
-public:
-	enum State {
-		COMPILING,
-		READY,
-		FAILED,
-	};
-
-	struct Pass {
-		String name;
-		AtomCompiledStage vertex;
-		AtomCompiledStage fragment;
-	};
-
-	AtomTranslatedShader translated;
-	LocalVector<Pass> passes; // When ready.
-	uint64_t id = 0; // In Atom. 0 until the owner of this has sent the passes.
-	State state = COMPILING;
-};
-
-class AtomShaders {
-	AtomShaderTranslator translator;
-	HashMap<String, AtomShader *> shaders; // By the code and use.
-	bool compiling = false;
-
-	// Not in Godot's pool, as running another program would keep its threads from loading the game.
-	struct QueuedJob {
-		AtomShader *shader = nullptr;
-		uint32_t index = 0;
-	};
-	LocalVector<Thread *> threads;
-	Semaphore queued;
-	Mutex queue_mutex;
-	List<QueuedJob> queue;
-	SafeFlag stopping;
-
-	static void _thread_function(void *p_shaders);
-	void _start_threads();
-
-public:
-	// Starts to compile a shader that was not asked for before.
-	AtomShader *get_shader(const String &p_code, const String &p_path, AtomShaderUse p_use);
-	// Returns true when a shader has become ready.
-	bool update();
-	bool is_compiling() const { return compiling; }
-
-	~AtomShaders();
+	static void add(const ModuleRenderingMethod &p_method);
+	static void remove(const String &p_name);
+	static const ModuleRenderingMethod *find(const String &p_name); // Null when there is none.
+	static const LocalVector<ModuleRenderingMethod> &get_all();
 };

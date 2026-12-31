@@ -51,6 +51,7 @@
 #include "scene/gui/separator.h"
 #include "scene/gui/texture_rect.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/module_rendering_method.h"
 #include "servers/rendering/rendering_server.h"
 
 void ProjectDialog::_set_message(const String &p_msg, MessageType p_type, InputType p_input_type) {
@@ -507,12 +508,12 @@ void ProjectDialog::_renderer_selected() {
 				String::utf8("\n•  ") + TTR("Uses RenderingDevice backend.") +
 				String::utf8("\n•  ") + TTR("Slower rendering of simple scenes."));
 		rd_error = !rendering_device_supported;
-	} else if (renderer_type == "atom") {
-		renderer_info->set_text(
-				String::utf8("•  ") + TTR("Supports Windows only.") +
-				String::utf8("\n•  ") + TTR("Advanced 3D graphics, drawn by O3DE's Atom.") +
-				String::utf8("\n•  ") + TTR("Early version: no particles or custom shaders yet.") +
-				String::utf8("\n•  ") + TTR("Uses Direct3D 12."));
+	} else if (const ModuleRenderingMethod *method = ModuleRenderingMethod::find(renderer_type)) {
+		String info;
+		for (const String &line : method->description) {
+			info += (info.is_empty() ? "" : "\n") + String::utf8("•  ") + TTR(line);
+		}
+		renderer_info->set_text(info);
 		rd_error = !rendering_device_supported;
 	} else if (renderer_type == "mobile") {
 		renderer_info->set_text(
@@ -589,7 +590,7 @@ void ProjectDialog::ok_pressed() {
 		EditorSettings::get_singleton()->set("project_manager/default_renderer", renderer_type);
 		EditorSettings::get_singleton()->save();
 
-		if (renderer_type == "forward_plus" || renderer_type == "atom") {
+		if (renderer_type == "forward_plus" || ModuleRenderingMethod::find(renderer_type)) {
 			project_features.push_back("Forward Plus");
 		} else if (renderer_type == "mobile") {
 			project_features.push_back("Mobile");
@@ -1130,6 +1131,9 @@ ProjectDialog::ProjectDialog() {
 	String default_renderer_type = "forward_plus";
 	if (EditorSettings::get_singleton()->has_setting("project_manager/default_renderer")) {
 		default_renderer_type = EditorSettings::get_singleton()->get_setting("project_manager/default_renderer");
+		if (default_renderer_type != "mobile" && default_renderer_type != "gl_compatibility" && !ModuleRenderingMethod::find(default_renderer_type)) {
+			default_renderer_type = "forward_plus"; // The last choice can be of a module that this editor does not have.
+		}
 	}
 
 	Button *rs_button = memnew(CheckBox);
@@ -1146,19 +1150,19 @@ ProjectDialog::ProjectDialog() {
 	if (default_renderer_type == "forward_plus") {
 		rs_button->set_pressed(true);
 	}
-#if defined(RD_ENABLED) && defined(FORWARD_RD_ENABLED) && defined(D3D12_ENABLED) && defined(WINDOWS_ENABLED)
-	rs_button = memnew(CheckBox);
-	rs_button->set_button_group(renderer_button_group);
-	rs_button->set_text("Atom");
-	rs_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	rs_button->set_accessibility_name(TTRC("Renderer:"));
-	rs_button->set_meta(SNAME("rendering_method"), "atom");
-	rs_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_renderer_selected));
-	rvb->add_child(rs_button);
-	if (default_renderer_type == "atom") {
-		rs_button->set_pressed(true);
+	for (const ModuleRenderingMethod &method : ModuleRenderingMethod::get_all()) {
+		rs_button = memnew(CheckBox);
+		rs_button->set_button_group(renderer_button_group);
+		rs_button->set_text(method.title);
+		rs_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+		rs_button->set_accessibility_name(TTRC("Renderer:"));
+		rs_button->set_meta(SNAME("rendering_method"), method.name);
+		rs_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_renderer_selected));
+		rvb->add_child(rs_button);
+		if (default_renderer_type == method.name) {
+			rs_button->set_pressed(true);
+		}
 	}
-#endif
 	rs_button = memnew(CheckBox);
 	rs_button->set_button_group(renderer_button_group);
 	rs_button->set_text(TTRC("Mobile"));

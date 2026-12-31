@@ -10,7 +10,6 @@ SConscript("environment/SCsub")
 SConscript("storage_rd/SCsub")
 if env["forward_plus_renderer"]:
     SConscript("forward_clustered/SCsub")
-    SConscript("atom/SCsub")
 if env["forward_mobile_renderer"]:
     SConscript("forward_mobile/SCsub")
 SConscript("shaders/SCsub")
