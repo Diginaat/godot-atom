@@ -408,9 +408,11 @@ RID AtomBridge::open_texture(uint64_t p_handle, const Size2i &p_size, int p_laye
 	return texture;
 }
 
-void AtomBridge::close_texture(RID p_texture) {
+void AtomBridge::close_texture(RID p_texture, bool p_idle) {
 	if (p_texture.is_valid()) {
-		data->wait_for_queue();
+		if (!p_idle) {
+			data->wait_for_queue();
+		}
 		RenderingDevice::get_singleton()->free_rid(p_texture);
 		data->opened_textures.erase(p_texture);
 	}
@@ -831,7 +833,7 @@ RID AtomBridge::open_texture(uint64_t p_handle, const Size2i &p_size, int p_laye
 	return RID();
 }
 
-void AtomBridge::close_texture(RID p_texture) {}
+void AtomBridge::close_texture(RID p_texture, bool p_idle) {}
 
 void AtomBridge::textures_written(uint64_t p_frame) {}
 

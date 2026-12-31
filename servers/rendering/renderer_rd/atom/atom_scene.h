@@ -198,10 +198,23 @@ class AtomScene {
 		LocalVector<TextureKey> textures;
 		AtomPlacement placement;
 		SpeedAtomSceneMaterial description = {}; // What Atom has now; struct_size is 0 before the first time, and with a shader.
-		// For a shader that is not Godot's own.
-		AtomShader *shader = nullptr;
+		AtomShader *shader = nullptr; // Only for a shader that is not Godot's own.
+		// What this was made of, to see whether something has really changed.
+		String code;
+		int32_t priority = 0;
 		Vector<uint8_t> uniform_data;
+		LocalVector<RID> source_textures;
 	};
+
+	// What is known about the code of a shader, as searching and hashing it is slow.
+	struct ShaderCode {
+		String code; // Keeps the key valid.
+		LocalVector<Pair<const char *, bool>> found;
+		AtomShader *shaders[ATOM_SHADER_USE_COUNT] = {};
+
+		bool contains(const char *p_literal);
+	};
+	HashMap<const char32_t *, ShaderCode> shader_codes; // By the address of the code, which all materials with it share.
 
 	struct InstanceEntry {
 		RID multimesh; // Null for a single mesh.
@@ -316,6 +329,12 @@ class AtomScene {
 	HashMap<RID, MaterialEntry> materials;
 	HashMap<TextureKey, uint64_t> textures; // 0 = could not be converted.
 	HashMap<TextureKey, LiveTexture> live_textures; // Of some of `textures`.
+	struct RemovedLiveTexture {
+		uint64_t id = 0;
+		RID image;
+		uint64_t frame = 0;
+	};
+	LocalVector<RemovedLiveTexture> removed_live_textures; // Still used by Godot's last frames.
 	uint64_t last_live_textures_frame = UINT64_MAX;
 	uint64_t next_texture_id = 1;
 	bool has_unused = false;
@@ -328,7 +347,9 @@ class AtomScene {
 	bool _update_mesh(RID p_mesh);
 	void _update_material(RID p_material);
 	bool _update_shader_material(const RendererRD::MaterialStorage::Material *p_material, MaterialEntry &r_entry, SpeedAtomSceneMaterial &r_description);
-	bool _has_new_shared_values(const RendererRD::MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const;
+	ShaderCode &_get_shader_code(const String &p_code);
+	static RID _get_source_texture(const RendererRD::MaterialStorage::Material *p_material, const ShaderCompiler::GeneratedCode::Texture &p_texture);
+	bool _is_unchanged(const RendererRD::MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const;
 	void _update_shaders();
 	uint64_t _get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hint p_hint, uint32_t p_kind);
 
@@ -349,6 +370,7 @@ class AtomScene {
 	void _draw_copies();
 	uint64_t _create_live_texture(const TextureKey &p_key);
 	void _draw_live_textures();
+	void _free_live_textures();
 	void _remove_texture(const TextureKey &p_key, uint64_t p_id);
 	void _update_billboards();
 	bool _send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object);

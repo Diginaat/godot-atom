@@ -96,7 +96,8 @@ public:
 	// Opens a texture that the library shares, for drawing. A 2D texture array if it has more than one layer.
 	RID open_texture(uint64_t p_handle, const Size2i &p_size, int p_layers, int p_mipmaps, uint32_t p_usage, RenderingDevice::DataFormat p_format = RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT);
 	// Waits for the GPU, except for the frame that is being recorded.
-	void close_texture(RID p_texture);
+	// p_idle: the GPU does not use it anymore. Otherwise this waits for the GPU.
+	void close_texture(RID p_texture, bool p_idle = false);
 
 	// Call this after drawing to an opened texture.
 	void textures_written(uint64_t p_frame);

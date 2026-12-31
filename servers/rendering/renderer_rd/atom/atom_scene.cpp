@@ -714,10 +714,27 @@ void AtomScene::_remove_texture(const TextureKey &p_key, uint64_t p_id) {
 	if (p_id == 0) {
 		return;
 	}
-	api->texture_remove(api->instance, p_id);
 	if (const LiveTexture *live = live_textures.getptr(p_key)) {
-		bridge->close_texture(live->image);
+		// Godot records the commands of a frame at the end of it, so drawing to this image may still have to begin. The driver crashes
+		// when Atom frees its side before that.
+		removed_live_textures.push_back({ p_id, live->image, frame });
 		live_textures.erase(p_key);
+		return;
+	}
+	api->texture_remove(api->instance, p_id);
+}
+
+void AtomScene::_free_live_textures() {
+	const uint64_t used_frames = RD::get_singleton()->get_frame_delay() + 1;
+	for (uint32_t i = 0; i < removed_live_textures.size();) {
+		const RemovedLiveTexture removed = removed_live_textures[i];
+		if (frame - removed.frame > used_frames) {
+			bridge->close_texture(removed.image, true);
+			api->texture_remove(api->instance, removed.id);
+			removed_live_textures.remove_at_unordered(i);
+		} else {
+			i++;
+		}
 	}
 }
 
@@ -794,6 +811,44 @@ uint64_t AtomScene::_get_default_texture(ShaderLanguage::ShaderNode::Uniform::Hi
 	return id;
 }
 
+bool AtomScene::ShaderCode::contains(const char *p_literal) {
+	for (const Pair<const char *, bool> &known : found) {
+		if (known.first == p_literal) {
+			return known.second;
+		}
+	}
+	const bool result = code.contains(p_literal);
+	found.push_back({ p_literal, result });
+	return result;
+}
+
+AtomScene::ShaderCode &AtomScene::_get_shader_code(const String &p_code) {
+	ShaderCode &code = shader_codes[p_code.ptr()];
+	if (code.code.is_empty()) {
+		code.code = p_code;
+	}
+	return code;
+}
+
+// The texture that a parameter of a shader has now, which can be a shared one or the default. Null when there is none.
+RID AtomScene::_get_source_texture(const MaterialStorage::Material *p_material, const ShaderCompiler::GeneratedCode::Texture &p_texture) {
+	RID source;
+	if (p_texture.global) {
+		const MaterialStorage::GlobalShaderUniforms::Variable *variable = MaterialStorage::get_singleton()->global_shader_uniforms.variables.getptr(p_texture.name);
+		if (variable) {
+			source = RID(variable->override).is_valid() ? variable->override : variable->value;
+		}
+	} else if (const Variant *parameter = p_material->params.getptr(p_texture.name)) {
+		source = *parameter;
+	}
+	if (source.is_null()) {
+		const HashMap<int, RID> *defaults = p_material->shader->default_texture_parameter.getptr(p_texture.name);
+		const RID *texture_default = defaults ? defaults->getptr(0) : nullptr;
+		source = texture_default ? *texture_default : RID();
+	}
+	return TextureStorage::get_singleton()->owns_texture(source) ? source : RID();
+}
+
 // Sends a material with a shader that is not Godot's own. Returns false when Atom cannot show it, or not yet.
 bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_material, MaterialEntry &r_entry, SpeedAtomSceneMaterial &r_description) {
 	const SpatialShaderData *shader = static_cast<const SpatialShaderData *>(p_material->shader->data);
@@ -811,7 +866,10 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 	if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_normal_texture || (use == ATOM_SHADER_BLENDED && shader->writes_depth)) {
 		r_description.flags |= SPEED_ATOM_MATERIAL_READS_SCREEN;
 	}
-	AtomShader *code = shaders->get_shader(p_material->shader->code, p_material->shader->path_hint, use);
+	AtomShader *&code = _get_shader_code(p_material->shader->code).shaders[use];
+	if (!code) {
+		code = shaders->get_shader(p_material->shader->code, p_material->shader->path_hint, use);
+	}
 	r_description.flags |= code->translated.material_flags;
 	r_entry.shader = code;
 	if (code->state != AtomShader::READY || !p_material->data) {
@@ -837,7 +895,6 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 		code->passes.clear();
 	}
 
-	r_entry.uniform_data = p_material->data->get_linear_uniform_data();
 	Vector<uint8_t> values = r_entry.uniform_data;
 	const uint32_t values_size = code->translated.texture_table_offset;
 	ERR_FAIL_COND_V(uint32_t(values.size()) > values_size, false); // Not the parameters of this shader.
@@ -874,21 +931,29 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 	return _check(api->material_set(api->instance, p_material->self.get_id(), &r_description), "material");
 }
 
-// The global parameters of shaders do not change the version of the materials that use them.
-bool AtomScene::_has_new_shared_values(const MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const {
-	if (!p_entry.shader || p_entry.shader->state != AtomShader::READY || !p_material->data) {
+// The version of a material also changes when a game sets a parameter to the value that it has already, and does not
+// change with the global parameters of shaders.
+bool AtomScene::_is_unchanged(const MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const {
+	if (!p_material->data || !p_material->shader || !p_material->shader->data || p_material->shader_type != MaterialStorage::SHADER_TYPE_3D || p_material->uniform_dirty || p_material->texture_dirty) {
+		return p_entry.version == p_material->change_version;
+	}
+	if (p_entry.code.ptr() != p_material->shader->code.ptr() || p_entry.priority != p_material->priority) {
 		return false;
 	}
 	const Vector<uint8_t> &data = p_material->data->get_linear_uniform_data();
 	if (data.size() != p_entry.uniform_data.size() || memcmp(data.ptr(), p_entry.uniform_data.ptr(), data.size()) != 0) {
-		return true;
+		return false;
 	}
-	for (const ShaderCompiler::GeneratedCode::Texture &texture : p_entry.shader->translated.textures) {
-		if (texture.global) {
-			return true; // Rarely used, and cheap when it is still the same texture.
+	const Vector<ShaderCompiler::GeneratedCode::Texture> &uniforms = static_cast<const SpatialShaderData *>(p_material->shader->data)->texture_uniforms;
+	if (uint32_t(uniforms.size()) != p_entry.source_textures.size()) {
+		return false;
+	}
+	for (uint32_t i = 0; i < p_entry.source_textures.size(); i++) {
+		if (_get_source_texture(p_material, uniforms[i]) != p_entry.source_textures[i]) {
+			return false;
 		}
 	}
-	return false;
+	return true;
 }
 
 // The project settings of subsurface scattering: the distance in millimetres and the quality in Atom.
@@ -963,6 +1028,10 @@ void AtomScene::_update_material(RID p_material) {
 	entry.textures.clear();
 	entry.placement = AtomPlacement();
 	entry.shader = nullptr;
+	entry.code = String();
+	entry.priority = material->priority;
+	entry.uniform_data = material->data ? material->data->get_linear_uniform_data() : Vector<uint8_t>();
+	entry.source_textures.clear();
 
 	SpeedAtomSceneMaterial description = {};
 	description.struct_size = sizeof(description);
@@ -977,7 +1046,11 @@ void AtomScene::_update_material(RID p_material) {
 
 	if (material->shader && material->shader->data && material->shader_type == MaterialStorage::SHADER_TYPE_3D) {
 		const SpatialShaderData *shader = static_cast<const SpatialShaderData *>(material->shader->data);
-		const String &code = material->shader->code;
+		ShaderCode &code = _get_shader_code(material->shader->code);
+		entry.code = code.code;
+		for (const ShaderCompiler::GeneratedCode::Texture &texture : shader->texture_uniforms) {
+			entry.source_textures.push_back(_get_source_texture(material, texture));
+		}
 		const auto has = [&](const char *p_name) { return shader->uniforms.has(p_name); };
 		const auto get = [&](const char *p_name) -> Variant {
 			if (!shader->uniforms.has(p_name)) {
@@ -1049,9 +1122,9 @@ void AtomScene::_update_material(RID p_material) {
 				description.specular = MIN(2.0f * specular * specular, 1.0f);
 				description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry);
 				uint32_t roughness_channel = TEXTURE_CHANNEL_GRAY;
-				static const char *hints[] = { "hint_roughness_r,", "hint_roughness_g,", "hint_roughness_b,", "hint_roughness_a," };
+				static const char *hints[] = { "texture_roughness : hint_roughness_r,", "texture_roughness : hint_roughness_g,", "texture_roughness : hint_roughness_b,", "texture_roughness : hint_roughness_a," };
 				for (int i = 0; i < 4; i++) {
-					if (code.contains(String("texture_roughness : ") + hints[i])) {
+					if (code.contains(hints[i])) {
 						roughness_channel = TEXTURE_CHANNEL_R + i;
 					}
 				}
@@ -2368,6 +2441,7 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 	const bool published = bridge->publish_textures(p_frame);
 	bridge->wait_idle();
 	frame = p_frame;
+	_free_live_textures();
 	if (!_find_world(p_scenario) || !_find_slot(p_environment_rid, p_viewer)) {
 		return false;
 	}
@@ -2400,9 +2474,15 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 	_remove_changed_textures();
 
 	_update_shaders();
-	for (const KeyValue<RID, MaterialEntry> &E : materials) {
+	for (KeyValue<RID, MaterialEntry> &E : materials) {
 		const MaterialStorage::Material *material = MaterialStorage::get_singleton()->get_material(E.key);
-		if (material && (material->change_version != E.value.version || _has_new_shared_values(material, E.value))) {
+		if (!material || (material->change_version == E.value.version && !E.value.shader)) {
+			continue;
+		}
+		const bool forced = E.value.version == 0 || E.value.version == UINT64_MAX;
+		if (!forced && _is_unchanged(material, E.value)) {
+			E.value.version = material->change_version;
+		} else {
 			const AtomPlacement previous = E.value.placement;
 			_update_material(E.key);
 			has_unused = true; // It may have dropped a texture.
@@ -2446,6 +2526,10 @@ AtomScene::~AtomScene() {
 				memdelete(user->copies);
 			}
 			memdelete(user);
+		}
+		for (const RemovedLiveTexture &removed : removed_live_textures) {
+			bridge->close_texture(removed.image);
+			api->texture_remove(api->instance, removed.id);
 		}
 		memdelete(api);
 	}

@@ -53,6 +53,7 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/render_data.h"
 #include "servers/rendering/storage/render_scene_data.h"
+#include "servers/rendering/storage/utilities.h"
 
 #include <algorithm>
 
@@ -2525,8 +2526,9 @@ void main() {
 		// each block shows its own reflection, with a hard edge to the next. How far this pixel's normal is from those
 		// of its four nearest texels on the same surface says so (curved; texels off its surface, across an object's
 		// outline, don't count, or every outline would be one); such a pixel blends its texels softly instead.
+		// (Only for surfaces smooth enough to use it, see curved.)
 		float nearest_dot = 1.0;
-		for (int y = 0; y <= 1; y++) {
+		for (int y = rough < 0.2 ? 0 : 2; y <= 1; y++) {
 			for (int x = 0; x <= 1; x++) {
 				ivec2 t = clamp(rb + ivec2(x, y), ivec2(0), pc.out_size.zw - 1);
 				ivec2 tp = frame_pixel(t, pc.out_size.zw);
@@ -3298,12 +3300,20 @@ void PXTGIView::ensure(RenderingDevice *p_rd, const Size2i &p_frame) {
 	}
 }
 
+// Only while the visual profiler or --gpu-profile runs: a timestamp waits for everything before it and holds back everything after it,
+// so the passes that don't need each other's results couldn't run at the same time.
+static void timestamp(RenderingDevice *p_rd, const String &p_name) {
+	if (RSG::utilities->capturing_timestamps) {
+		p_rd->capture_timestamp(p_name);
+	}
+}
+
 void PXTGIEffect::_dispatch(RenderingDevice *p_rd, int p_pass, const Vector<RD::Uniform> &p_uniforms, const Size2i &p_size, const void *p_push, uint32_t p_push_size) {
 	Vector<RD::Uniform> uniforms = p_uniforms;
 	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 9, data_buffer));
 	const bool walk_meshes = mesh_walk && mesh_walk_pipelines[p_pass].is_valid();
 	if (hardware && !walk_meshes && hardware->has_shader(p_pass)) {
-		p_rd->capture_timestamp(String("PXTGI ") + PASS_NAMES[p_pass]);
+		timestamp(p_rd, String("PXTGI ") + PASS_NAMES[p_pass]);
 		// The cache, and in the trace pass the debug views' buffers.
 		if (hardware->dispatch(p_pass, uniforms, { 6, 7, 13, 16 }, nearest_sampler, p_size, p_push, p_push_size)) {
 			return;
@@ -3312,7 +3322,7 @@ void PXTGIEffect::_dispatch(RenderingDevice *p_rd, int p_pass, const Vector<RD::
 	const RID set = p_rd->uniform_set_create(uniforms, walk_meshes ? mesh_walk_shaders[p_pass] : shaders[p_pass], 0);
 	ERR_FAIL_COND(!set.is_valid());
 	// GPU timestamps per pass (the visual profiler shows them).
-	p_rd->capture_timestamp(String("PXTGI ") + PASS_NAMES[p_pass]);
+	timestamp(p_rd, String("PXTGI ") + PASS_NAMES[p_pass]);
 	const RD::ComputeListID list = p_rd->compute_list_begin();
 	p_rd->compute_list_bind_compute_pipeline(list, walk_meshes ? mesh_walk_pipelines[p_pass] : pipelines[p_pass]);
 	p_rd->compute_list_bind_uniform_set(list, set, 0);
@@ -3862,7 +3872,9 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	}
 
 	int32_t out[4] = { out_size.x, out_size.y, v.reflect_size.x, v.reflect_size.y };
-	_dispatch(rd, PASS_RESOLVE, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface[v.current]), sampled(2, nearest_sampler, depth), sampled(3, nearest_sampler, normal), sampled(6, linear_sampler, color), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, ambient), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, reflection), sampled(7, nearest_sampler, reflections), sampled(8, nearest_sampler, v.reflect_surface[v.current]), sampled(12, mip_sampler, probe_atlas), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(13, nearest_sampler, light_slope_in), sampled(14, nearest_sampler, hit_slope_in) }, out_size, out, sizeof(out));
+	// Only debug mode 1 shows last frame's image. Bound anyway, it would hold back the copy of this frame's image below.
+	const RID shown = s.debug == 1 ? color : RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+	_dispatch(rd, PASS_RESOLVE, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface[v.current]), sampled(2, nearest_sampler, depth), sampled(3, nearest_sampler, normal), sampled(6, linear_sampler, shown), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, ambient), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, reflection), sampled(7, nearest_sampler, reflections), sampled(8, nearest_sampler, v.reflect_surface[v.current]), sampled(12, mip_sampler, probe_atlas), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(13, nearest_sampler, light_slope_in), sampled(14, nearest_sampler, hit_slope_in) }, out_size, out, sizeof(out));
 	if (s.debug_view == 3) {
 		const Vector<uint8_t> bytes = rd->buffer_get_data(stats_buffer);
 		if (bytes.size() >= STAT_COUNT * (int)sizeof(uint32_t)) {
@@ -3879,7 +3891,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 		RendererRD::CopyEffects::get_singleton()->copy_to_rect(p_atom->color, v.opaque_image, Rect2i(Point2i(), size), false, false, false, false, false, true);
 		v.have_opaque_image = true;
 	}
-	rd->capture_timestamp("PXTGI end");
+	timestamp(rd, "PXTGI end");
 	v.have_history = true;
 	v.prev_cam_transform = cam_transform;
 	v.prev_projection = projection;
