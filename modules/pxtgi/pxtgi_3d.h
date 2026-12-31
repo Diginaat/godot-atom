@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/worker_thread_pool.h"
 #include "pxtgi_effect.h"
 
 #include "core/templates/hash_map.h"
@@ -137,11 +138,36 @@ class PXTGI3D : public Node3D {
 		Vector<float> triangles; // mesh: 12 floats a triangle (three corners, padded)
 		AABB bounds;
 		bool cut = false; // mesh: its body's glass is left out
+		ObjectID shape; // the resource it was built from: a block that nothing uses goes when this is gone
+		void set_triangles(const Vector<Vector3> &p_corners);
+		void set_height_map(const Vector<real_t> &p_heights, int p_width, int p_depth);
 	};
+	// A large height map is read by a worker thread. Until that is done, its shape keeps the block it had before.
+	struct GeometryTask {
+		uint64_t key = 0;
+		Vector<real_t> heights;
+		int width = 0;
+		int depth = 0;
+		GeometryBlock block;
+		WorkerThreadPool::TaskID id = WorkerThreadPool::INVALID_TASK_ID;
+	};
+	LocalVector<GeometryTask *> geometry_tasks;
+	HashMap<ObjectID, uint64_t> height_map_of; // a height map's node: the block it has now
+	static void _run_geometry_task(void *p_task);
+	void _finish_geometry_tasks(bool p_wait);
 	HashMap<uint64_t, GeometryBlock> geometry_blocks; // by its shape's instance id, or that and the glass left out
-	Vector<float> geometry;
+	// Where each block is in the geometry buffer on the GPU. Blocks that no shape uses stay until their place is needed.
+	struct GeometryPlace {
+		PXTGIEffect::Snapshot::GeometryPart part;
+		int size = 0; // in floats
+		Vector2i start; // ShapeEntry's geometry_a, geometry_b
+	};
+	HashMap<uint64_t, GeometryPlace> geometry_placed;
+	Vector<PXTGIEffect::Snapshot::GeometryPart> geometry_parts; // all of them, for the effect
+	int geometry_capacity = 0; // in floats
 	uint64_t geometry_version = 0;
-	HashMap<uint64_t, Vector2i> geometry_placed; // where each block is in geometry: ShapeEntry's geometry_a, geometry_b
+	uint64_t geometry_layout = 0;
+	void _place_geometry(const HashSet<uint64_t> &p_wanted);
 	LocalVector<uint64_t> glass_wholes; // the blocks, whole, of the meshes with glass
 
 	const GeometryBlock *_geometry_for(const CollisionShape3D *p_node, uint64_t &r_key, bool p_whole = false);

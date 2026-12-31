@@ -32,11 +32,14 @@
 
 #include "atom_material.h"
 #include "atom_material_file.h"
+#include "atom_terrain.h"
+#include "atom_terrain_data.h"
 
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/atom_material_conversion_plugin.h"
+#include "editor/atom_terrain_editor_plugin.h"
 
 #include "editor/editor_node.h"
 
@@ -54,6 +57,9 @@ void initialize_atom_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		AtomMaterial::initialize_types();
 		GDREGISTER_CLASS(AtomMaterial);
+		GDREGISTER_CLASS(AtomTerrainRegion);
+		GDREGISTER_CLASS(AtomTerrainData);
+		GDREGISTER_CLASS(AtomTerrain);
 		// In front, as Godot's own binary format has the same extension.
 		resource_loader_atom_material.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_atom_material, true);
@@ -63,6 +69,7 @@ void initialize_atom_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorNode::add_init_callback(_editor_init);
+		EditorPlugins::add_by_type<AtomTerrainEditorPlugin>();
 	}
 #endif
 }
@@ -74,5 +81,6 @@ void uninitialize_atom_module(ModuleInitializationLevel p_level) {
 		ResourceSaver::remove_resource_format_saver(resource_saver_atom_material);
 		resource_saver_atom_material.unref();
 		AtomMaterial::free_shaders();
+		AtomTerrain::free_shader();
 	}
 }

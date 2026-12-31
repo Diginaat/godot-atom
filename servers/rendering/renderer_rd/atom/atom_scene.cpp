@@ -36,6 +36,7 @@
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "servers/rendering/renderer_rd/atom/atom_probes.h"
+#include "servers/rendering/renderer_rd/atom/atom_terrain.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
@@ -95,6 +96,8 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_light_remove) light_remove = nullptr;
 	decltype(&speed_atom_scene_decal_set) decal_set = nullptr;
 	decltype(&speed_atom_scene_decal_remove) decal_remove = nullptr;
+	decltype(&speed_atom_scene_terrain_set) terrain_set = nullptr;
+	decltype(&speed_atom_scene_terrain_region_set) terrain_region_set = nullptr;
 	decltype(&speed_atom_scene_environment_set) environment_set = nullptr;
 	decltype(&speed_atom_scene_post_effects_set) post_effects_set = nullptr;
 	decltype(&speed_atom_scene_volumetric_fog_set) volumetric_fog_set = nullptr;
@@ -159,6 +162,8 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->light_remove, "speed_atom_scene_light_remove") ||
 			!_load(p_bridge, api->decal_set, "speed_atom_scene_decal_set") ||
 			!_load(p_bridge, api->decal_remove, "speed_atom_scene_decal_remove") ||
+			!_load(p_bridge, api->terrain_set, "speed_atom_scene_terrain_set") ||
+			!_load(p_bridge, api->terrain_region_set, "speed_atom_scene_terrain_region_set") ||
 			!_load(p_bridge, api->environment_set, "speed_atom_scene_environment_set") ||
 			!_load(p_bridge, api->post_effects_set, "speed_atom_scene_post_effects_set") ||
 			!_load(p_bridge, api->volumetric_fog_set, "speed_atom_scene_volumetric_fog_set")) {
@@ -1537,7 +1542,7 @@ bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSce
 
 void AtomScene::_get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials) {
 	MeshEntry *mesh = meshes[p_mesh];
-	bool srgb_colors = false;
+	bool srgb_colors = mesh->srgb_colors;
 	for (const int surface : mesh->surfaces) {
 		RID material = p_instance->material_override;
 		if (material.is_null() && surface < p_instance->materials.size()) {
@@ -1552,12 +1557,16 @@ void AtomScene::_get_materials(const RendererSceneCull::Instance *p_instance, RI
 			_update_material(material);
 		}
 		if (material.is_valid()) {
-			srgb_colors = srgb_colors || materials[material].placement.srgb_color;
+			const AtomPlacement &placement = materials[material].placement;
+			srgb_colors = srgb_colors || placement.srgb_color;
+			mesh->shader_colors = mesh->shader_colors || placement.custom_shader;
 		}
 		r_materials.push_back(material);
 	}
-	if (srgb_colors && !mesh->srgb_colors) {
-		mesh->srgb_colors = true;
+	// The mesh has one set of colors. When both kinds of materials share it, the custom shader gets the right ones.
+	srgb_colors = srgb_colors && !mesh->shader_colors;
+	if (srgb_colors != mesh->srgb_colors) {
+		mesh->srgb_colors = srgb_colors;
 		mesh->dirty = true;
 		_update_mesh(p_mesh);
 	}
@@ -2221,6 +2230,136 @@ void AtomScene::_update_decals(const Vector3 &p_camera_position, uint32_t p_visi
 	}
 }
 
+void AtomScene::_remove_terrain() {
+	if (world->terrain.source != 0) {
+		api->terrain_set(api->instance, nullptr);
+		world->terrain = TerrainEntry();
+		has_unused = true;
+	}
+}
+
+void AtomScene::_update_terrain() {
+	TerrainEntry &entry = world->terrain;
+	const auto belongs_to = [](const World *p_world, const AtomTerrainSource *p_source) {
+		return p_source && p_source->settings.region_size > 0 && p_source->scenario == p_world->scenario;
+	};
+	const auto is_shown = [&](const World *p_world, const AtomTerrainSource *p_source) {
+		return belongs_to(p_world, p_source) && p_source->visible;
+	};
+	const AtomTerrainSource *source = AtomTerrainSource::all.getptr(entry.source);
+	bool is_new = false;
+	if (!is_shown(world, source)) {
+		if (!belongs_to(world, source)) {
+			source = nullptr; // Otherwise it is hidden, and stays until another one needs its place.
+		}
+		for (const KeyValue<uint64_t, AtomTerrainSource> &E : AtomTerrainSource::all) {
+			if (is_shown(world, &E.value)) {
+				_remove_terrain();
+				entry.source = E.key;
+				source = &E.value;
+				is_new = true;
+				break;
+			}
+		}
+		if (!source) {
+			_remove_terrain();
+			return;
+		}
+	}
+	if (is_new) {
+		// Atom has one terrain at a time.
+		World *current = world;
+		for (World *other : worlds) {
+			if (other == current || other->terrain.source == 0) {
+				continue;
+			}
+			if (is_shown(other, AtomTerrainSource::all.getptr(other->terrain.source)) && frame - other->last_frame <= UNUSED_WORLD_FRAMES) {
+				WARN_PRINT_ONCE("Atom shows the terrain of one 3D world at a time.");
+				entry.source = 0;
+				return;
+			}
+			if (_select_world(other)) {
+				_remove_terrain();
+			}
+			ERR_FAIL_COND(!_select_world(current));
+		}
+	}
+
+	const AtomTerrainSource::Settings &settings = source->settings;
+	if (entry.version != source->version || entry.is_visible != source->visible) {
+		LocalVector<uint64_t> layers;
+		for (const RID &material : settings.layers) {
+			if (material.is_valid() && !materials.has(material)) {
+				_update_material(material);
+			}
+			layers.push_back(material.get_id());
+		}
+		SpeedAtomSceneTerrain description = {};
+		description.struct_size = sizeof(description);
+		description.flags = (settings.height_blending ? SPEED_ATOM_TERRAIN_HEIGHT_BLENDING : 0) | (settings.tint ? SPEED_ATOM_TERRAIN_TINT : 0) | (source->visible ? 0 : SPEED_ATOM_TERRAIN_HIDDEN);
+		description.region_size = settings.region_size;
+		description.spacing = settings.spacing;
+		description.min_height = settings.min_height;
+		description.max_height = settings.max_height;
+		description.distance = settings.distance;
+		description.detail_distance = settings.detail_distance;
+		description.layer_distance = settings.layer_distance;
+		description.layer_fade = settings.layer_fade;
+		description.layer_scale = settings.layer_scale;
+		description.layer_count = layers.size();
+		description.layers = layers.ptr();
+		entry.version = source->version;
+		entry.is_visible = source->visible;
+		entry.layers = settings.layers;
+		has_unused = true;
+		if (!_check(api->terrain_set(api->instance, &description), "terrain")) {
+			return;
+		}
+	}
+
+	LocalVector<Vector2i> removed;
+	for (const KeyValue<Vector2i, TerrainEntry::Region> &E : entry.regions) {
+		if (!source->regions.has(E.key)) {
+			removed.push_back(E.key);
+		}
+	}
+	for (const Vector2i &location : removed) {
+		api->terrain_region_set(api->instance, location.x, location.y, nullptr);
+		entry.regions.erase(location);
+		has_unused = true;
+	}
+	const uint64_t point_count = uint64_t(settings.region_size) * settings.region_size;
+	for (const KeyValue<Vector2i, AtomTerrainSource::Region> &E : source->regions) {
+		const AtomTerrainSource::Region &region = E.value;
+		TerrainEntry::Region &sent = entry.regions[E.key];
+		if (sent.version == region.version && sent.color == region.color) {
+			continue;
+		}
+		SpeedAtomSceneTerrainRegion description = {};
+		description.struct_size = sizeof(description);
+		if (sent.version != region.version) {
+			ERR_CONTINUE(uint64_t(region.heights.size()) != point_count * sizeof(float) || uint64_t(region.layers.size()) != point_count * 4);
+			const Rect2i all = Rect2i(0, 0, settings.region_size, settings.region_size);
+			const Rect2i changed = sent.version != 0 && sent.version == region.previous_version ? region.changed.intersection(all) : all;
+			description.first_x = changed.position.x;
+			description.first_z = changed.position.y;
+			description.count_x = changed.size.x;
+			description.count_z = changed.size.y;
+			description.heights = reinterpret_cast<const float *>(region.heights.ptr());
+			description.layers = region.layers.ptr();
+		}
+		if (sent.color != region.color) {
+			sent.textures.clear();
+			sent.color_id = _get_texture(region.color, TEXTURE_COLOR, 1.0, sent.textures);
+			has_unused = true;
+		}
+		description.color_texture = sent.color_id;
+		sent.version = region.version;
+		sent.color = region.color;
+		_check(api->terrain_region_set(api->instance, E.key.x, E.key.y, &description), "terrain region");
+	}
+}
+
 void AtomScene::_update_environment(const AtomEnvironment &p_environment) {
 	SpeedAtomSceneEnvironment description = {};
 	description.struct_size = sizeof(description);
@@ -2268,6 +2407,18 @@ void AtomScene::_remove_changed_textures() {
 					source = RID(); // The next update asks for all of them again.
 				}
 				E.value.sent.clear();
+				if (const uint64_t *id = textures.getptr(key)) {
+					_remove_texture(key, *id);
+					textures.erase(key);
+				}
+			}
+		}
+		for (KeyValue<Vector2i, TerrainEntry::Region> &E : user->terrain.regions) {
+			for (const TextureKey &key : E.value.textures) {
+				if (!changed.has(key.texture)) {
+					continue;
+				}
+				E.value.color = RID(); // The next update asks for it again.
 				if (const uint64_t *id = textures.getptr(key)) {
 					_remove_texture(key, *id);
 					textures.erase(key);
@@ -2638,6 +2789,14 @@ void AtomScene::_remove_unused() {
 				used_textures.insert(texture);
 			}
 		}
+		for (const RID &material : user->terrain.layers) {
+			used_materials.insert(material);
+		}
+		for (const KeyValue<Vector2i, TerrainEntry::Region> &E : user->terrain.regions) {
+			for (const TextureKey &texture : E.value.textures) {
+				used_textures.insert(texture);
+			}
+		}
 	}
 
 	LocalVector<RID> removed;
@@ -2813,6 +2972,7 @@ void AtomScene::_clear_world(World *p_world) {
 		api->decal_remove(api->instance, E.key.get_id());
 	}
 	world->decals.clear();
+	_remove_terrain();
 	if (world->probes) {
 		world->probes->clear();
 	}
@@ -2856,6 +3016,7 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 	_update_visibility_ranges(p_camera.origin);
 	_update_billboards();
 	_remove_changed_textures();
+	_update_terrain(); // Before the materials, as it can add some.
 
 	_update_shaders();
 	for (KeyValue<RID, MaterialEntry> &E : materials) {

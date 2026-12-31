@@ -94,6 +94,12 @@ void AddDetailSurface(inout DetailSurface surface, in DetailSurface surfaceToAdd
 
 // Detail material value getters
 
+//! Textures have their top at the side of +Y, like macro materials.
+float2 GetDetailUv(float2 worldPosition)
+{
+    return float2(worldPosition.x, -worldPosition.y) * TerrainMaterialSrg::m_detailTextureMultiplier;
+}
+
 float4 SampleTexture(uint index, in MaterialContext materialContext)
 {
     return Bindless::GetTexture2D(index).SampleGrad(TerrainMaterialSrg::m_detailSampler, materialContext.m_uv, materialContext.m_ddx, materialContext.m_ddy);
@@ -105,10 +111,11 @@ float3 GetDetailColor(in MaterialContext materialContext, in float3 macroColor)
     float3 color = materialData.m_baseColor;
     if ((materialData.m_flags & DetailTextureFlags::UseTextureBaseColor) > 0)
     {
-        color = SampleTexture(materialData.m_colorImageIndex, materialContext).rgb;
-        color = TransformColor(color, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
-        color = sqrt(color); // Put in a more perceptual space for blending. This will be undone later.
+        color *= SampleTexture(materialData.m_colorImageIndex, materialContext).rgb;
     }
+    // The properties of a material and the textures are both in linear sRGB.
+    color = TransformColor(color, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
+    color = sqrt(color); // Put in a more perceptual space for blending. This will be undone later.
     uint blendMode = materialData.m_flags & DetailTextureFlags::BlendModeMask;
     switch (blendMode)
     {
@@ -139,7 +146,9 @@ float3 GetDetailNormal(in MaterialContext materialContext)
     float2 normal = float2(0.0, 0.0);
     if ((materialData.m_flags & DetailTextureFlags::UseTextureNormal) > 0)
     {
-        normal = SampleTexture(materialData.m_normalImageIndex, materialContext).rg;
+        // Unsigned normal maps have a one in the third channel, see DecodeNormalXY in NormalInput.azsli.
+        const float3 sampledValue = SampleTexture(materialData.m_normalImageIndex, materialContext).rgb;
+        normal = sampledValue.z > 0.5 ? sampledValue.xy * 2.0 - 1.0 : sampledValue.xy;
     }
     
     // X and Y are inverted here to be consistent with SampleNormalXY in NormalInput.azsli.

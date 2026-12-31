@@ -68,7 +68,7 @@ void GatherSurfaceDataFromMaterials(
     SampleMacroTexture(position, positionDdx, positionDdy, macroColor, macroNormal, hasNormal);
 
     // ------- Detail Data -------
-    float2 detailUv = position.xy * TerrainMaterialSrg::m_detailTextureMultiplier;
+    float2 detailUv = GetDetailUv(position.xy);
     float2 detailUvDdx = ddx(detailUv);
     float2 detailUvDdy = ddy(detailUv);
     float2 detailRegionCoord = position.xy * TerrainSrg::m_detailMaterialIdScale;

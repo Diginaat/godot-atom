@@ -216,7 +216,7 @@ void HeightMapShape3D::set_map_data(Vector<real_t> p_new) {
 	for (int i = 0; i < size; i++) {
 		real_t val = r[i];
 		w[i] = val;
-		if (i == 0) {
+		if (i == 0 || Math::is_nan(min_height)) { // NaN is a hole.
 			min_height = val;
 			max_height = val;
 		} else {
@@ -228,6 +228,10 @@ void HeightMapShape3D::set_map_data(Vector<real_t> p_new) {
 				max_height = val;
 			}
 		}
+	}
+	if (Math::is_nan(min_height)) {
+		min_height = 0.0;
+		max_height = 0.0;
 	}
 
 	_update_shape();

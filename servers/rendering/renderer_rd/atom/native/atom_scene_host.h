@@ -6,6 +6,8 @@
 
 #include <Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h>
 #include <Atom/Feature/CoreLights/DiskLightFeatureProcessorInterface.h>
+#include "atom_terrain.h"
+
 #include <Atom/Feature/Decals/DecalFeatureProcessorInterface.h>
 #include <Atom/Feature/CoreLights/PointLightFeatureProcessorInterface.h>
 #include <Atom/Feature/DisplayMapper/DisplayMapperFeatureProcessorInterface.h>
@@ -95,6 +97,10 @@ public:
     void RemoveLight(uint64_t id);
     SpeedAtomStatus SetDecal(uint64_t id, const SpeedAtomSceneDecal& decal);
     void RemoveDecal(uint64_t id);
+    SpeedAtomStatus SetTerrain(const SpeedAtomSceneTerrain* terrain);
+    SpeedAtomStatus SetTerrainRegion(int32_t x, int32_t z, const SpeedAtomSceneTerrainRegion* region);
+    // Called right before a frame is rendered, after the materials are compiled.
+    void UpdateTerrain();
     void SelectEnvironment(uint32_t index);
     SpeedAtomStatus SetEnvironment(const SpeedAtomSceneEnvironment& environment);
     SpeedAtomStatus SetPostEffects(const SpeedAtomScenePostEffects& effects);
@@ -345,6 +351,7 @@ private:
     AZStd::unordered_map<uint64_t, LightEntry> m_lights;
     AZStd::unordered_map<uint64_t, ProbeEntry> m_probes;
     AZStd::unordered_map<uint64_t, DecalEntry> m_decals;
+    AZStd::unique_ptr<HostTerrain> m_terrain;
     DirectionalFp::LightHandle m_shadowedSun; // Atom has shadows for one
     // Lights with a shadow that nobody uses now. Adding or removing a shadow makes Atom rebuild the draw data of the whole
     // scene, so these are kept for the next light that needs one.
@@ -375,8 +382,8 @@ struct SceneHost::Assets
     HostBuffer shaderGlobals;
     AZStd::unordered_map<uint64_t, AZ::Data::Instance<AZ::RPI::Image>> textures;
     AZStd::unordered_map<uint64_t, MaterialEntry> materials;
-    // The last standard material for each combination of flags and opacity mode, see CopySimilarMaterial.
-    AZStd::unordered_map<uint64_t, uint64_t> similarMaterials;
+    // For each shader of the host (0 without one), a material for each combination of flags and opacity mode. See CopySimilarMaterial.
+    AZStd::unordered_map<uint64_t, AZStd::unordered_map<uint64_t, uint64_t>> similarMaterials;
     // A material with the defaults of each used type of Atom, by the path of the type.
     AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> typedMaterials;
     AZStd::unordered_set<uint64_t> missingMaterials; // used by an instance before they exist

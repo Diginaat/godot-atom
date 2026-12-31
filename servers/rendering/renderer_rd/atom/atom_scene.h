@@ -190,6 +190,7 @@ class AtomScene {
 		DependencyTracker tracker;
 		bool dirty = true;
 		bool srgb_colors = false; // As a material asked for that uses its colors.
+		bool shader_colors = false; // A custom shader reads them, and converts them itself.
 		LocalVector<int> surfaces; // Godot's index of every surface that was sent.
 	};
 
@@ -247,6 +248,21 @@ class AtomScene {
 		LocalVector<TextureKey> textures;
 		RID sources[RSE::DECAL_TEXTURE_MAX]; // Of the ids below.
 		uint64_t ids[RSE::DECAL_TEXTURE_MAX] = {};
+	};
+
+	// What Atom has of an AtomTerrainSource.
+	struct TerrainEntry {
+		struct Region {
+			uint64_t version = 0;
+			RID color;
+			uint64_t color_id = 0;
+			LocalVector<TextureKey> textures;
+		};
+		uint64_t source = 0; // 0 = no terrain.
+		bool is_visible = false;
+		uint64_t version = 0;
+		LocalVector<RID> layers;
+		HashMap<Vector2i, Region> regions;
 	};
 
 	struct Moves {
@@ -323,6 +339,7 @@ class AtomScene {
 		HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
 		HashMap<RID, LightEntry> lights;
 		HashMap<RID, DecalEntry> decals;
+		TerrainEntry terrain;
 		Vector<uint8_t> environment;
 		Vector<uint8_t> post_effects;
 		Vector<uint8_t> volumetric_fog;
@@ -397,6 +414,8 @@ class AtomScene {
 	void _update_users(RID p_material);
 	void _update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, uint32_t p_visible_layers, float p_exposure);
 	void _update_decals(const Vector3 &p_camera_position, uint32_t p_visible_layers);
+	void _update_terrain();
+	void _remove_terrain();
 	void _update_environment(const AtomEnvironment &p_environment);
 	void _update_color_correction(RID p_texture, bool p_1d);
 	void _remove_changed_textures();

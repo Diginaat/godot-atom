@@ -183,6 +183,16 @@ ShaderCompiler.Grammar Code/Tools/ShaderCompiler/Source/Grammar/azslLexer.cpp
 ShaderCompiler.Grammar Code/Tools/ShaderCompiler/Source/Grammar/azslParser.cpp
 ShaderCompiler.Grammar Code/Tools/ShaderCompiler/Source/Grammar/azslParserBaseListener.cpp
 ShaderCompiler.Grammar Code/Tools/ShaderCompiler/Source/Grammar/azslParserListener.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/Aabb2i.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/ClipmapBounds.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/Passes/TerrainClipmapComputePass.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/TerrainClipmapManager.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/TerrainMacroMaterialBus.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/TerrainMacroMaterialManager.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
+Terrain Gems/Terrain/Code/Source/TerrainRenderer/Vector2i.cpp
 antlr4 libraries/antlr4/runtime/Cpp/runtime/src/ANTLRErrorListener.cpp
 antlr4 libraries/antlr4/runtime/Cpp/runtime/src/ANTLRErrorStrategy.cpp
 antlr4 libraries/antlr4/runtime/Cpp/runtime/src/ANTLRFileStream.cpp

@@ -3177,6 +3177,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
         ApplyMultisampling(*inst);
         const double start = g_profile.enabled ? NowMs() : 0.0;
         world.host.CompileMaterials();
+        world.host.UpdateTerrain();
         world.host.StartPendingSkins();
         world.host.UpdateAutoExposure();
         world.host.SelectShadowedLights(world.view->GetCameraTransform().GetTranslation());

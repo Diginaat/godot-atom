@@ -48,6 +48,21 @@ BUILDER_PROJECTS = [
     "Atom_Feature_Common.Editor",
     "mcpp",
 ]
+# Only the renderer of this gem is used, and it is not a part of the O3DE build.
+TERRAIN = "Gems/Terrain/Code/Source/TerrainRenderer"
+TERRAIN_SOURCES = [
+    "Aabb2i.cpp",
+    "ClipmapBounds.cpp",
+    "Passes/TerrainClipmapComputePass.cpp",
+    "TerrainClipmapManager.cpp",
+    "TerrainDetailMaterialManager.cpp",
+    "TerrainFeatureProcessor.cpp",
+    "TerrainMacroMaterialBus.cpp",
+    "TerrainMacroMaterialManager.cpp",
+    "TerrainMeshManager.cpp",
+    "Vector2i.cpp",
+]
+TERRAIN_INCLUDES = ["Gems/Terrain/Code/Source", "Gems/SurfaceData/Code/Include"]
 # The program that translates Atom's shading language to HLSL. Has its own include folders.
 COMPILER_PROJECTS = ["Azslc", "ShaderCompiler", "ShaderCompiler.Grammar", "antlr4", "jsoncpp"]
 # A copy of the headers of ANTLR that the O3DE build makes. The originals are used.
@@ -64,7 +79,7 @@ ASSET_FOLDERS = [
     # Read by the shader builder itself.
     "Gems/Atom/Asset/Shader/Assets/Config",
     "Gems/Atom/Asset/Shader/Code/AZSL/Platform/Windows/DX12",
-    "Gems/Terrain/Assets/Shaders/Terrain",
+    "Gems/Terrain/Assets",
 ]
 ASSET_EXTENSIONS = {
     ".attimage",
@@ -104,6 +119,7 @@ SKIPPED_ASSETS = {
     "test",
     "ui",
 }
+SKIPPED_ASSET_FILES = {"terraindetailmaterial.materialtype"}
 # Libraries that Godot already has, in the versions of Godot.
 GODOT_LIBRARIES = ["zlib", "zstd", "meshoptimizer", "d3d12-memory-allocator", "directx-headers"]
 # Not needed to draw: O3DE's own application, networking and script debugging.
@@ -171,6 +187,8 @@ def main():
                 if os.path.isabs(directory) and "AzNetworking" not in directory and directory not in project_include_dirs:
                     project_include_dirs.append(directory)
 
+    include_dirs += [os.path.normpath(os.path.join(source, directory)) for directory in TERRAIN_INCLUDES]
+    files += [("Terrain", os.path.normpath(os.path.join(source, TERRAIN, name))) for name in TERRAIN_SOURCES]
     dependencies = next(file.split("\\mimalloc-src\\")[0] for name, file in files if name == "mimalloc")
     files += [("imgui", os.path.join(dependencies, "imgui-src", name)) for name in IMGUI]
 
@@ -239,7 +257,7 @@ def main():
             if root == base:
                 folders[:] = [name for name in folders if name.lower() not in SKIPPED_ASSETS]
             for name in names:
-                if os.path.splitext(name)[1].lower() in ASSET_EXTENSIONS:
+                if os.path.splitext(name)[1].lower() in ASSET_EXTENSIONS and name.lower() not in SKIPPED_ASSET_FILES:
                     path = os.path.join(root, name)
                     destination = os.path.join(target, os.path.relpath(path, source))
                     os.makedirs(os.path.dirname(destination), exist_ok=True)

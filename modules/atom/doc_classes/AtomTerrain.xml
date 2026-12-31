@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomTerrain" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Ground with hills, painted layers, holes and collision.
+	</brief_description>
+	<description>
+		Shows an [AtomTerrainData] with the terrain renderer of Atom, which uses less detail in the distance. Up to four layers of [member layers] meet between two points. Other renderers show plain meshes with only the average colors.
+		The terrain always lies at the origin of the world and ignores its transform. Atom shows the terrain of one 3D world at a time, and one terrain in each world.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="force_update">
+			<return type="void" />
+			<description>
+				Applies all changes at once instead of in the next frame, for example before a ray cast. Also call this after changing the color of a [StandardMaterial3D] in [member layers] while the game runs, as such a material does not tell that it changed.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="collision_enabled" type="bool" setter="set_collision_enabled" getter="is_collision_enabled" default="true">
+			If [code]true[/code], the ground has collision, with a [StaticBody3D] for each region. Light from [code]PXTGI3D[/code] needs this.
+		</member>
+		<member name="collision_layer" type="int" setter="set_collision_layer" getter="get_collision_layer" default="1">
+			The physics layers that the ground is in.
+		</member>
+		<member name="collision_mask" type="int" setter="set_collision_mask" getter="get_collision_mask" default="1">
+			The physics layers that the ground scans.
+		</member>
+		<member name="color_on_layers" type="bool" setter="set_color_on_layers" getter="is_color_on_layers" default="false">
+			If [code]true[/code], [member AtomTerrainRegion.color] also colors the layers nearby.
+		</member>
+		<member name="data" type="AtomTerrainData" setter="set_data" getter="get_data">
+			The heights and layers.
+		</member>
+		<member name="detail_distance" type="float" setter="set_detail_distance" getter="get_detail_distance" default="128.0">
+			Up to this distance all points are drawn. From there on it is half of them, and again half each time the distance doubles.
+		</member>
+		<member name="distance" type="float" setter="set_distance" getter="get_distance" default="4096.0">
+			The ground is drawn up to this distance.
+		</member>
+		<member name="height_blending" type="bool" setter="set_height_blending" getter="is_height_blending" default="true">
+			If [code]true[/code], the height textures of the layers decide which one is visible where two of them meet, so that sand fills the gaps between stones.
+		</member>
+		<member name="layer_distance" type="float" setter="set_layer_distance" getter="get_layer_distance" default="512.0">
+			Beyond this distance the ground only shows its color, see [member AtomTerrainRegion.color].
+		</member>
+		<member name="layer_fade" type="float" setter="set_layer_fade" getter="get_layer_fade" default="64.0">
+			The distance before [member layer_distance] over which the layers fade.
+		</member>
+		<member name="layer_size" type="float" setter="set_layer_size" getter="get_layer_size" default="4.0">
+			The size of the textures of the layers in meters.
+		</member>
+		<member name="layers" type="Material[]" setter="set_layers" getter="get_layers" default="[]">
+			The materials of the ground. Each has to be an [AtomMaterial] or a [StandardMaterial3D]; a material with its own shader cannot be shown.
+		</member>
+		<member name="physics_material" type="PhysicsMaterial" setter="set_physics_material" getter="get_physics_material">
+			The friction and bounce of the ground.
+		</member>
+		<member name="streaming_distance" type="float" setter="set_streaming_distance" getter="get_streaming_distance" default="1024.0">
+			How far from the camera regions are loaded from [member AtomTerrainData.region_folder], in meters. In a running game they leave memory one region farther away. Has no effect without a folder.
+		</member>
+	</members>
+</class>

@@ -3853,28 +3853,42 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	if (primitives_uploaded == UINT64_MAX) {
 		primitives_uploaded = s.primitives_version;
 	}
-	// The geometry, and after it the traced meshes' part: the whole buffer made again when the geometry changes (or
-	// the traced part's size does), else only the traced part rewritten when it changes (every frame they move).
-	if (s.geometry_version != geometry_uploaded || geometry_buffer.is_null() || s.geometry.size() != geometry_static_floats || s.dynamic_geometry.size() != geometry_dynamic_floats) {
-		if (geometry_buffer.is_valid()) {
-			rd->free_rid(geometry_buffer);
-		}
-		Vector<uint8_t> bytes;
-		bytes.resize(MAX(s.geometry.size() + s.dynamic_geometry.size(), 4) * sizeof(float));
-		bytes.fill(0);
-		if (s.geometry.size() > 0) {
-			memcpy(bytes.ptrw(), s.geometry.ptr(), s.geometry.size() * sizeof(float));
-		}
-		if (s.dynamic_geometry.size() > 0) {
-			memcpy(bytes.ptrw() + s.geometry.size() * sizeof(float), s.dynamic_geometry.ptr(), s.dynamic_geometry.size() * sizeof(float));
-		}
-		geometry_buffer = rd->storage_buffer_create(bytes.size(), bytes);
-		geometry_uploaded = s.geometry_version;
-		dynamic_uploaded = s.dynamic_version;
-		geometry_static_floats = s.geometry.size();
+	// The geometry, and after it the traced meshes' part (rewritten every frame that they move). A buffer that has to grow
+	// takes over what the former one holds on the GPU.
+	const bool same_layout = geometry_buffer.is_valid() && s.geometry_layout == geometry_layout;
+	if (!same_layout || s.geometry_capacity != geometry_static_floats || s.dynamic_geometry.size() > geometry_dynamic_floats) {
+		const RID former = geometry_buffer;
 		geometry_dynamic_floats = s.dynamic_geometry.size();
-	} else if (s.dynamic_version != dynamic_uploaded && s.dynamic_geometry.size() > 0) {
-		rd->buffer_update(geometry_buffer, s.geometry.size() * sizeof(float), s.dynamic_geometry.size() * sizeof(float), s.dynamic_geometry.ptr());
+		geometry_buffer = rd->storage_buffer_create(MAX(s.geometry_capacity + geometry_dynamic_floats, 4) * sizeof(float));
+		if (same_layout && geometry_static_floats > 0) {
+			rd->buffer_copy(former, geometry_buffer, 0, 0, MIN(geometry_static_floats, s.geometry_capacity) * sizeof(float));
+		} else {
+			geometry_uploaded = 0;
+		}
+		if (former.is_valid()) {
+			rd->free_rid(former);
+		}
+		geometry_static_floats = s.geometry_capacity;
+		geometry_layout = s.geometry_layout;
+		dynamic_uploaded = UINT64_MAX;
+	}
+	if (s.geometry_version != geometry_uploaded) {
+		for (const Snapshot::GeometryPart &part : s.geometry_parts) {
+			if (part.version <= geometry_uploaded) {
+				continue;
+			}
+			uint32_t at = part.at * sizeof(float);
+			for (const Vector<float> &values : part.values) {
+				if (!values.is_empty()) {
+					rd->buffer_update(geometry_buffer, at, values.size() * sizeof(float), values.ptr());
+					at += values.size() * sizeof(float);
+				}
+			}
+		}
+		geometry_uploaded = s.geometry_version;
+	}
+	if (s.dynamic_version != dynamic_uploaded && s.dynamic_geometry.size() > 0) {
+		rd->buffer_update(geometry_buffer, s.geometry_capacity * sizeof(float), s.dynamic_geometry.size() * sizeof(float), s.dynamic_geometry.ptr());
 		dynamic_uploaded = s.dynamic_version;
 	}
 

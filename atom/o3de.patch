@@ -5571,10 +5571,10 @@ index 21587f154b..8c0a00d99c 100644
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
 new file mode 100644
-index 0000000000..a8bede6239
+index 0000000000..3f7a08000d
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,138 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -5618,7 +5618,12 @@ index 0000000000..a8bede6239
 +    v.tangent = IN.tangent;
 +    v.uv = IN.uv0;
 +    v.uv2 = o_uv1_isBound ? IN.m_optional_uv1 : float2(0, 0);
-+    v.color = o_color0_isBound ? IN.m_optional_color0 : float4(1, 1, 1, 1);
++    v.color = float4(1, 1, 1, 1);
++    if(o_color0_isBound)
++    {
++        // The mesh has colors for Atom's materials. The host's shader gets the values that the host gave to the mesh.
++        v.color = float4(TransformColor(IN.m_optional_color0.rgb, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB), IN.m_optional_color0.a);
++    }
 +    v.vertexId = IN.vertexId;
 +    v.instanceId = SV.m_instanceId;
 +#if defined(PIPELINE_HAS_HOST_COPIES)
@@ -19113,3 +19118,479 @@ index 2c7d7b11e9..d72974f431 100644
 +        }
      } // namespace RPI
  } // namespace AZ
+diff --git a/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailClipmapGenerationPass.azsl b/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailClipmapGenerationPass.azsl
+index 3f327c264a..955fa9c935 100644
+--- a/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailClipmapGenerationPass.azsl
++++ b/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailClipmapGenerationPass.azsl
+@@ -61,10 +61,10 @@ void MainCS(
+ 
+             DetailSurface detailSurface;
+             float2 detailRegionCoord = worldPosition * TerrainSrg::m_detailMaterialIdScale;
+-            float2 detailUv = worldPosition * TerrainMaterialSrg::m_detailTextureMultiplier;
++            float2 detailUv = GetDetailUv(worldPosition);
+             float clipmapToWorldScale = GetDetailClipmapToWorldScale(clipmapLevel);
+-            float2 detailUvDdx = float2(clipmapToWorldScale, 0.0) * TerrainMaterialSrg::m_detailTextureMultiplier;
+-            float2 detailUvDdy = float2(0.0, clipmapToWorldScale) * TerrainMaterialSrg::m_detailTextureMultiplier;
++            float2 detailUvDdx = GetDetailUv(float2(clipmapToWorldScale, 0.0));
++            float2 detailUvDdy = GetDetailUv(float2(0.0, clipmapToWorldScale));
+ 
+             ClipmapLevel macroClipmapLevel = CalculateMacroClipmapLevel(worldPosition);
+ 
+diff --git a/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailHelpers.azsli b/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailHelpers.azsli
+index 837060193b..ca51ba935c 100644
+--- a/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailHelpers.azsli
++++ b/Gems/Terrain/Assets/Shaders/Terrain/TerrainDetailHelpers.azsli
+@@ -94,6 +94,12 @@ void AddDetailSurface(inout DetailSurface surface, in DetailSurface surfaceToAdd
+ 
+ // Detail material value getters
+ 
++//! Textures have their top at the side of +Y, like macro materials.
++float2 GetDetailUv(float2 worldPosition)
++{
++    return float2(worldPosition.x, -worldPosition.y) * TerrainMaterialSrg::m_detailTextureMultiplier;
++}
++
+ float4 SampleTexture(uint index, in MaterialContext materialContext)
+ {
+     return Bindless::GetTexture2D(index).SampleGrad(TerrainMaterialSrg::m_detailSampler, materialContext.m_uv, materialContext.m_ddx, materialContext.m_ddy);
+@@ -105,10 +111,11 @@ float3 GetDetailColor(in MaterialContext materialContext, in float3 macroColor)
+     float3 color = materialData.m_baseColor;
+     if ((materialData.m_flags & DetailTextureFlags::UseTextureBaseColor) > 0)
+     {
+-        color = SampleTexture(materialData.m_colorImageIndex, materialContext).rgb;
+-        color = TransformColor(color, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
+-        color = sqrt(color); // Put in a more perceptual space for blending. This will be undone later.
++        color *= SampleTexture(materialData.m_colorImageIndex, materialContext).rgb;
+     }
++    // The properties of a material and the textures are both in linear sRGB.
++    color = TransformColor(color, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
++    color = sqrt(color); // Put in a more perceptual space for blending. This will be undone later.
+     uint blendMode = materialData.m_flags & DetailTextureFlags::BlendModeMask;
+     switch (blendMode)
+     {
+@@ -139,7 +146,9 @@ float3 GetDetailNormal(in MaterialContext materialContext)
+     float2 normal = float2(0.0, 0.0);
+     if ((materialData.m_flags & DetailTextureFlags::UseTextureNormal) > 0)
+     {
+-        normal = SampleTexture(materialData.m_normalImageIndex, materialContext).rg;
++        // Unsigned normal maps have a one in the third channel, see DecodeNormalXY in NormalInput.azsli.
++        const float3 sampledValue = SampleTexture(materialData.m_normalImageIndex, materialContext).rgb;
++        normal = sampledValue.z > 0.5 ? sampledValue.xy * 2.0 - 1.0 : sampledValue.xy;
+     }
+     
+     // X and Y are inverted here to be consistent with SampleNormalXY in NormalInput.azsli.
+diff --git a/Gems/Terrain/Assets/Shaders/Terrain/TerrainMacroHelpers.azsli b/Gems/Terrain/Assets/Shaders/Terrain/TerrainMacroHelpers.azsli
+index 581f6fabbe..7b878191da 100644
+--- a/Gems/Terrain/Assets/Shaders/Terrain/TerrainMacroHelpers.azsli
++++ b/Gems/Terrain/Assets/Shaders/Terrain/TerrainMacroHelpers.azsli
+@@ -77,7 +77,9 @@ void SampleMacroTexture(float2 worldPosition, float2 positionDdx, float2 positio
+ 
+             // Because of lacking derivatives in compute shader, manually sample and convert
+             // Equivalent to SampleNormalXY in <../Materials/Types/MaterialInputs/NormalInput.azsli>
+-            float2 sampledValue = Bindless::GetTexture2D(macroMaterialData.m_normalMapId).SampleGrad(TerrainMaterialSrg::m_macroSampler, macroUv, ddx_macroUv, ddy_macroUv).xy;
++            // Unsigned normal maps have a one in the third channel.
++            float3 sampledNormal = Bindless::GetTexture2D(macroMaterialData.m_normalMapId).SampleGrad(TerrainMaterialSrg::m_macroSampler, macroUv, ddx_macroUv, ddy_macroUv).xyz;
++            float2 sampledValue = sampledNormal.z > 0.5 ? sampledNormal.xy * 2.0 - 1.0 : sampledNormal.xy;
+ #if AZ_TRAIT_ASTC_COMPRESSION
+             //Astc compression is unorm (0 to 1) so we need to accomodate for that. We are using BC5_SNORM (-1 - +1)for other platforms like pc
+             //[GFX TODO][ATOM-13435] - Look into moving this offline as part of image processing.
+diff --git a/Gems/Terrain/Assets/Shaders/Terrain/TerrainPBR_ForwardPass.azsl b/Gems/Terrain/Assets/Shaders/Terrain/TerrainPBR_ForwardPass.azsl
+index 0040b52fae..d7d43cd440 100644
+--- a/Gems/Terrain/Assets/Shaders/Terrain/TerrainPBR_ForwardPass.azsl
++++ b/Gems/Terrain/Assets/Shaders/Terrain/TerrainPBR_ForwardPass.azsl
+@@ -68,7 +68,7 @@ void GatherSurfaceDataFromMaterials(
+     SampleMacroTexture(position, positionDdx, positionDdy, macroColor, macroNormal, hasNormal);
+ 
+     // ------- Detail Data -------
+-    float2 detailUv = position.xy * TerrainMaterialSrg::m_detailTextureMultiplier;
++    float2 detailUv = GetDetailUv(position.xy);
+     float2 detailUvDdx = ddx(detailUv);
+     float2 detailUvDdy = ddy(detailUv);
+     float2 detailRegionCoord = position.xy * TerrainSrg::m_detailMaterialIdScale;
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/Components/TerrainSurfaceMaterialsListComponent.h b/Gems/Terrain/Code/Source/TerrainRenderer/Components/TerrainSurfaceMaterialsListComponent.h
+index 737116ff94..ab77df46fc 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/Components/TerrainSurfaceMaterialsListComponent.h
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/Components/TerrainSurfaceMaterialsListComponent.h
+@@ -28,20 +28,6 @@ namespace LmbrCentral
+ 
+ namespace Terrain
+ {
+-    struct TerrainSurfaceMaterialMapping final
+-    {
+-        AZ_CLASS_ALLOCATOR(TerrainSurfaceMaterialMapping, AZ::SystemAllocator);
+-        AZ_RTTI(TerrainSurfaceMaterialMapping, "{37D2A586-CDDD-4FB7-A7D6-0B4CC575AB8C}");
+-        static void Reflect(AZ::ReflectContext* context);
+-
+-        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_materialAsset;
+-        AZ::Data::Instance<AZ::RPI::Material> m_materialInstance;
+-
+-        // Surface tags not used by default material
+-        SurfaceData::SurfaceTag m_surfaceTag;
+-        SurfaceData::SurfaceTag m_previousTag;
+-    };
+-
+     class TerrainSurfaceMaterialsListConfig : public AZ::ComponentConfig
+     {
+     public:
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainAreaMaterialRequestBus.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainAreaMaterialRequestBus.h
+index 6ac25f275b..3db93229b1 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainAreaMaterialRequestBus.h
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainAreaMaterialRequestBus.h
+@@ -14,6 +14,20 @@
+ 
+ namespace Terrain
+ {
++    struct TerrainSurfaceMaterialMapping final
++    {
++        AZ_CLASS_ALLOCATOR(TerrainSurfaceMaterialMapping, AZ::SystemAllocator);
++        AZ_RTTI(TerrainSurfaceMaterialMapping, "{37D2A586-CDDD-4FB7-A7D6-0B4CC575AB8C}");
++        static void Reflect(AZ::ReflectContext* context);
++
++        AZ::Data::Asset<AZ::RPI::MaterialAsset> m_materialAsset;
++        AZ::Data::Instance<AZ::RPI::Material> m_materialInstance;
++
++        // Surface tags not used by default material
++        SurfaceData::SurfaceTag m_surfaceTag;
++        SurfaceData::SurfaceTag m_previousTag;
++    };
++
+     //! This bus provides retrieval of information from Terrain Surfaces.
+     class TerrainAreaMaterialRequests
+         : public AZ::ComponentBus
+@@ -30,7 +44,7 @@ namespace Terrain
+         virtual const AZ::Aabb& GetTerrainSurfaceMaterialRegion() const = 0;
+ 
+         //! Get the Materials assigned to various surface tags.
+-        virtual const AZStd::vector<struct TerrainSurfaceMaterialMapping>& GetSurfaceMaterialMappings() const = 0;
++        virtual const AZStd::vector<TerrainSurfaceMaterialMapping>& GetSurfaceMaterialMappings() const = 0;
+ 
+         //! Get the default material
+         virtual const TerrainSurfaceMaterialMapping& GetDefaultMaterial() const = 0;
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.cpp b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.cpp
+index 8203b9630f..ebb56accfb 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.cpp
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.cpp
+@@ -7,7 +7,6 @@
+  */
+ 
+ #include <TerrainRenderer/TerrainDetailMaterialManager.h>
+-#include <TerrainRenderer/Components/TerrainSurfaceMaterialsListComponent.h>
+ 
+ #include <AzCore/Console/Console.h>
+ #include <AzCore/std/parallel/semaphore.h>
+@@ -19,7 +18,6 @@
+ 
+ #include <Atom/Utils/MaterialUtils.h>
+ 
+-#include <SurfaceData/SurfaceDataSystemRequestBus.h>
+ #include <SurfaceData/Utility/SurfaceDataUtility.h>
+ 
+ namespace Terrain
+@@ -464,8 +462,8 @@ namespace Terrain
+                 m_detailMaterials.GetData(materialId).m_refCount++;
+                 CheckDetailMaterialForDeletion(surface.m_detailMaterialId);
+                 surface.m_detailMaterialId = materialId;
++                m_dirtyDetailRegion.AddAabb(materialRegion->m_region);
+             }
+-            m_dirtyDetailRegion.AddAabb(materialRegion->m_region);
+         });
+ 
+         AZ_Assert(found, "OnTerrainSurfaceMaterialMappingMaterialChanged() called for tag that doesn't exist.");
+@@ -554,7 +552,8 @@ namespace Terrain
+ 
+         for (const auto& detailMaterialData : m_detailMaterials.GetDataVector())
+         {
+-            if (detailMaterialData.m_assetId == material->GetAssetId())
++            // Materials that the application makes itself can share an asset.
++            if (detailMaterialData.m_material == material)
+             {
+                 detailMaterialId = m_detailMaterials.GetIndexForData(&detailMaterialData);
+                 UpdateDetailMaterialData(detailMaterialId, material);
+@@ -577,8 +576,7 @@ namespace Terrain
+     void TerrainDetailMaterialManager::UpdateDetailMaterialData(uint16_t detailMaterialIndex, MaterialInstance material)
+     {
+         DetailMaterialData& materialData = m_detailMaterials.GetData(detailMaterialIndex);
+-        materialData.m_assetId = material->GetAssetId();
+-        
++        materialData.m_material = material;
+ 
+         for (auto& [deviceIndex, data] : m_detailMaterialShaderData)
+         {
+@@ -691,6 +689,10 @@ namespace Terrain
+             {
+                 flags = DetailTextureFlags(flags | DetailTextureFlags::BlendModeOverlay);
+             }
++            if (!m_config.m_blendWithMacroMaterials)
++            {
++                flags = DetailTextureFlags(flags & ~DetailTextureFlags::BlendModeMask);
++            }
+ 
+             applyImage(MetallicMap, materialData.m_metalnessImage, MetallicUseTexture, DetailTextureFlags::UseTextureMetallic, shaderData.m_metalnessImageIndex, deviceIndex);
+             applyProperty(MetallicFactor, shaderData.m_metalFactor);
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.h
+index 913b91474b..0f1268f4f4 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.h
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainDetailMaterialManager.h
+@@ -38,6 +38,7 @@ namespace Terrain
+         virtual ~DetailMaterialConfiguration() = default;
+ 
+         bool m_useHeightBasedBlending = false;
++        bool m_blendWithMacroMaterials = true; // Applies to materials that are added or changed after it.
+         float m_renderDistance = 512.0f;
+         float m_fadeDistance = 64.0f;
+         float m_scale = 1.0f;
+@@ -142,7 +143,7 @@ namespace Terrain
+ 
+         struct DetailMaterialData
+         {
+-            AZ::Data::AssetId m_assetId;
++            AZ::Data::Instance<AZ::RPI::Material> m_material;
+             uint32_t m_refCount = 0;
+             uint16_t m_detailMaterialBufferIndex{ 0xFFFF };
+ 
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.cpp b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.cpp
+index ac86f3bd6c..bc7ee4ea2f 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.cpp
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.cpp
+@@ -23,7 +23,6 @@
+ #include <Atom/RPI.Public/RenderPipeline.h>
+ #include <Atom/Feature/RenderCommon.h>
+ 
+-#include <SurfaceData/SurfaceDataSystemRequestBus.h>
+ 
+ #include <Atom/RPI.Reflect/Asset/AssetUtils.h>
+ #include <Atom/RPI.Reflect/Material/MaterialAssetCreator.h>
+@@ -71,6 +70,7 @@ namespace Terrain
+         OnTerrainDataChanged(
+             AZ::Aabb::CreateNull(), TerrainDataChangedMask::HeightData | TerrainDataChangedMask::Settings);
+         m_meshManager.Initialize(*GetParentScene());
++        CachePasses(); // When the scene already had its pipelines.
+     }
+ 
+     void TerrainFeatureProcessor::Deactivate()
+@@ -226,7 +226,7 @@ namespace Terrain
+     {
+         AZ_PROFILE_FUNCTION(AzRender);
+         
+-        if (m_zBounds.m_min == 0.0f && m_zBounds.m_max == 0.0f)
++        if (!m_isVisible || (m_zBounds.m_min == 0.0f && m_zBounds.m_max == 0.0f))
+         {
+             return;
+         }
+@@ -244,6 +244,10 @@ namespace Terrain
+                     break;
+                 }
+             }
++            if (!mainView)
++            {
++                return;
++            }
+ 
+             if (m_terrainSrg)
+             {
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.h
+index 329df6deef..547d89cec3 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.h
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainFeatureProcessor.h
+@@ -55,6 +55,8 @@ namespace Terrain
+ 
+         void SetDetailMaterialConfiguration(const DetailMaterialConfiguration& config);
+         void SetMeshConfiguration(const MeshConfiguration& config);
++        //! A hidden terrain keeps everything that it needs to be drawn.
++        void SetVisible(bool isVisible) { m_isVisible = isVisible; }
+         void SetClipmapConfiguration(const ClipmapConfiguration& config);
+ 
+         const AZ::Data::Instance<AZ::RPI::ShaderResourceGroup> GetTerrainShaderResourceGroup() const;
+@@ -110,6 +112,7 @@ namespace Terrain
+         AZ::Aabb m_dirtyRegion{ AZ::Aabb::CreateNull() };
+         
+         bool m_terrainBoundsNeedUpdate{ false };
++        bool m_isVisible{ true };
+ 
+         AZStd::vector<AZ::RPI::RenderPass*> m_passes;
+     };
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
+index 46674d3c2d..b3bc981af2 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
+@@ -14,6 +14,7 @@
+ #include <AzCore/Jobs/Algorithms.h>
+ #include <AzCore/Jobs/JobCompletion.h>
+ #include <AzCore/Jobs/JobFunction.h>
++#include <AzCore/std/containers/unordered_set.h>
+ 
+ #include <Atom/RHI.Reflect/BufferViewDescriptor.h>
+ #include <Atom/RHI.Reflect/IndexFormat.h>
+@@ -217,6 +218,9 @@ namespace Terrain
+             CreateCommonBuffers();
+             RebuildSectors();
+             m_rebuildSectors = false;
++            // New sectors read the terrain when they get their place.
++            m_allSectorsDirty = false;
++            m_dirtyRegions.clear();
+         }
+ 
+         ShaderMeshData meshData;
+@@ -523,8 +527,6 @@ namespace Terrain
+                 }
+                 sector.m_geometryView.SetStreamBufferViews(streamBufferViews);
+ 
+-                BuildDrawPacket(sector);
+-
+                 if (m_rayTracingEnabled)
+                 {
+                     sector.m_rtData = AZStd::make_unique<RtSector>();
+@@ -532,11 +534,38 @@ namespace Terrain
+                 }
+             }
+         }
++        BuildDrawPackets();
++    }
++
++    void TerrainMeshManager::BuildDrawPackets()
++    {
++        // There are hundreds of sectors, with five packets each.
++        AZ::JobCompletion jobCompletion;
++        constexpr size_t SectorsPerJob = 32;
++        for (SectorLodGrid& lodGrid : m_sectorLods)
++        {
++            for (size_t first = 0; first < lodGrid.m_sectors.size(); first += SectorsPerJob)
++            {
++                const auto jobLambda = [this, &lodGrid, first]() -> void
++                {
++                    const size_t end = AZStd::min(first + SectorsPerJob, lodGrid.m_sectors.size());
++                    for (size_t i = first; i < end; ++i)
++                    {
++                        BuildDrawPacket(lodGrid.m_sectors.at(i));
++                    }
++                };
++                AZ::Job* job = aznew AZ::JobFunction<decltype(jobLambda)>(jobLambda, true, nullptr); // Auto-deletes
++                job->SetDependent(&jobCompletion);
++                job->Start();
++            }
++        }
++        jobCompletion.StartAndWaitForCompletion();
+     }
+ 
+     void TerrainMeshManager::DrawMeshes(const AZ::RPI::FeatureProcessor::RenderPacket& process, const AZ::RPI::ViewPtr mainView)
+     {
+         AZ::Vector3 mainCameraPosition = mainView->GetCameraTransform().GetTranslation();
++        UpdateDirtySectors();
+         CheckLodGridsForUpdate(mainCameraPosition);
+ 
+         for (Sector* sector : m_sectorsThatNeedSrgCompiled)
+@@ -675,13 +704,7 @@ namespace Terrain
+             });
+ 
+         // Rebuild the draw packets themselves
+-        for (auto& lodGrid : m_sectorLods)
+-        {
+-            for (auto& sector : lodGrid.m_sectors)
+-            {
+-                BuildDrawPacket(sector);
+-            }
+-        }
++        BuildDrawPackets();
+     }
+ 
+     void TerrainMeshManager::OnTerrainDataCreateEnd()
+@@ -710,30 +733,64 @@ namespace Terrain
+             bool gridSizeChanged = UpdateGridSize(m_config.m_firstLodDistance);
+ 
+             // Sectors need to be rebuilt when certain settings change.
+-            m_rebuildSectors = m_rebuildSectors || (m_sampleSpacing != queryResolution) || (heightBounds != m_worldHeightBounds) || gridSizeChanged;
++            m_rebuildSectors = m_rebuildSectors || (m_sampleSpacing != queryResolution) || gridSizeChanged;
++
++            // Heights are stored relative to these bounds, but the sectors themselves can stay.
++            m_allSectorsDirty = m_allSectorsDirty || heightBounds != m_worldHeightBounds;
+ 
+             m_worldHeightBounds = heightBounds;
+             m_sampleSpacing = queryResolution;
+ 
+             if (dirtyRegion.IsValid())
+             {
+-                if (!m_rebuildSectors)
++                // Many regions can change between two frames, so their sectors are updated together in the next one.
++                m_dirtyRegions.push_back(dirtyRegion);
++            }
++        }
++    }
++
++    void TerrainMeshManager::UpdateDirtySectors()
++    {
++        if (!m_allSectorsDirty && m_dirtyRegions.empty())
++        {
++            return;
++        }
++        AZStd::vector<AZStd::vector<Sector*>> sectorsToUpdate(m_sectorLods.size());
++        bool anySectorsUpdated = false;
++        if (m_allSectorsDirty)
++        {
++            for (uint32_t lodLevel = 0; lodLevel < m_sectorLods.size(); ++lodLevel)
++            {
++                for (Sector& sector : m_sectorLods.at(lodLevel).m_sectors)
+                 {
+-                    // Rebuild any sectors in the dirty region if they aren't all being rebuilt
+-                    AZStd::vector<AZStd::vector<Sector*>> sectorsToUpdate(m_sectorLods.size());
+-                    ForOverlappingSectors(dirtyRegion,
+-                        [&sectorsToUpdate](Sector& sectorData, uint32_t lodLevel)
++                    sectorsToUpdate.at(lodLevel).push_back(&sector);
++                    anySectorsUpdated = true;
++                }
++            }
++        }
++        else
++        {
++            AZStd::unordered_set<const Sector*> foundSectors;
++            for (const AZ::Aabb& dirtyRegion : m_dirtyRegions)
++            {
++                ForOverlappingSectors(dirtyRegion,
++                    [&](Sector& sector, uint32_t lodLevel)
++                    {
++                        if (foundSectors.insert(&sector).second)
+                         {
+-                            sectorsToUpdate.at(lodLevel).push_back(&sectorData);
++                            sectorsToUpdate.at(lodLevel).push_back(&sector);
++                            anySectorsUpdated = true;
+                         }
+-                    );
+-                    if (!sectorsToUpdate.empty())
+-                    {
+-                        ProcessSectorUpdates(sectorsToUpdate);
+                     }
+-                }
++                );
+             }
+         }
++        m_allSectorsDirty = false;
++        m_dirtyRegions.clear();
++        if (anySectorsUpdated)
++        {
++            ProcessSectorUpdates(sectorsToUpdate);
++        }
+     }
+ 
+     void TerrainMeshManager::CreateCommonBuffers()
+diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
+index 580478532e..eca2c8f689 100644
+--- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
++++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
+@@ -279,6 +279,9 @@ namespace Terrain
+         void GatherMeshData(SectorDataRequest request, AZStd::vector<HeightNormalVertex>& meshHeightsNormals, AZ::Aabb& meshAabb, bool& terrainExistsAnywhere);
+ 
+         void CheckLodGridsForUpdate(AZ::Vector3 newPosition);
++        //! Reads the terrain again for all sectors in the regions that changed since the last frame.
++        void UpdateDirtySectors();
++        void BuildDrawPackets();
+         void ProcessSectorUpdates(AZStd::vector<AZStd::vector<Sector*>>& sectorUpdates);
+ 
+         AZ::Data::Instance<AZ::RPI::Buffer> CreateMeshBufferInstance(
+@@ -343,6 +346,8 @@ namespace Terrain
+         uint16_t m_gridVerts2D = 0; // number of vertices in sector
+ 
+         bool m_isInitialized{ false };
++        AZStd::vector<AZ::Aabb> m_dirtyRegions;
++        bool m_allSectorsDirty{ false };
+         bool m_rebuildSectors{ true };
+         bool m_rebuildDrawPackets{ false };
+         bool m_rayTracingEnabled{ false };

@@ -1,6 +1,6 @@
 def can_build(env, platform):
     # Everywhere, as a project with these materials can also be opened with another renderer.
-    return not env["disable_3d"]
+    return not env["disable_3d"] and not env["disable_physics_3d"]
 
 
 def configure(env):
@@ -8,7 +8,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["AtomMaterial"]
+    return ["AtomMaterial", "AtomTerrain", "AtomTerrainData", "AtomTerrainRegion"]
 
 
 def get_doc_path():

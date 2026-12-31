@@ -133,12 +133,18 @@ public:
 		Vector<float> bounds; // each primitive's bounds in world space, for the ray tracing hardware
 		Vector<float> nodes;
 		int node_count = 0;
-		// Hull planes and mesh trees and triangles (vec4s), shared by the primitives that point into it; uploaded when
-		// the version changes.
-		Vector<float> geometry;
+		// Hull planes and mesh trees and triangles (vec4s), shared by the primitives that point into them. Each part keeps
+		// its place in the buffer, so only parts that are newer than the last upload are sent.
+		struct GeometryPart {
+			int at = 0; // in floats
+			uint64_t version = 0;
+			Vector<float> values[3]; // one after the other
+		};
+		Vector<GeometryPart> geometry_parts;
+		int geometry_capacity = 0; // in floats: the size of the buffer without the traced skinned meshes
 		uint64_t geometry_version = 0;
-		// The traced skinned meshes' trees and triangles, placed right after the geometry and rewritten every frame (only
-		// this part is uploaded when only this version changes).
+		uint64_t geometry_layout = 0; // a change means that every part has another place
+		// The traced skinned meshes' trees and triangles, placed right after the geometry and rewritten every frame.
 		Vector<float> dynamic_geometry;
 		uint64_t dynamic_version = 0;
 		Vector3 sun_direction; // toward the sun, world space
@@ -284,7 +290,8 @@ private:
 	RID node_buffer;
 	int node_capacity = 0;
 	RID geometry_buffer;
-	uint64_t geometry_uploaded = UINT64_MAX;
+	uint64_t geometry_uploaded = 0;
+	uint64_t geometry_layout = 0;
 	uint64_t dynamic_uploaded = UINT64_MAX;
 	int geometry_static_floats = 0; // where the dynamic part starts in the buffer
 	int geometry_dynamic_floats = 0;

@@ -401,6 +401,7 @@ void PXTGI3D::_deactivate() {
 		return;
 	}
 	active = false;
+	_finish_geometry_tasks(true);
 	_clear_debug();
 	set_process_internal(false);
 	get_tree()->disconnect("node_added", callable_mp(this, &PXTGI3D::_node_added));
@@ -1477,6 +1478,167 @@ int build_triangle_tree(LocalVector<TriangleItem> &p_items, uint32_t p_from, uin
 
 } // namespace
 
+void PXTGI3D::GeometryBlock::set_triangles(const Vector<Vector3> &p_corners) {
+	if (p_corners.size() < 3) {
+		return;
+	}
+	LocalVector<TriangleItem> items;
+	items.resize(p_corners.size() / 3);
+	for (uint32_t i = 0; i < items.size(); i++) {
+		AABB b(p_corners[i * 3], Vector3());
+		b.expand_to(p_corners[i * 3 + 1]);
+		b.expand_to(p_corners[i * 3 + 2]);
+		items[i] = { b, b.get_center(), int(i), b.position, b.position + b.size };
+	}
+	build_triangle_tree(items, 0, items.size(), p_corners, nodes, triangles);
+	type = 5;
+	bounds = AABB(p_corners[0], Vector3());
+	for (const Vector3 &v : p_corners) {
+		bounds.expand_to(v);
+	}
+}
+
+// Godot's height map: a grid one unit apart, centered on the shape's origin. A large one is traced with fewer points,
+// that never lie above the ground: light that starts on the ground must not start below it.
+void PXTGI3D::GeometryBlock::set_height_map(const Vector<real_t> &p_heights, int p_width, int p_depth) {
+	constexpr int MAX_FULL_CELLS = 128;
+	constexpr int MAX_CELLS = 64;
+	if (p_width < 2 || p_depth < 2 || p_heights.size() < p_width * p_depth) {
+		return;
+	}
+	const int longest = MAX(p_width, p_depth) - 1;
+	const int step = longest <= MAX_FULL_CELLS ? 1 : (longest + MAX_CELLS - 1) / MAX_CELLS;
+	const int columns = (p_width - 2) / step + 2;
+	const int rows = (p_depth - 2) / step + 2;
+	const real_t *heights = p_heights.ptr();
+	const auto get_height = [&](int p_x, int p_z) { return heights[p_z * p_width + p_x]; };
+	const auto get_x = [&](int p_column) { return MIN(p_column * step, p_width - 1); };
+	const auto get_z = [&](int p_row) { return MIN(p_row * step, p_depth - 1); };
+	LocalVector<real_t> points;
+	points.resize(columns * rows);
+	for (int row = 0; row < rows; row++) {
+		for (int column = 0; column < columns; column++) {
+			real_t height = get_height(get_x(column), get_z(row));
+			if (Math::is_nan(height) && step > 1) {
+				// In a hole: the lowest point around it, for the cells that are not a hole.
+				for (int z = MAX(get_z(row) - step, 0); z <= MIN(get_z(row) + step, p_depth - 1); z++) {
+					for (int x = MAX(get_x(column) - step, 0); x <= MIN(get_x(column) + step, p_width - 1); x++) {
+						const real_t other = get_height(x, z);
+						if (!Math::is_nan(other) && !(height <= other)) {
+							height = other;
+						}
+					}
+				}
+			}
+			points[row * columns + column] = height;
+		}
+	}
+	LocalVector<bool> holes;
+	if (step > 1) {
+		// How far each point has to go down so that no point of the cells around it is below them.
+		LocalVector<real_t> drops;
+		drops.resize(points.size());
+		holes.resize(points.size());
+		for (uint32_t i = 0; i < points.size(); i++) {
+			drops[i] = 0.0;
+			holes[i] = false;
+		}
+		for (int row = 0; row < rows - 1; row++) {
+			for (int column = 0; column < columns - 1; column++) {
+				const int first = row * columns + column;
+				const real_t a = points[first];
+				const real_t b = points[first + 1];
+				const real_t c = points[first + columns];
+				const real_t d = points[first + columns + 1];
+				const int x0 = get_x(column);
+				const int z0 = get_z(row);
+				const int x1 = get_x(column + 1);
+				const int z1 = get_z(row + 1);
+				real_t drop = 0.0;
+				int missing = 0;
+				for (int z = z0; z <= z1; z++) {
+					for (int x = x0; x <= x1; x++) {
+						const real_t height = get_height(x, z);
+						if (Math::is_nan(height)) {
+							missing++;
+							continue;
+						}
+						const real_t right = real_t(x - x0) / (x1 - x0);
+						const real_t down = real_t(z - z0) / (z1 - z0);
+						const real_t coarse = right + down <= 1.0 ? a + (b - a) * right + (c - a) * down : d + (c - d) * (1.0 - right) + (b - d) * (1.0 - down);
+						drop = MAX(drop, coarse - height);
+					}
+				}
+				holes[first] = missing * 2 > (x1 - x0 + 1) * (z1 - z0 + 1);
+				for (int point : { first, first + 1, first + columns, first + columns + 1 }) {
+					drops[point] = MAX(drops[point], drop);
+				}
+			}
+		}
+		for (uint32_t i = 0; i < points.size(); i++) {
+			points[i] -= drops[i];
+		}
+	}
+
+	Vector<Vector3> corners;
+	corners.resize((columns - 1) * (rows - 1) * 6);
+	Vector3 *target = corners.ptrw();
+	int count = 0;
+	const auto get_corner = [&](int p_column, int p_row) {
+		return Vector3(get_x(p_column) - (p_width - 1) * 0.5f, points[p_row * columns + p_column], get_z(p_row) - (p_depth - 1) * 0.5f);
+	};
+	// A triangle with a NaN corner is a hole in the collision too.
+	const auto add_triangle = [&](const Vector3 &p_a, const Vector3 &p_b, const Vector3 &p_c) {
+		if (!Math::is_nan(p_a.y) && !Math::is_nan(p_b.y) && !Math::is_nan(p_c.y)) {
+			target[count++] = p_a;
+			target[count++] = p_b;
+			target[count++] = p_c;
+		}
+	};
+	for (int row = 0; row < rows - 1; row++) {
+		for (int column = 0; column < columns - 1; column++) {
+			if (step > 1 && holes[row * columns + column]) {
+				continue;
+			}
+			add_triangle(get_corner(column, row), get_corner(column + 1, row), get_corner(column, row + 1));
+			add_triangle(get_corner(column + 1, row), get_corner(column + 1, row + 1), get_corner(column, row + 1));
+		}
+	}
+	corners.resize(count);
+	set_triangles(corners);
+}
+
+void PXTGI3D::_run_geometry_task(void *p_task) {
+	GeometryTask *task = static_cast<GeometryTask *>(p_task);
+	task->block.set_height_map(task->heights, task->width, task->depth);
+}
+
+// Some of those that are done, so that a large terrain that appears at once is sent to the GPU over several frames.
+void PXTGI3D::_finish_geometry_tasks(bool p_wait) {
+	if (geometry_tasks.is_empty()) {
+		return;
+	}
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	if (!p_wait && tracked_changed && frames_since_rescan < 9) {
+		return; // The next rescan is the first one that can use them.
+	}
+	constexpr int MAX_FINISHED = 8;
+	int finished = 0;
+	for (uint32_t i = 0; i < geometry_tasks.size();) {
+		GeometryTask *task = geometry_tasks[i];
+		if (!p_wait && (finished == MAX_FINISHED || !pool->is_task_completed(task->id))) {
+			i++;
+			continue;
+		}
+		pool->wait_for_task_completion(task->id);
+		geometry_blocks[task->key] = task->block;
+		memdelete(task);
+		geometry_tasks.remove_at(i);
+		finished++;
+	}
+	tracked_changed = tracked_changed || finished > 0;
+}
+
 // The planes of a convex hull, or a triangle mesh's (or height map's) tree and triangles, in the shape's local space;
 // built the first time the shape is seen. A triangle mesh leaves out its body's glass (unless p_whole): the same mesh
 // under bodies with different glass has a block for each (r_key, what tells them apart).
@@ -1509,6 +1671,9 @@ const PXTGI3D::GeometryBlock *PXTGI3D::_geometry_for(const CollisionShape3D *p_n
 		}
 	}
 	if (const GeometryBlock *known = geometry_blocks.getptr(r_key)) {
+		if (Object::cast_to<HeightMapShape3D>(shape.ptr())) {
+			height_map_of[p_node->get_instance_id()] = r_key;
+		}
 		return known->type ? known : nullptr;
 	}
 	GeometryBlock block;
@@ -1537,47 +1702,35 @@ const PXTGI3D::GeometryBlock *PXTGI3D::_geometry_for(const CollisionShape3D *p_n
 			block.cut = corners.size() < whole;
 		}
 	} else if (Ref<HeightMapShape3D> height = shape; height.is_valid()) {
-		// Godot's height map: a grid one unit apart, centered on the shape's origin.
-		const int w = height->get_map_width();
-		const int d = height->get_map_depth();
-		const Vector<real_t> heights = height->get_map_data();
-		if (w >= 2 && d >= 2 && heights.size() >= w * d) {
-			auto corner = [&](int x, int z) {
-				return Vector3(x - (w - 1) * 0.5f, heights[z * w + x], z - (d - 1) * 0.5f);
-			};
-			// A triangle with a NaN corner is a hole in the collision too.
-			corners.reserve((w - 1) * (d - 1) * 6);
-			auto triangle = [&](const Vector3 &p_a, const Vector3 &p_b, const Vector3 &p_c) {
-				if (!Math::is_nan(p_a.y) && !Math::is_nan(p_b.y) && !Math::is_nan(p_c.y)) {
-					corners.push_back(p_a);
-					corners.push_back(p_b);
-					corners.push_back(p_c);
-				}
-			};
-			for (int z = 0; z < d - 1; z++) {
-				for (int x = 0; x < w - 1; x++) {
-					triangle(corner(x, z), corner(x + 1, z), corner(x, z + 1));
-					triangle(corner(x + 1, z), corner(x + 1, z + 1), corner(x, z + 1));
-				}
+		const int width = height->get_map_width();
+		const int depth = height->get_map_depth();
+		if ((width - 1) * (depth - 1) > 4096) {
+			bool is_known = false;
+			for (const GeometryTask *task : geometry_tasks) {
+				is_known = is_known || task->key == r_key;
 			}
+			if (!is_known) {
+				GeometryTask *task = memnew(GeometryTask);
+				task->key = r_key;
+				task->heights = height->get_map_data();
+				task->width = width;
+				task->depth = depth;
+				task->block.shape = shape->get_instance_id();
+				geometry_tasks.push_back(task);
+				task->id = WorkerThreadPool::get_singleton()->add_native_task(&PXTGI3D::_run_geometry_task, task, false, "PXTGI height map");
+			}
+			const uint64_t *before = height_map_of.getptr(p_node->get_instance_id());
+			const GeometryBlock *known = before ? geometry_blocks.getptr(*before) : nullptr;
+			if (known == nullptr || known->type == 0) {
+				return nullptr;
+			}
+			r_key = *before;
+			return known;
 		}
+		block.set_height_map(height->get_map_data(), width, depth);
 	}
-	if (corners.size() >= 3) {
-		LocalVector<TriangleItem> items;
-		items.resize(corners.size() / 3);
-		for (uint32_t i = 0; i < items.size(); i++) {
-			AABB b(corners[i * 3], Vector3());
-			b.expand_to(corners[i * 3 + 1]);
-			b.expand_to(corners[i * 3 + 2]);
-			items[i] = { b, b.get_center(), int(i), b.position, b.position + b.size };
-		}
-		build_triangle_tree(items, 0, items.size(), corners, block.nodes, block.triangles);
-		block.type = 5;
-		block.bounds = AABB(corners[0], Vector3());
-		for (const Vector3 &v : corners) {
-			block.bounds.expand_to(v);
-		}
-	}
+	block.shape = shape->get_instance_id();
+	block.set_triangles(corners);
 	geometry_blocks.insert(r_key, block);
 	const GeometryBlock *stored = geometry_blocks.getptr(r_key);
 	return stored->type ? stored : nullptr;
@@ -2047,6 +2200,100 @@ Vector3 PXTGI3D::_emissive_facing(const Emissive &p_emissive) const {
 	return mesh->get_global_basis().inverse().transposed().xform(p_emissive.facing).normalized();
 }
 
+// Gives every wanted block a place in the geometry buffer: each hull's planes, each mesh's tree and triangles, in vec4s.
+// Blocks keep their place, so that only new ones are sent to the GPU.
+void PXTGI3D::_place_geometry(const HashSet<uint64_t> &p_wanted) {
+	struct Missing {
+		uint64_t key;
+		int size;
+		bool operator<(const Missing &p_other) const { return size < p_other.size; }
+	};
+	constexpr int64_t MIN_SPARE = 1 << 18; // 1 MB
+	const auto get_size = [](const GeometryBlock &p_block) {
+		return int(p_block.planes.size() + p_block.nodes.size() + p_block.triangles.size());
+	};
+	int64_t wanted_size = 0;
+	for (uint64_t key : p_wanted) {
+		wanted_size += get_size(geometry_blocks[key]);
+	}
+	bool changed = false;
+	if (geometry_layout == 0 || geometry_capacity > (wanted_size + MIN_SPARE) * 3) {
+		// The first time, or most of it is empty: everything moves to a smaller buffer.
+		geometry_placed.clear();
+		geometry_capacity = 0;
+		geometry_layout = ++versions;
+		changed = true;
+	}
+	LocalVector<Missing> missing;
+	for (uint64_t key : p_wanted) {
+		if (!geometry_placed.has(key)) {
+			missing.push_back({ key, get_size(geometry_blocks[key]) });
+		}
+	}
+	if (!missing.is_empty()) {
+		changed = true;
+		missing.sort(); // A gap that is too small for one is then too small for all that follow.
+		const auto place = [&](bool p_grow) {
+			LocalVector<Vector2i> used; // from, to
+			for (const KeyValue<uint64_t, GeometryPlace> &E : geometry_placed) {
+				used.push_back(Vector2i(E.value.part.at, E.value.part.at + E.value.size));
+			}
+			used.sort();
+			LocalVector<int> places;
+			int64_t capacity = geometry_capacity;
+			int64_t at = 0;
+			uint32_t next = 0;
+			for (const Missing &block : missing) {
+				while (next < used.size() && used[next].x - at < block.size) {
+					at = used[next++].y;
+				}
+				if (at + block.size > capacity) {
+					if (!p_grow) {
+						return false;
+					}
+					capacity = MAX(at + block.size, (wanted_size + MAX(wanted_size / 4, MIN_SPARE)) & ~int64_t(3));
+				}
+				places.push_back(int(at));
+				at += block.size;
+			}
+			geometry_capacity = int(capacity);
+			for (uint32_t i = 0; i < missing.size(); i++) {
+				const GeometryBlock &block = geometry_blocks[missing[i].key];
+				GeometryPlace &placed = geometry_placed[missing[i].key];
+				placed.part.at = places[i];
+				placed.part.version = ++versions;
+				placed.part.values[0] = block.planes;
+				placed.part.values[1] = block.nodes;
+				placed.part.values[2] = block.triangles;
+				placed.size = missing[i].size;
+				// The mesh's node and triangle indices are relative: the shader adds these bases.
+				const int base = places[i] / 4;
+				placed.start = Vector2i(base, block.type == 4 ? block.planes.size() / 4 : base + block.nodes.size() / 4);
+			}
+			return true;
+		};
+		if (!place(false)) {
+			LocalVector<uint64_t> unwanted;
+			for (const KeyValue<uint64_t, GeometryPlace> &E : geometry_placed) {
+				if (!p_wanted.has(E.key)) {
+					unwanted.push_back(E.key);
+				}
+			}
+			for (uint64_t key : unwanted) {
+				geometry_placed.erase(key);
+			}
+			place(true);
+		}
+	}
+	if (changed) {
+		geometry_version = ++versions;
+		geometry_parts.clear();
+		for (const KeyValue<uint64_t, GeometryPlace> &E : geometry_placed) {
+			geometry_parts.push_back(E.value.part);
+		}
+	}
+}
+
 void PXTGI3D::_rescan() {
 	Node *root = _scan_root();
 	if (root->get_instance_id() != tracked_root) {
@@ -2210,47 +2457,39 @@ void PXTGI3D::_rescan() {
 	for (const ShapeEntry &entry : shapes) {
 		mesh_shapes = mesh_shapes || entry.geometry_type == 5;
 	}
-	// The geometry buffer: each hull's planes, each mesh's tree and triangles, laid end to end (in vec4s). Kept as it is
-	// while it holds every shape's, as a new one is uploaded whole: laid out again when one is missing, or when most of
-	// it is no longer used. The meshes with glass are in it whole too, so a pane turning solid or clear finds its other
-	// version there.
+	// The meshes with glass are in the geometry whole too, so a pane turning solid or clear finds its other version there.
 	HashSet<uint64_t> wanted;
-	int64_t wanted_size = 0;
-	bool rebuild = false;
-	auto want = [&](uint64_t p_key) {
-		if (wanted.has(p_key)) {
-			return;
-		}
-		wanted.insert(p_key);
-		const GeometryBlock &block = geometry_blocks[p_key];
-		wanted_size += block.planes.size() + block.nodes.size() + block.triangles.size();
-	};
 	for (const ShapeEntry &entry : shapes) {
 		if (entry.geometry_type && entry.traced < 0) {
-			want(entry.geometry_key);
-			rebuild = rebuild || !geometry_placed.has(entry.geometry_key);
+			wanted.insert(entry.geometry_key);
 		}
 	}
 	for (uint64_t key : glass_wholes) {
-		want(key);
+		wanted.insert(key);
 	}
-	if (rebuild || wanted_size * 3 < geometry.size()) {
-		geometry.clear();
-		geometry_placed.clear();
-		for (uint64_t key : wanted) {
-			const GeometryBlock &block = geometry_blocks[key];
-			const int base = geometry.size() / 4;
-			// The mesh's node and triangle indices are relative: the shader adds these bases.
-			geometry_placed.insert(key, Vector2i(base, block.type == 4 ? block.planes.size() / 4 : base + block.nodes.size() / 4));
-			geometry.append_array(block.planes);
-			geometry.append_array(block.nodes);
-			geometry.append_array(block.triangles);
+	// What was built from shapes that are gone, such as the former versions of an edited terrain.
+	LocalVector<uint64_t> unused;
+	for (const KeyValue<uint64_t, GeometryBlock> &E : geometry_blocks) {
+		if (!wanted.has(E.key) && ObjectDB::get_instance(E.value.shape) == nullptr) {
+			unused.push_back(E.key);
 		}
-		geometry_version = ++versions;
 	}
+	for (uint64_t key : unused) {
+		geometry_blocks.erase(key);
+	}
+	LocalVector<ObjectID> gone;
+	for (const KeyValue<ObjectID, uint64_t> &E : height_map_of) {
+		if (ObjectDB::get_instance(E.key) == nullptr) {
+			gone.push_back(E.key);
+		}
+	}
+	for (const ObjectID &id : gone) {
+		height_map_of.erase(id);
+	}
+	_place_geometry(wanted);
 	for (ShapeEntry &entry : shapes) {
 		if (entry.geometry_type && entry.traced < 0) {
-			const Vector2i &at = geometry_placed[entry.geometry_key];
+			const Vector2i &at = geometry_placed[entry.geometry_key].start;
 			entry.geometry_a = at.x;
 			entry.geometry_b = at.y;
 		}
@@ -2263,7 +2502,7 @@ void PXTGI3D::_rescan() {
 		}
 		TracedMesh &traced = traced_meshes[entry.traced];
 		traced.at = dynamic_geometry.size();
-		const int base = (geometry.size() + traced.at) / 4;
+		const int base = (geometry_capacity + traced.at) / 4;
 		entry.geometry_a = base;
 		entry.geometry_b = base + traced.nodes.size() / 4;
 		dynamic_geometry.append_array(traced.nodes);
@@ -2414,6 +2653,7 @@ void PXTGI3D::_update_primitives(PXTGIEffect::Snapshot &r_snapshot) {
 	bool rebuild = false;
 	// The shapes found again when tracked nodes came or went, at most every 10 frames (a stream of spawned debris
 	// doesn't rebuild the tree every frame).
+	_finish_geometry_tasks(false);
 	if (tracked_root.is_null() || (tracked_changed && ++frames_since_rescan >= 10)) {
 		const uint32_t before = shape_signature;
 		_rescan();
@@ -2684,8 +2924,10 @@ void PXTGI3D::_publish() {
 			chosen_emissives.insert(scored[k].second);
 		}
 	}
-	s.geometry = geometry;
+	s.geometry_parts = geometry_parts;
+	s.geometry_capacity = geometry_capacity;
 	s.geometry_version = geometry_version;
+	s.geometry_layout = geometry_layout;
 	s.dynamic_geometry = dynamic_geometry;
 	s.dynamic_version = dynamic_version;
 	// The traced meshes' bounds, grown so a screen pixel on their skin counts as inside.

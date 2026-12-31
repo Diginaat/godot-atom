@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomTerrainData" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The heights and layers of an [AtomTerrain].
+	</brief_description>
+	<description>
+		A grid of points, divided into square regions. Only places with a region have ground. Point [code](x, z)[/code] lies at [code]x * spacing[/code] and [code]z * spacing[/code] in the world, and region [code](x, z)[/code] starts at point [code](x, z) * region_size[/code]. Both can be negative.
+		[codeblocks]
+		[gdscript]
+		var data = AtomTerrainData.new()
+		data.import_heights(Image.load_from_file("res://heights.exr"), Vector2i(-512, -512), 0.0, 300.0)
+		$AtomTerrain.data = data
+		[/gdscript]
+		[csharp]
+		var data = new AtomTerrainData();
+		data.ImportHeights(Image.LoadFromFile("res://heights.exr"), new Vector2I(-512, -512), 0.0f, 300.0f);
+		GetNode&lt;AtomTerrain&gt;("AtomTerrain").Data = data;
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_brush">
+			<return type="void" />
+			<param index="0" name="brush" type="int" enum="AtomTerrainData.Brush" />
+			<param index="1" name="position" type="Vector3" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="strength" type="float" />
+			<param index="4" name="value" type="float" default="0.0" />
+			<description>
+				Changes all points within [param radius] meters of a place, the ones in the middle the most. With [constant BRUSH_RAISE] and [constant BRUSH_LOWER] the [param strength] is in meters, else it goes from 0 to 1. Holes have no soft edge. See [enum Brush] for the meaning of [param value]. Places without a region in memory are skipped.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all regions.
+			</description>
+		</method>
+		<method name="create_region">
+			<return type="AtomTerrainRegion" />
+			<param index="0" name="location" type="Vector2i" />
+			<param index="1" name="height" type="float" default="0.0" />
+			<description>
+				Adds a region that is flat and shows the first layer. Replaces the one that was there.
+			</description>
+		</method>
+		<method name="get_height" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns the height of the ground at a place in the world, between the points around it. Returns [constant @GDScript.NAN] where there is no ground.
+			</description>
+		</method>
+		<method name="get_height_range" qualifiers="const">
+			<return type="Vector2" />
+			<description>
+				Returns the lowest and the highest height of all regions.
+			</description>
+		</method>
+		<method name="get_normal" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns the direction that the ground faces at a place in the world. That is up where there is no ground.
+			</description>
+		</method>
+		<method name="get_point_height" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="point" type="Vector2i" />
+			<description>
+				Returns the height of a point. Returns [constant @GDScript.NAN] in a hole and where there is no region.
+			</description>
+		</method>
+		<method name="get_region" qualifiers="const">
+			<return type="AtomTerrainRegion" />
+			<param index="0" name="location" type="Vector2i" />
+			<description>
+				Returns the region at [param location], or [code]null[/code].
+			</description>
+		</method>
+		<method name="import_heights">
+			<return type="int" enum="Error" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="first_point" type="Vector2i" />
+			<param index="2" name="black_height" type="float" />
+			<param index="3" name="white_height" type="float" />
+			<description>
+				Sets the heights from the red channel of an image, one pixel for each point, and adds the regions that are needed. [param black_height] and [param white_height] are the heights of the values 0 and 1. Use an image with 16 or 32 bits per channel, as 8 bits give visible steps.
+			</description>
+		</method>
+		<method name="import_layer">
+			<return type="int" enum="Error" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="first_point" type="Vector2i" />
+			<param index="2" name="layer" type="int" />
+			<description>
+				Shows a layer where the image is white, one pixel for each point. Where it is gray, the layer blends with the most visible layer that was there. Places without a region are skipped.
+			</description>
+		</method>
+		<method name="intersect_segment" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="from" type="Vector3" />
+			<param index="1" name="to" type="Vector3" />
+			<description>
+				Returns the first place as a [Vector3] where a line goes through the ground, or [code]null[/code]. Only looks at regions that are in memory. Lines that are nearly horizontal can miss tops that are smaller than half the [member spacing].
+			</description>
+		</method>
+		<method name="load_region">
+			<return type="int" enum="Error" />
+			<param index="0" name="location" type="Vector2i" />
+			<description>
+				Reads a region from [member region_folder], and waits until that is done. Does nothing when the region is already in memory. [AtomTerrain] does this in the background for the regions around the camera.
+			</description>
+		</method>
+		<method name="remove_region">
+			<return type="void" />
+			<param index="0" name="location" type="Vector2i" />
+			<description>
+				Removes the region at [param location].
+			</description>
+		</method>
+		<method name="save_regions">
+			<return type="int" enum="Error" />
+			<description>
+				Writes all regions that changed to [member region_folder], and deletes the files of regions that were removed. Save this resource after it, as that has the list of all regions. The editor does both when a scene is saved.
+			</description>
+		</method>
+		<method name="set_point_height">
+			<return type="void" />
+			<param index="0" name="point" type="Vector2i" />
+			<param index="1" name="height" type="float" />
+			<description>
+				Sets the height of a point.
+			</description>
+		</method>
+		<method name="set_point_hole">
+			<return type="void" />
+			<param index="0" name="point" type="Vector2i" />
+			<param index="1" name="hole" type="bool" />
+			<description>
+				Makes a hole at a point, or fills it. All triangles that use the point disappear, also from the collision.
+			</description>
+		</method>
+		<method name="set_point_layers">
+			<return type="void" />
+			<param index="0" name="point" type="Vector2i" />
+			<param index="1" name="first" type="int" />
+			<param index="2" name="second" type="int" />
+			<param index="3" name="amount" type="float" />
+			<description>
+				Sets the two layers of a point. With an [param amount] of 0 only the first one is visible, with 1 only the second one.
+			</description>
+		</method>
+		<method name="set_region">
+			<return type="void" />
+			<param index="0" name="location" type="Vector2i" />
+			<param index="1" name="region" type="AtomTerrainRegion" />
+			<description>
+				Adds or replaces a region.
+			</description>
+		</method>
+		<method name="unload_region">
+			<return type="bool" />
+			<param index="0" name="location" type="Vector2i" />
+			<description>
+				Removes a region from memory, but not its file. Returns [code]false[/code] and keeps the region when it has changes that are not saved, or no file.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="region_folder" type="String" setter="set_region_folder" getter="get_region_folder" default="&quot;&quot;">
+			A folder with a file for each region. When this is set, [AtomTerrain] only keeps the regions around the camera in memory, and [member regions] is not saved with this resource. Leave it empty for a small terrain. The files are found by their names, so an export has to include all resources of the project.
+		</member>
+		<member name="region_size" type="int" setter="set_region_size" getter="get_region_size" default="256">
+			The number of points along each side of a region. Can only change when there are no regions.
+		</member>
+		<member name="regions" type="Dictionary[Vector2i, AtomTerrainRegion]" setter="set_regions" getter="get_regions" default="{}">
+			All regions with their locations.
+		</member>
+		<member name="spacing" type="float" setter="set_spacing" getter="get_spacing" default="1.0">
+			The distance between two points in meters.
+		</member>
+		<member name="stored_regions" type="Vector2i[]" setter="set_stored_regions" getter="get_stored_regions" default="[]">
+			The locations of all regions, also of those that are not in memory. Only used together with [member region_folder].
+		</member>
+	</members>
+	<signals>
+		<signal name="region_changed">
+			<param index="0" name="location" type="Vector2i" />
+			<param index="1" name="points" type="Rect2i" />
+			<description>
+				Emitted when points of a region changed, or when the region was added or removed.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="BRUSH_RAISE" value="0" enum="Brush">
+			Raises the ground.
+		</constant>
+		<constant name="BRUSH_LOWER" value="1" enum="Brush">
+			Lowers the ground.
+		</constant>
+		<constant name="BRUSH_SMOOTH" value="2" enum="Brush">
+			Moves every point toward the average height of the points around it.
+		</constant>
+		<constant name="BRUSH_FLATTEN" value="3" enum="Brush">
+			Moves every point toward the height in the value.
+		</constant>
+		<constant name="BRUSH_LAYER" value="4" enum="Brush">
+			Shows more of the layer with the number in the value. It replaces the least visible layer of a point that already shows two others.
+		</constant>
+		<constant name="BRUSH_HOLE" value="5" enum="Brush">
+			Makes a hole.
+		</constant>
+		<constant name="BRUSH_FILL_HOLE" value="6" enum="Brush">
+			Fills holes.
+		</constant>
+	</constants>
+</class>

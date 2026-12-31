@@ -44,3 +44,5 @@ Gems/Atom/Asset/Shader/Code/Source
 Gems/Atom/Asset/Shader/Code/Source/Platform/Windows
 Gems/Atom/Asset/Shader/Code/Source/Editor
 libraries/mcpp/include
+Gems/Terrain/Code/Source
+Gems/SurfaceData/Code/Include

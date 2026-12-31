@@ -41,7 +41,12 @@ HostVertex GetHostVertex(VsInput IN, VsSystemValues SV)
     v.tangent = IN.tangent;
     v.uv = IN.uv0;
     v.uv2 = o_uv1_isBound ? IN.m_optional_uv1 : float2(0, 0);
-    v.color = o_color0_isBound ? IN.m_optional_color0 : float4(1, 1, 1, 1);
+    v.color = float4(1, 1, 1, 1);
+    if(o_color0_isBound)
+    {
+        // The mesh has colors for Atom's materials. The host's shader gets the values that the host gave to the mesh.
+        v.color = float4(TransformColor(IN.m_optional_color0.rgb, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB), IN.m_optional_color0.a);
+    }
     v.vertexId = IN.vertexId;
     v.instanceId = SV.m_instanceId;
 #if defined(PIPELINE_HAS_HOST_COPIES)

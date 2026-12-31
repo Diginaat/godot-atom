@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 28u
+#define SPEED_ATOM_SCENE_VERSION 29u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -600,6 +600,47 @@ typedef struct SpeedAtomSceneReflectionProbe {
     uint32_t reserved;          /* 0 */
 } SpeedAtomSceneReflectionProbe;
 
+#define SPEED_ATOM_SCENE_MAX_TERRAIN_LAYERS 254u
+#define SPEED_ATOM_TERRAIN_HEIGHT_BLENDING 0x1u /* the height maps of the layers decide which one is visible between two of them */
+#define SPEED_ATOM_TERRAIN_HIDDEN 0x4u /* keeps everything, to show it again at once */
+#define SPEED_ATOM_TERRAIN_TINT 0x2u /* the color textures of the regions also color the layers; else they only show in the distance */
+
+/* The ground: points on a grid with whole multiples of spacing as x and z. It consists of square regions of region_size points. Region
+ * (x, z) starts at point (x * region_size, z * region_size). The last triangles of a region end at the points of its neighbors, or are
+ * flat without a neighbor. */
+typedef struct SpeedAtomSceneTerrain {
+    uint32_t struct_size;
+    uint32_t flags;        /* SPEED_ATOM_TERRAIN_* */
+    uint32_t region_size;  /* a power of 2, 16..2048 */
+    float spacing;         /* metres */
+    float min_height;      /* no point may be lower. Changing one of the four values above and below makes all triangles again */
+    float max_height;      /* above min_height */
+    float distance;        /* metres; nothing is drawn beyond it */
+    float detail_distance; /* metres; from here on, half of the points are drawn, and that happens again each time the distance doubles */
+    float layer_distance;  /* metres; beyond it only the color texture is shown */
+    float layer_fade;      /* metres before layer_distance */
+    float layer_scale;     /* how many times the textures of the layers repeat per metre */
+    uint32_t layer_count;  /* 0..SPEED_ATOM_SCENE_MAX_TERRAIN_LAYERS */
+    const uint64_t* layers; /* materials without a shader */
+} SpeedAtomSceneTerrain;
+
+#define SPEED_ATOM_TERRAIN_HOLE 0x1u
+
+typedef struct SpeedAtomSceneTerrainRegion {
+    uint32_t struct_size;
+    /* The points that differ from the last call, all of them for a new region. */
+    uint32_t first_x;
+    uint32_t first_z;
+    uint32_t count_x;
+    uint32_t count_z;
+    uint32_t reserved;    /* 0 */
+    const float* heights; /* of the whole region, x first; NULL = the same as before */
+    /* For each point the numbers of two layers, how much of the second one is visible (0..255) and SPEED_ATOM_TERRAIN_HOLE. */
+    const uint8_t* layers;
+    uint64_t color_texture;  /* covers the region, with sRGB colors; 0 = none */
+    uint64_t normal_texture; /* the same */
+} SpeedAtomSceneTerrainRegion;
+
 SPEED_ATOM_PROBE_API uint32_t SPEED_ATOM_PROBE_CALL speed_atom_scene_version(void);
 
 #define SPEED_ATOM_SCENE_MAX_WORLDS 4u
@@ -686,6 +727,13 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_ligh
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_set(
     void* instance, uint64_t id, const SpeedAtomSceneDecal* decal);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_remove(void* instance, uint64_t id);
+
+/* One of the worlds can have a terrain. NULL removes it with its regions. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_terrain_set(
+    void* instance, const SpeedAtomSceneTerrain* terrain);
+/* NULL removes the region. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_terrain_region_set(
+    void* instance, int32_t x, int32_t z, const SpeedAtomSceneTerrainRegion* region);
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_set(
     void* instance, const SpeedAtomSceneEnvironment* environment);

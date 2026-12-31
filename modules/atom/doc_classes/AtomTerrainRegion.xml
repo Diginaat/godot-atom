@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomTerrainRegion" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A square part of an [AtomTerrainData].
+	</brief_description>
+	<description>
+		Holds the heights and layers of one region of a terrain. Its images have [member AtomTerrainData.region_size] pixels on each side, one for each point.
+		Changing an image itself does not update the terrain: call [method Resource.emit_changed] on the region afterwards, or use the methods of [AtomTerrainData].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_height_range" qualifiers="const">
+			<return type="Vector2" />
+			<description>
+				Returns the lowest and the highest height of the region.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="color" type="Texture2D" setter="set_color" getter="get_color">
+			The color of the whole region. It is shown beyond [member AtomTerrain.layer_distance], and also on the layers with [member AtomTerrain.color_on_layers]. Without it, the average colors of the layers are used.
+		</member>
+		<member name="heights" type="Image" setter="set_heights" getter="get_heights">
+			The height of each point in meters, as an image in [constant Image.FORMAT_RF].
+		</member>
+		<member name="layers" type="Image" setter="set_layers" getter="get_layers">
+			The layers of each point, as an image in [constant Image.FORMAT_RGBA8]. Red and green are the numbers of two layers in [member AtomTerrain.layers], blue is how much of the second one is visible, and alpha is a [enum Flag].
+		</member>
+	</members>
+	<constants>
+		<constant name="FLAG_HOLE" value="1" enum="Flag">
+			There is no ground at this point.
+		</constant>
+	</constants>
+</class>

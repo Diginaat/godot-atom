@@ -105,6 +105,7 @@ namespace
         "Gems/AtomLyIntegration/AtomViewportDisplayIcons/Assets",
         "Gems/AtomLyIntegration/AtomBridge/Assets",
         "Gems/AtomLyIntegration/ImguiAtom/Assets",
+        "Gems/Terrain/Assets",
     };
 
     // Example content and files of O3DE's editors.

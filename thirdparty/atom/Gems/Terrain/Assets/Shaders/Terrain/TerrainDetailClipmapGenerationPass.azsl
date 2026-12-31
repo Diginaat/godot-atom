@@ -61,10 +61,10 @@ void MainCS(
 
             DetailSurface detailSurface;
             float2 detailRegionCoord = worldPosition * TerrainSrg::m_detailMaterialIdScale;
-            float2 detailUv = worldPosition * TerrainMaterialSrg::m_detailTextureMultiplier;
+            float2 detailUv = GetDetailUv(worldPosition);
             float clipmapToWorldScale = GetDetailClipmapToWorldScale(clipmapLevel);
-            float2 detailUvDdx = float2(clipmapToWorldScale, 0.0) * TerrainMaterialSrg::m_detailTextureMultiplier;
-            float2 detailUvDdy = float2(0.0, clipmapToWorldScale) * TerrainMaterialSrg::m_detailTextureMultiplier;
+            float2 detailUvDdx = GetDetailUv(float2(clipmapToWorldScale, 0.0));
+            float2 detailUvDdy = GetDetailUv(float2(0.0, clipmapToWorldScale));
 
             ClipmapLevel macroClipmapLevel = CalculateMacroClipmapLevel(worldPosition);
 

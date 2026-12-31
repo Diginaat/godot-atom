@@ -295,7 +295,7 @@ namespace
     }
 
     // The CPU form of one surface in Atom's vertex layout.
-    struct SurfaceData
+    struct MorphSurface
     {
         AZStd::vector<uint32_t> indices;
         AZStd::vector<float> positions, normals, tangents, bitangents, uvs, uvs2, colors, weights;
@@ -303,7 +303,7 @@ namespace
         Aabb bounds = Aabb::CreateNull();
 
         // With deformable, a surface without bones follows the identity matrix that every pose starts with.
-        SurfaceData(const SpeedAtomSceneSurface& source, bool deformable)
+        MorphSurface(const SpeedAtomSceneSurface& source, bool deformable)
         {
             const uint32_t count = source.vertex_count;
             indices.resize(source.index_count);
@@ -378,7 +378,7 @@ namespace
         }
     };
 
-    void AddSurface(RPI::ModelLodAssetCreator& lod, const SurfaceData& surface, uint32_t slot)
+    void AddSurface(RPI::ModelLodAssetCreator& lod, const MorphSurface& surface, uint32_t slot)
     {
         const auto count = static_cast<uint32_t>(surface.positions.size() / 3);
         SurfaceBuffer buffer;
@@ -453,7 +453,7 @@ namespace
 
     // Adds the changes of one blend shape to one surface in the format of Atom's morph target shader, for the mesh and for its
     // mirrored copy. The target has no vertices when the shape does not change the surface.
-    RPI::MorphTargetMetaAsset::MorphTarget AddShape(const SpeedAtomSceneSurface& source, const SurfaceData& surface, uint32_t surfaceIndex,
+    RPI::MorphTargetMetaAsset::MorphTarget AddShape(const SpeedAtomSceneSurface& source, const MorphSurface& surface, uint32_t surfaceIndex,
         uint32_t shape, AZStd::vector<RPI::PackedCompressedMorphTargetDelta>& deltas,
         AZStd::vector<RPI::PackedCompressedMorphTargetDelta>& mirroredDeltas)
     {
@@ -794,6 +794,7 @@ void SceneHost::ForEachInstance(Function&& function)
 
 void SceneHost::Shutdown()
 {
+    m_terrain.reset();
     ForEachInstance([this](InstanceEntry& entry) { ReleaseInstanceMesh(entry); });
     for (auto& [id, entry] : m_lights)
     {
@@ -823,6 +824,60 @@ void SceneHost::Shutdown()
         AZStd::erase(m_assets->hosts, this);
     }
     *this = SceneHost();
+}
+
+SpeedAtomStatus SceneHost::SetTerrain(const SpeedAtomSceneTerrain* terrain)
+{
+    if (terrain == nullptr)
+    {
+        m_terrain.reset();
+        return SPEED_ATOM_OK;
+    }
+    if (!HostTerrain::IsValid(*terrain))
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid terrain description");
+    }
+    if (!m_terrain)
+    {
+        m_terrain = HostTerrain::Create(*m_scene);
+        if (!m_terrain)
+        {
+            return Fail(SPEED_ATOM_INVALID_ARGUMENT, "another world already has a terrain, or files of Atom are missing");
+        }
+    }
+    m_terrain->Set(*terrain);
+    return SPEED_ATOM_OK;
+}
+
+SpeedAtomStatus SceneHost::SetTerrainRegion(int32_t x, int32_t z, const SpeedAtomSceneTerrainRegion* region)
+{
+    if (!m_terrain)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "there is no terrain");
+    }
+    if (region == nullptr)
+    {
+        m_terrain->RemoveRegion(x, z);
+        return SPEED_ATOM_OK;
+    }
+    const Data::Instance<RPI::Image> color = region->color_texture != 0 ? FindTexture(region->color_texture) : nullptr;
+    const Data::Instance<RPI::Image> normal = region->normal_texture != 0 ? FindTexture(region->normal_texture) : nullptr;
+    return m_terrain->SetRegion(x, z, *region, color, normal) ? SPEED_ATOM_OK : Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid terrain region");
+}
+
+void SceneHost::UpdateTerrain()
+{
+    if (!m_terrain)
+    {
+        return;
+    }
+    AZStd::vector<HostTerrain::Material> materials;
+    materials.reserve(m_terrain->GetLayers().size());
+    for (const uint64_t id : m_terrain->GetLayers())
+    {
+        materials.push_back(id != 0 ? FindMaterial(id) : m_assets->defaultMaterial);
+    }
+    m_terrain->UpdateLayers(materials);
 }
 
 void SceneHost::CompileMaterials()
@@ -1057,9 +1112,14 @@ static uint64_t GetSimilarityKey(const SpeedAtomSceneMaterial& desc)
 // Creating a material from its asset runs all scripts of Atom's material type. A copy only has to handle what is different.
 Data::Instance<RPI::Material> SceneHost::CopySimilarMaterial(const SpeedAtomSceneMaterial& desc) const
 {
-    const auto similar = desc.shader == 0 ? m_assets->similarMaterials.find(GetSimilarityKey(desc)) : m_assets->similarMaterials.end();
-    const auto source = similar != m_assets->similarMaterials.end() ? m_assets->materials.find(similar->second) : m_assets->materials.end();
-    if (source == m_assets->materials.end() || source->second.shader != 0 || !source->second.type.empty() || source->second.flags != desc.flags ||
+    const auto ofShader = m_assets->similarMaterials.find(desc.shader);
+    if (ofShader == m_assets->similarMaterials.end())
+    {
+        return nullptr;
+    }
+    const auto similar = ofShader->second.find(GetSimilarityKey(desc));
+    const auto source = similar != ofShader->second.end() ? m_assets->materials.find(similar->second) : m_assets->materials.end();
+    if (source == m_assets->materials.end() || source->second.shader != desc.shader || !source->second.type.empty() || source->second.flags != desc.flags ||
         source->second.opacityMode != desc.opacity_mode)
     {
         return nullptr;
@@ -1328,6 +1388,7 @@ SpeedAtomStatus SceneHost::SetShader(uint64_t id, const SpeedAtomSceneShader* sh
 void SceneHost::RemoveShader(uint64_t id)
 {
     m_assets->shaders.erase(id);
+    m_assets->similarMaterials.erase(id);
 }
 
 SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint32_t valuesSize)
@@ -1436,7 +1497,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
             return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
         }
         entry.material->SetPsoHandlingOverride(RPI::MaterialPropertyPsoHandling::Allowed);
-        if (desc.shader != 0)
+        if (desc.shader != 0 && !isCopy)
         {
             entry.material->ForAllShaderItemsWriteable(
                 [&](RPI::ShaderCollection::Item& item)
@@ -1466,20 +1527,20 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     if (desc.shader == 0)
     {
         ApplyMaterialProperties(*entry.material, desc);
-        if (replace && !isCopy)
-        {
-            entry.material->Compile(); // so that the next material can be a copy
-        }
-        m_assets->similarMaterials[GetSimilarityKey(desc)] = id;
     }
     else if (!ApplyHostShader(entry, desc))
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot store the values of a material with a shader");
     }
-    if (replace && !isCopy && (desc.flags & SPEED_ATOM_MATERIAL_BACK_ONLY) != 0)
+    if (replace && !isCopy)
     {
-        entry.material->Compile();
-        ShowOnlyBack(*entry.material);
+        entry.material->Compile(); // so that the next materials can be copies
+        if ((desc.flags & SPEED_ATOM_MATERIAL_BACK_ONLY) != 0)
+        {
+            ShowOnlyBack(*entry.material);
+        }
+        // A copy does not take its place, as one that still has to be compiled cannot be copied.
+        m_assets->similarMaterials[desc.shader][GetSimilarityKey(desc)] = id;
     }
     FinishMaterial(id, entry, isNew, replace, desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT);
     return SPEED_ATOM_OK;
@@ -1762,7 +1823,7 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
     lod.Begin(Uuid::CreateRandom());
     for (uint32_t s = 0; s < surfaceCount; ++s)
     {
-        const SurfaceData data(surfaces[s], entry.deformable);
+        const MorphSurface data(surfaces[s], entry.deformable);
         AddSurface(lod, data, s);
         for (uint32_t shape = 0; shape < entry.shapeCount; ++shape)
         {
@@ -1804,7 +1865,7 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
                 AZStd::vector<uint32_t> indices(source.indices, source.indices + source.index_count);
                 for (size_t i = 0; i < indices.size(); i += 3)
                 {
-                    AZStd::swap(indices[i + 1], indices[i + 2]); // see SurfaceData
+                    AZStd::swap(indices[i + 1], indices[i + 2]); // see MorphSurface
                 }
                 indexView = CreateIndexBuffer(indices);
                 error = AZStd::max(error, source.error);
@@ -3647,6 +3708,17 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_set(void* instance,
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_remove(void* instance, uint64_t id)
 {
     return Call(instance, id, true, [&](SceneHost& host) { host.RemoveDecal(id); return SpeedAtomStatus(SPEED_ATOM_OK); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_terrain_set(void* instance, const SpeedAtomSceneTerrain* terrain)
+{
+    return Call(instance, 1, terrain == nullptr || HasSize(terrain), [&](SceneHost& host) { return host.SetTerrain(terrain); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_terrain_region_set(
+    void* instance, int32_t x, int32_t z, const SpeedAtomSceneTerrainRegion* region)
+{
+    return Call(instance, 1, region == nullptr || HasSize(region), [&](SceneHost& host) { return host.SetTerrainRegion(x, z, region); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_remove(void* instance, uint64_t id)
