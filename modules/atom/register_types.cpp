@@ -31,18 +31,31 @@
 #include "register_types.h"
 
 #include "atom_material.h"
+#include "atom_material_file.h"
 
 #include "core/object/class_db.h"
+
+static Ref<ResourceFormatLoaderAtomMaterial> resource_loader_atom_material;
+static Ref<ResourceFormatSaverAtomMaterial> resource_saver_atom_material;
 
 void initialize_atom_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		AtomMaterial::initialize_types();
 		GDREGISTER_CLASS(AtomMaterial);
+		// In front, as Godot's own binary format has the same extension.
+		resource_loader_atom_material.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_atom_material, true);
+		resource_saver_atom_material.instantiate();
+		ResourceSaver::add_resource_format_saver(resource_saver_atom_material, true);
 	}
 }
 
 void uninitialize_atom_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		ResourceLoader::remove_resource_format_loader(resource_loader_atom_material);
+		resource_loader_atom_material.unref();
+		ResourceSaver::remove_resource_format_saver(resource_saver_atom_material);
+		resource_saver_atom_material.unref();
 		AtomMaterial::free_shaders();
 	}
 }

@@ -64,7 +64,6 @@ private:
 	static HashMap<String, RID> shaders; // For other renderers.
 	static Mutex shaders_mutex;
 
-	static const AtomMaterialProperty *_find_property(Type p_type, const StringName &p_name);
 	static Variant _get_default(const AtomMaterialProperty &p_property);
 	static RID _get_shader(bool p_double_sided, const String &p_opacity_mode);
 
@@ -87,6 +86,10 @@ protected:
 public:
 	static void initialize_types();
 	static void free_shaders();
+	// The name has a slash after each group. Null when the type has no such property.
+	static const AtomMaterialProperty *find_property(Type p_type, const StringName &p_name);
+	static Span<AtomMaterialProperty> get_properties(Type p_type);
+	static String get_type_file(Type p_type); // In O3DE, without its extension.
 
 	void set_material_type(Type p_type);
 	Type get_material_type() const { return type; }

@@ -55,7 +55,7 @@ struct AtomMaterialProperty {
 
 struct AtomMaterialType {
 	const char *name;
-	const char *file; // In Atom's data.
+	const char *file; // Without its extension.
 	const AtomMaterialProperty *properties;
 	int property_count;
 };

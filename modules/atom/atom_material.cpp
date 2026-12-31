@@ -66,7 +66,15 @@ void AtomMaterial::free_shaders() {
 	}
 }
 
-const AtomMaterialProperty *AtomMaterial::_find_property(Type p_type, const StringName &p_name) {
+Span<AtomMaterialProperty> AtomMaterial::get_properties(Type p_type) {
+	return Span<AtomMaterialProperty>(ATOM_MATERIAL_TYPES[p_type].properties, ATOM_MATERIAL_TYPES[p_type].property_count);
+}
+
+String AtomMaterial::get_type_file(Type p_type) {
+	return ATOM_MATERIAL_TYPES[p_type].file;
+}
+
+const AtomMaterialProperty *AtomMaterial::find_property(Type p_type, const StringName &p_name) {
 	const AtomMaterialProperty *const *found = properties[p_type].getptr(p_name);
 	return found ? *found : nullptr;
 }
@@ -100,7 +108,7 @@ bool AtomMaterial::_set(const StringName &p_name, const Variant &p_value) {
 	const AtomMaterialProperty *property = nullptr;
 	// Values can be set before the type, for example by an animation or a script.
 	for (int i = 0; i < TYPE_MAX && !property; i++) {
-		property = _find_property(Type((type + i) % TYPE_MAX), p_name);
+		property = find_property(Type((type + i) % TYPE_MAX), p_name);
 	}
 	if (!property) {
 		return false;
@@ -149,7 +157,7 @@ bool AtomMaterial::_set(const StringName &p_name, const Variant &p_value) {
 }
 
 bool AtomMaterial::_get(const StringName &p_name, Variant &r_value) const {
-	const AtomMaterialProperty *property = _find_property(type, p_name);
+	const AtomMaterialProperty *property = find_property(type, p_name);
 	if (!property) {
 		return false;
 	}
@@ -206,11 +214,11 @@ void AtomMaterial::_get_property_list(List<PropertyInfo> *p_list) const {
 }
 
 bool AtomMaterial::_property_can_revert(const StringName &p_name) const {
-	return _find_property(type, p_name) != nullptr;
+	return find_property(type, p_name) != nullptr;
 }
 
 bool AtomMaterial::_property_get_revert(const StringName &p_name, Variant &r_value) const {
-	const AtomMaterialProperty *property = _find_property(type, p_name);
+	const AtomMaterialProperty *property = find_property(type, p_name);
 	if (!property) {
 		return false;
 	}
@@ -356,7 +364,7 @@ void AtomMaterial::_update() {
 	// For Atom, which does not use the shader. See AtomScene::_update_typed_material().
 	Dictionary sent;
 	for (const KeyValue<StringName, Variant> &E : values) {
-		if (const AtomMaterialProperty *property = _find_property(type, E.key)) {
+		if (const AtomMaterialProperty *property = find_property(type, E.key)) {
 			if (property->kind == AtomMaterialProperty::IMAGE) {
 				sent[property->name] = Ref<Texture2D>(E.value)->get_rid();
 			} else {
@@ -369,7 +377,7 @@ void AtomMaterial::_update() {
 	if ((alpha_source == Variant("Packed") && _get_texture("baseColor/textureMap").is_null()) || (alpha_source == Variant("Split") && _get_texture("opacity/textureMap").is_null())) {
 		sent["opacity.alphaSource"] = "None";
 	}
-	rs->material_set_param(rid, "atom_type", ATOM_MATERIAL_TYPES[type].file);
+	rs->material_set_param(rid, "atom_type", "materials/types/" + get_type_file(type).to_lower() + "_generated.azmaterialtype");
 	rs->material_set_param(rid, "atom_properties", sent);
 }
 

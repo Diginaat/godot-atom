@@ -1210,6 +1210,18 @@ void ResourceFormatLoaderBinary::get_recognized_extensions(List<String> *p_exten
 	}
 }
 
+bool ResourceFormatLoaderBinary::recognize_path(const String &p_path, const String &p_for_type) const {
+	if (!ResourceFormatLoader::recognize_path(p_path, p_for_type)) {
+		return false;
+	}
+	if (p_path.get_extension().to_lower() != "material") {
+		return true;
+	}
+	// The materials of O3DE have the same extension, but are text.
+	const Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	return f.is_null() || f->get_8() == 'R';
+}
+
 bool ResourceFormatLoaderBinary::handles_type(const String &p_type) const {
 	return true; //handles all
 }

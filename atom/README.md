@@ -69,6 +69,10 @@ Atom, about 4 mm with the default project settings, while in Forward+ it is most
 (anisotropy, subsurface scattering, transmission, detail maps), `Multilayer` (three layers, blended with a texture, vertex colors or their height),
 `Skin` (with wrinkles) and `Eye`. Textures for a single value, such as roughness, are read from red. Other rendering methods show a simple version.
 
+**Material files of O3DE** (`.material`) open as an `AtomMaterial`, with their parent materials and textures, when they use StandardPBR, BasePBR,
+EnhancedPBR, StandardMultilayerPBR, Skin or Eye. Copy the folder of a project or gem as a whole, as the files refer to each other. Changes
+are saved in O3DE's format. New files with that extension get Godot's format, and textures have to be of a kind that Godot can import (not `.tif`).
+
 **Decals** work with all their textures, fades, layers and the sorting offset. When the contents of a texture change, the decal changes with it.
 
 **Speed:** Atom prepares its frame on a thread of its own, while Godot does the rest of its work. `rendering/atom/render_thread` can switch

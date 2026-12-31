@@ -135,7 +135,7 @@ def main():
         uv_names = [source["uvNameMap"][key] for key in sorted(source["uvNameMap"])]
         add_properties(folder, source["propertyLayout"]["propertyGroups"], "", uv_names, rows)
         lines += [f"static const AtomMaterialProperty {name.upper()}_PROPERTIES[] = {{", *rows, "};", ""]
-        table.append(f"\t{{ {text(name)}, {text('materials/types/' + file.lower() + '_generated.azmaterialtype')}, {name.upper()}_PROPERTIES, {len(rows)} }},")
+        table.append(f"\t{{ {text(name)}, {text(file)}, {name.upper()}_PROPERTIES, {len(rows)} }},")
         print(f"{name}: {len(rows)} properties")
     lines += ["static const AtomMaterialType ATOM_MATERIAL_TYPES[] = {", *table, "};", ""]
     with open(target, "w", encoding="utf-8", newline="\n") as output:

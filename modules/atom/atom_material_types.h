@@ -658,9 +658,9 @@ static const AtomMaterialProperty EYE_PROPERTIES[] = {
 };
 
 static const AtomMaterialType ATOM_MATERIAL_TYPES[] = {
-	{ "Standard", "materials/types/standardpbr_generated.azmaterialtype", STANDARD_PROPERTIES, 92 },
-	{ "Enhanced", "materials/types/enhancedpbr_generated.azmaterialtype", ENHANCED_PROPERTIES, 136 },
-	{ "Multilayer", "materials/types/standardmultilayerpbr_generated.azmaterialtype", MULTILAYER_PROPERTIES, 228 },
-	{ "Skin", "materials/types/skin_generated.azmaterialtype", SKIN_PROPERTIES, 100 },
-	{ "Eye", "materials/types/eye_generated.azmaterialtype", EYE_PROPERTIES, 81 },
+	{ "Standard", "StandardPBR", STANDARD_PROPERTIES, 92 },
+	{ "Enhanced", "EnhancedPBR", ENHANCED_PROPERTIES, 136 },
+	{ "Multilayer", "StandardMultilayerPBR", MULTILAYER_PROPERTIES, 228 },
+	{ "Skin", "Skin", SKIN_PROPERTIES, 100 },
+	{ "Eye", "Eye", EYE_PROPERTIES, 81 },
 };
