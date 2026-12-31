@@ -118,6 +118,16 @@ void AtomPlant::set_height_offset(float p_offset) {
 	emit_changed();
 }
 
+void AtomPlant::set_wind_bend(float p_amount) {
+	wind_bend = CLAMP(p_amount, 0.0f, 1.0f);
+	emit_changed();
+}
+
+void AtomPlant::set_wind_flutter(float p_distance) {
+	wind_flutter = CLAMP(p_distance, 0.0f, 1.0f);
+	emit_changed();
+}
+
 void AtomPlant::set_collision_shape(const Ref<Shape3D> &p_shape) {
 	collision_shape = p_shape;
 	emit_changed();
@@ -164,6 +174,10 @@ void AtomPlant::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_align_to_ground"), &AtomPlant::get_align_to_ground);
 	ClassDB::bind_method(D_METHOD("set_height_offset", "offset"), &AtomPlant::set_height_offset);
 	ClassDB::bind_method(D_METHOD("get_height_offset"), &AtomPlant::get_height_offset);
+	ClassDB::bind_method(D_METHOD("set_wind_bend", "amount"), &AtomPlant::set_wind_bend);
+	ClassDB::bind_method(D_METHOD("get_wind_bend"), &AtomPlant::get_wind_bend);
+	ClassDB::bind_method(D_METHOD("set_wind_flutter", "distance"), &AtomPlant::set_wind_flutter);
+	ClassDB::bind_method(D_METHOD("get_wind_flutter"), &AtomPlant::get_wind_flutter);
 	ClassDB::bind_method(D_METHOD("set_collision_shape", "shape"), &AtomPlant::set_collision_shape);
 	ClassDB::bind_method(D_METHOD("get_collision_shape"), &AtomPlant::get_collision_shape);
 	ClassDB::bind_method(D_METHOD("set_collision_transform", "transform"), &AtomPlant::set_collision_transform);
@@ -188,6 +202,9 @@ void AtomPlant::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_scale", PROPERTY_HINT_RANGE, "0.01,10,0.01,or_greater"), "set_max_scale", "get_max_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "align_to_ground", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_align_to_ground", "get_align_to_ground");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "height_offset", PROPERTY_HINT_RANGE, "-5,5,0.01,or_less,or_greater,suffix:m"), "set_height_offset", "get_height_offset");
+	ADD_GROUP("Wind", "wind_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wind_bend", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_wind_bend", "get_wind_bend");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wind_flutter", PROPERTY_HINT_RANGE, "0,1,0.001,suffix:m"), "set_wind_flutter", "get_wind_flutter");
 	ADD_GROUP("Collision", "collision_");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "collision_shape", PROPERTY_HINT_RESOURCE_TYPE, "Shape3D"), "set_collision_shape", "get_collision_shape");
 	ADD_PROPERTY(PropertyInfo(Variant::TRANSFORM3D, "collision_transform", PROPERTY_HINT_NONE, "suffix:m"), "set_collision_transform", "get_collision_transform");

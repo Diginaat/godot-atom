@@ -58,6 +58,9 @@ class AtomPlant : public Resource {
 	float align_to_ground = 0.0;
 	float height_offset = 0.0;
 
+	float wind_bend = 0.0;
+	float wind_flutter = 0.0;
+
 	Ref<Shape3D> collision_shape;
 	Transform3D collision_transform;
 	float collision_distance = 48.0;
@@ -98,6 +101,10 @@ public:
 	float get_align_to_ground() const { return align_to_ground; }
 	void set_height_offset(float p_offset);
 	float get_height_offset() const { return height_offset; }
+	void set_wind_bend(float p_amount);
+	float get_wind_bend() const { return wind_bend; }
+	void set_wind_flutter(float p_distance);
+	float get_wind_flutter() const { return wind_flutter; }
 	void set_collision_shape(const Ref<Shape3D> &p_shape);
 	Ref<Shape3D> get_collision_shape() const { return collision_shape; }
 	void set_collision_transform(const Transform3D &p_transform);

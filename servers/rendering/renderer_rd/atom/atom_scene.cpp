@@ -1285,7 +1285,9 @@ void AtomScene::_update_material(RID p_material) {
 				has("alpha_hash_scale") || has("distance_fade_min") || has("z_clip_scale") || has("fov_override") || has("msdf_pixel_range") || code.contains("// Albedo Texture Force sRGB: Enabled") ||
 				code.contains("vec2 base_uv2 = UV2;") || code.contains("filter_nearest") || code.contains("repeat_disable") ||
 				(code.contains("emission.rgb + emission_tex") && !_is_black(get("emission")) && RID(get("texture_emission")).is_valid());
-		if (!standard || extended) {
+		// A material that was converted to a shader can have been edited.
+		const bool generated = material->shader->path_hint == "BaseMaterial3D";
+		if (!standard || !generated || extended) {
 			SpeedAtomSceneMaterial with_shader = description;
 			if (_update_shader_material(material, entry, with_shader)) {
 				entry.description = SpeedAtomSceneMaterial();

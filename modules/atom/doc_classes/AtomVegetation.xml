@@ -47,5 +47,8 @@
 		<member name="plants" type="AtomPlant[]" setter="set_plants" getter="get_plants" default="[]">
 			The kinds of plants.
 		</member>
+		<member name="wind" type="Vector3" setter="set_wind" getter="get_wind" default="Vector3(4, 0, 2)">
+			The direction and the speed of the wind. Only its X and Z axis have an effect. At most 30 m/s. Changing it costs almost nothing, so a script can do that in every frame. Only plants with [member AtomPlant.wind_bend] or [member AtomPlant.wind_flutter] move.
+		</member>
 	</members>
 </class>

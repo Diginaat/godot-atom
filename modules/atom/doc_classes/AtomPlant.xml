@@ -63,5 +63,12 @@
 		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
 			Another number gives another pattern.
 		</member>
+		<member name="wind_bend" type="float" setter="set_wind_bend" getter="get_wind_bend" default="0.0">
+			How far the plant bends in [member AtomVegetation.wind]. The top bends the most, and small plants sway faster than large ones. With 0 for this and for [member wind_flutter], the plant does not move at all.
+			The materials have to be [StandardMaterial3D] or [ORMMaterial3D]. A [ShaderMaterial] can move the plant by itself.
+		</member>
+		<member name="wind_flutter" type="float" setter="set_wind_flutter" getter="get_wind_flutter" default="0.0">
+			How far the leaves move in the wind, in meters. The farther from the middle of the plant, the more they move.
+		</member>
 	</members>
 </class>

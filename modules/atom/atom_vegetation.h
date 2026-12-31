@@ -32,6 +32,7 @@
 
 #include "atom_plant.h"
 #include "atom_terrain.h"
+#include "atom_wind_mesh.h"
 
 #include "core/object/worker_thread_pool.h"
 
@@ -89,9 +90,11 @@ class AtomVegetation : public Node3D {
 		HashMap<Vector2i, Cell> cells; // Also the ones without plants.
 		int cells_per_region = 1; // On each side.
 		float cell_size = 0.0;
+		AtomWindMesh wind_mesh; // Only for plants that move in the wind.
 	};
 
 	TypedArray<AtomPlant> plants;
+	Vector3 wind = Vector3(4, 0, 2);
 	uint32_t collision_layer = 1;
 	uint32_t collision_mask = 1;
 
@@ -114,6 +117,7 @@ class AtomVegetation : public Node3D {
 	void _free_cell(Cell &r_cell);
 	void _update_body(const Ref<AtomPlant> &p_plant, Cell &r_cell, bool p_needed);
 	void _update_visibility();
+	void _update_materials();
 	static void _run_task(void *p_task) { static_cast<Task *>(p_task)->run(); }
 
 protected:
@@ -123,6 +127,8 @@ protected:
 public:
 	void set_plants(const TypedArray<AtomPlant> &p_plants);
 	TypedArray<AtomPlant> get_plants() const { return plants; }
+	void set_wind(const Vector3 &p_wind);
+	Vector3 get_wind() const { return wind; }
 	void set_collision_layer(uint32_t p_layer);
 	uint32_t get_collision_layer() const { return collision_layer; }
 	void set_collision_mask(uint32_t p_mask);

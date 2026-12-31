@@ -30,6 +30,7 @@
 
 #include "atom_vegetation.h"
 
+#include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hashfuncs.h"
@@ -261,6 +262,10 @@ void AtomVegetation::_build_fields() {
 			field.cells_per_region *= 2;
 		}
 		field.cell_size = region_width / field.cells_per_region;
+		if (plant->get_mesh().is_valid() && (plant->get_wind_bend() > 0.0f || plant->get_wind_flutter() > 0.0f)) {
+			field.wind_mesh.create(plant->get_mesh(), plant->get_material(), plant->get_wind_bend(), plant->get_wind_flutter());
+			field.wind_mesh.set_wind(wind);
+		}
 	}
 }
 
@@ -287,7 +292,7 @@ AtomVegetation::Task *AtomVegetation::_create_task(int p_plant, const Vector2i &
 	task->max_scale = plant->get_max_scale();
 	task->align_to_ground = plant->get_align_to_ground();
 	task->height_offset = plant->get_height_offset();
-	task->mesh_bounds = plant->get_mesh()->get_aabb();
+	task->mesh_bounds = field.wind_mesh.is_valid() ? field.wind_mesh.get_bounds() : plant->get_mesh()->get_aabb();
 
 	// A worker thread must not read the regions, as they can change.
 	const Vector2i location = Vector2i(_divide_down(p_cell.x, field.cells_per_region), _divide_down(p_cell.y, field.cells_per_region));
@@ -343,7 +348,8 @@ void AtomVegetation::_finish_task(Task *p_task) {
 	}
 	cell->multimesh = server->multimesh_create();
 	server->multimesh_allocate_data(cell->multimesh, cell->count, RSE::MULTIMESH_TRANSFORM_3D);
-	server->multimesh_set_mesh(cell->multimesh, plant->get_mesh()->get_rid());
+	const AtomWindMesh &wind_mesh = fields[p_task->plant].wind_mesh;
+	server->multimesh_set_mesh(cell->multimesh, wind_mesh.is_valid() ? wind_mesh.get_mesh() : plant->get_mesh()->get_rid());
 	server->multimesh_set_buffer(cell->multimesh, p_task->buffer);
 	server->multimesh_set_custom_aabb(cell->multimesh, p_task->bounds);
 	server->multimesh_set_visible_instances(cell->multimesh, 0); // Until the next update.
@@ -351,7 +357,7 @@ void AtomVegetation::_finish_task(Task *p_task) {
 	server->instance_set_transform(cell->instance, Transform3D(Basis(), cell->origin));
 	server->instance_attach_object_instance_id(cell->instance, get_instance_id());
 	server->instance_geometry_set_cast_shadows_setting(cell->instance, plant->is_casting_shadow() ? RSE::SHADOW_CASTING_SETTING_ON : RSE::SHADOW_CASTING_SETTING_OFF);
-	if (plant->get_material().is_valid()) {
+	if (plant->get_material().is_valid() && !wind_mesh.is_valid()) {
 		server->instance_geometry_set_material_override(cell->instance, plant->get_material()->get_rid());
 	}
 	server->instance_set_visible(cell->instance, false);
@@ -511,8 +517,18 @@ void AtomVegetation::_update_visibility() {
 	}
 }
 
+// Materials do not tell when only a color or another number changes.
+void AtomVegetation::_update_materials() {
+	for (Field &field : fields) {
+		if (!field.wind_mesh.update_materials()) {
+			plants_changed = true;
+		}
+	}
+}
+
 void AtomVegetation::force_update() {
 	ERR_FAIL_COND(!is_inside_tree());
+	_update_materials();
 	_update_cells(true); // Starts everything that is needed,
 	_update_cells(true); // waits for it,
 	_update_cells(true); // and shows it.
@@ -567,6 +583,10 @@ void AtomVegetation::_notification(int p_what) {
 			set_process_internal(true);
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
+			constexpr uint64_t MATERIAL_INTERVAL = 30;
+			if (Engine::get_singleton()->is_editor_hint() && Engine::get_singleton()->get_process_frames() % MATERIAL_INTERVAL == 0) {
+				_update_materials();
+			}
 			_update_cells(false);
 		} break;
 		case NOTIFICATION_EXIT_WORLD: {
@@ -595,6 +615,14 @@ void AtomVegetation::set_plants(const TypedArray<AtomPlant> &p_plants) {
 	update_configuration_warnings();
 }
 
+void AtomVegetation::set_wind(const Vector3 &p_wind) {
+	ERR_FAIL_COND(!p_wind.is_finite());
+	wind = p_wind.limit_length(AtomWindMesh::MAX_WIND);
+	for (Field &field : fields) {
+		field.wind_mesh.set_wind(wind);
+	}
+}
+
 void AtomVegetation::set_collision_layer(uint32_t p_layer) {
 	collision_layer = p_layer;
 	plants_changed = true;
@@ -614,6 +642,16 @@ PackedStringArray AtomVegetation::get_configuration_warnings() const {
 		const Ref<AtomPlant> plant = plants[i];
 		if (plant.is_null() || plant->get_mesh().is_null()) {
 			warnings.push_back(vformat(RTR("Plant %d has no mesh."), i));
+			continue;
+		}
+		if (plant->get_wind_bend() == 0.0f && plant->get_wind_flutter() == 0.0f) {
+			continue;
+		}
+		for (int j = 0; j < plant->get_mesh()->get_surface_count(); j++) {
+			if (!AtomWindMesh::can_bend(plant->get_material().is_valid() ? plant->get_material() : plant->get_mesh()->surface_get_material(j))) {
+				warnings.push_back(vformat(RTR("Plant %d does not move in the wind everywhere, as only a StandardMaterial3D and an ORMMaterial3D can do so."), i));
+				break;
+			}
 		}
 	}
 	return warnings;
@@ -622,6 +660,8 @@ PackedStringArray AtomVegetation::get_configuration_warnings() const {
 void AtomVegetation::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_plants", "plants"), &AtomVegetation::set_plants);
 	ClassDB::bind_method(D_METHOD("get_plants"), &AtomVegetation::get_plants);
+	ClassDB::bind_method(D_METHOD("set_wind", "wind"), &AtomVegetation::set_wind);
+	ClassDB::bind_method(D_METHOD("get_wind"), &AtomVegetation::get_wind);
 	ClassDB::bind_method(D_METHOD("set_collision_layer", "layer"), &AtomVegetation::set_collision_layer);
 	ClassDB::bind_method(D_METHOD("get_collision_layer"), &AtomVegetation::get_collision_layer);
 	ClassDB::bind_method(D_METHOD("set_collision_mask", "mask"), &AtomVegetation::set_collision_mask);
@@ -632,6 +672,7 @@ void AtomVegetation::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("force_update"), &AtomVegetation::force_update);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "plants", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("AtomPlant")), "set_plants", "get_plants");
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "wind", PROPERTY_HINT_NONE, "suffix:m/s"), "set_wind", "get_wind");
 	ADD_GROUP("Collision", "collision_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "collision_layer", PROPERTY_HINT_LAYERS_3D_PHYSICS), "set_collision_layer", "get_collision_layer");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "collision_mask", PROPERTY_HINT_LAYERS_3D_PHYSICS), "set_collision_mask", "get_collision_mask");

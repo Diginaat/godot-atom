@@ -2088,7 +2088,8 @@ void fragment() {)";
 	// We must create the shader outside the shader_map_mutex to avoid potential deadlocks with
 	// other tasks in the WorkerThreadPool simultaneously creating materials, which
 	// may also hold the shared shader_map_mutex lock.
-	RID new_shader = RS::get_singleton()->shader_create_from_code(code);
+	// The path tells a renderer with materials of its own that nobody has edited this code.
+	RID new_shader = RS::get_singleton()->shader_create_from_code(code, "BaseMaterial3D");
 
 	MutexLock lock(shader_map_mutex);
 

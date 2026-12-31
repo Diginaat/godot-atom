@@ -104,7 +104,9 @@ void AtomShader::_compile(uint32_t p_index) {
 		return;
 	}
 
-	const String temporary = cache + vformat("_%d_%d", OS::get_singleton()->get_process_id(), p_index);
+	// Two shaders that only differ in another stage compile the same source, possibly at the same time.
+	static SafeNumeric<uint32_t> file_count;
+	const String temporary = cache + vformat("_%d_%d", OS::get_singleton()->get_process_id(), file_count.increment());
 	const String source = temporary + ".hlsl";
 	const String compiled = temporary + ".tmp";
 	const String patched = temporary + ".patched";
