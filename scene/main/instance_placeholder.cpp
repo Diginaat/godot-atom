@@ -172,7 +172,8 @@ void InstancePlaceholder::set_value_on_instance(InstancePlaceholder *p_placehold
 			}
 			// If it's nil but we have a NodePath or a Resource, we guess what works.
 			p_instance->set(p_set.name, p_set.value, &is_valid);
-			if (is_valid) {
+			// A C# property for a node accepts a NodePath without an error, but is still empty after that.
+			if (is_valid && (placeholder_type != Variant::Type::NODE_PATH || p_instance->get(p_set.name).get_type() != Variant::Type::NIL)) {
 				break;
 			}
 
