@@ -408,7 +408,7 @@ index 9df27befe3..9a0a551530 100644
      return OUT;
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
-index 5e7131c9f1..7d754317b5 100644
+index 5e7131c9f1..7e994cfb9c 100644
 --- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/ForwardPassVertexAndPixel.azsli
 @@ -46,7 +46,7 @@ float GetSubsurfaceScatteringFactorAndQuality(Surface surface)
@@ -420,7 +420,41 @@ index 5e7131c9f1..7d754317b5 100644
  
      // ------- Reconstruct the Instance-Id --------
      VsSystemValues SV;
-@@ -118,7 +118,13 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+@@ -78,6 +78,16 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+ 
+     OUT.m_specularF0.rgb = surface.GetSpecularF0();
+     OUT.m_specularF0.a = surface.roughnessLinear;
++#if ENABLE_CLEAR_COAT
++    const bool showsCoat = HasCoatInFullscreenPasses(surface);
++    if (showsCoat)
++    {
++        OUT.m_specularF0.rgb = 0.04 * surface.clearCoat.factor; // an index of refraction of 1.5, as in Ibl.azsli
++        OUT.m_specularF0.a = surface.clearCoat.roughness;
++    }
++#else
++    const bool showsCoat = false;
++#endif
+ 
+     // --- Albedo ---
+ 
+@@ -86,7 +96,15 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+ 
+     // --- Normal ---
+ 
+-    OUT.m_normal.rgb = EncodeNormalSignedOctahedron(surface.GetDefaultNormal());
++    float3 normal = surface.GetDefaultNormal();
++#if MATERIAL_HAS_ENHANCED_LIGHTING
++    if (o_enableAnisotropy && !showsCoat)
++    {
++        // The fullscreen passes also light the surface with this normal, but metal has no diffuse light that could show it.
++        normal = GetReflectionNormal(surface, lightingData.dirToCamera[0], surface.metallic);
++    }
++#endif
++    OUT.m_normal.rgb = EncodeNormalSignedOctahedron(normal);
+ 
+     // --- Fullscreen Passes IBL & Multiscatter ---
+ 
+@@ -118,7 +136,13 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
      // --- Depth ---
  #if OUTPUT_DEPTH
      // Can be modified in Parallax calculations in EvaluatePixelGeometry
@@ -3611,37 +3645,87 @@ index 0142277353..2771e7eee5 100644
  
          DirectionalLightUtil light = DirectionalLightUtil::Init(srgLight, surface);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
-index 6a8f18a3e7..b2126ed0e8 100644
+index 6a8f18a3e7..e7186000ee 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
-@@ -10,16 +10,22 @@
+@@ -10,17 +10,73 @@
  
  // This file provides exentions to Ibl.azsli that are specific to forward render pipelines.
  
--#include <Atom/Features/PBR/Lights/Ibl.azsli>
--
--option bool o_meshUseForwardPassIBLSpecular = false;
--option bool o_materialUseForwardPassIBLSpecular = false;
 +#include <Atom/Features/PBR/LightingOptions.azsli>
- 
- #ifndef PIPELINE_HAS_OBJECT_SRG
- // assume by default that we have an object-srg
- #define PIPELINE_HAS_OBJECT_SRG 1
- #endif
- 
++
++#ifndef PIPELINE_HAS_OBJECT_SRG
++// assume by default that we have an object-srg
++#define PIPELINE_HAS_OBJECT_SRG 1
++#endif
++
 +// Only transparent surfaces need it, the fullscreen passes add it to the others.
 +#if !FORCE_IBL_IN_FORWARD_PASS && PIPELINE_HAS_OBJECT_SRG && !defined(IBL_USES_HOST_LIGHT)
 +#define IBL_USES_HOST_LIGHT 1
 +#endif
-+#include <Atom/Features/PBR/Lights/Ibl.azsli>
+ #include <Atom/Features/PBR/Lights/Ibl.azsli>
+ 
+ option bool o_meshUseForwardPassIBLSpecular = false;
+ option bool o_materialUseForwardPassIBLSpecular = false;
+ 
+-#ifndef PIPELINE_HAS_OBJECT_SRG
+-// assume by default that we have an object-srg
+-#define PIPELINE_HAS_OBJECT_SRG 1
++// The fullscreen passes know one layer of a surface. Below a clear coat that is the coat, as it has the sharpest reflections, and the
++// forward pass adds the reflections of what is under it.
++bool HasCoatInFullscreenPasses(Surface surface)
++{
++#if ENABLE_CLEAR_COAT && !FORCE_IBL_IN_FORWARD_PASS
++    return o_enableIBL && o_clearCoat_feature_enabled && surface.clearCoat.factor > 0.0 && !o_meshUseForwardPassIBLSpecular &&
++        !o_materialUseForwardPassIBLSpecular;
++#else
++    return false;
+ #endif
++}
 +
-+option bool o_meshUseForwardPassIBLSpecular = false;
-+option bool o_materialUseForwardPassIBLSpecular = false;
-+
++// The normal that gives an anisotropic surface the reflections in the middle of its stretched highlights.
++real3 GetReflectionNormal(Surface surface, real3 dirToCamera, real strength)
++{
++    real3 normal = surface.GetSpecularNormal();
++#if MATERIAL_HAS_ENHANCED_LIGHTING
++    if (o_enableAnisotropy)
++    {
++        const real2 factors = surface.anisotropy.anisotropyFactors;
++        const real anisotropy = (factors.x - factors.y) / (factors.x + factors.y);
++        const real3 direction = anisotropy >= 0.0 ? surface.anisotropy.bitangent : surface.anisotropy.tangent;
++        const real3 bent = cross(cross(direction, dirToCamera), direction);
++        // Smooth surfaces have small highlights, whatever the direction.
++        const real amount = abs(anisotropy) * saturate(5.0 * surface.roughnessLinear) * strength;
++        const real3 mixed = lerp(normal, bent, amount);
++        normal = dot(mixed, mixed) > 1e-4 ? normalize(mixed) : normal;
++    }
++#endif
++    return normal;
++}
+ 
  #if PIPELINE_HAS_OBJECT_SRG
++#if ENABLE_CLEAR_COAT && IBL_USES_HOST_LIGHT
++void ApplyReflectionsBelowCoat(Surface surface, inout LightingData lightingData)
++{
++    const real3 dirToCamera = lightingData.dirToCamera[0];
++    const real3 specularF0 = surface.GetSpecularF0();
++    const real2 brdf = lightingData.brdf[0];
++    real3 specular = GetIblSpecular(surface.position, GetReflectionNormal(surface, dirToCamera, 1.0), specularF0, surface.roughnessLinear, dirToCamera,
++        brdf, ObjectSrg::m_reflectionProbeData, ObjectSrg::m_reflectionProbeCubeMap);
++    const float4 hostLight = SampleHostLightBlurred(surface.position);
++    specular = specular * real(1.0 - hostLight.a) + real3(hostLight.rgb) * (specularF0 * brdf.x + brdf.y);
++
++    const real coatNdotV = max(saturate(dot(surface.clearCoat.normal, dirToCamera)), 0.01);
++    const real3 coatResponse = FresnelSchlickWithRoughness(coatNdotV, real3(0.04, 0.04, 0.04), surface.clearCoat.roughness) * surface.clearCoat.factor;
++    const real3 throughCoat = (1.0 - coatResponse) * (1.0 - coatResponse); // in and out
++    lightingData.specularLighting[0] += specular * lightingData.multiScatterCompensation * throughCoat * pow(2.0, real(SceneSrg::m_iblExposure));
++}
++#endif
++
  void ApplyIbl_ForwardPass(Surface surface, inout LightingData lightingData)
  {
-@@ -32,8 +38,9 @@ void ApplyIbl_ForwardPass(Surface surface, inout LightingData lightingData)
+ #if FORCE_IBL_IN_FORWARD_PASS
+@@ -32,8 +88,17 @@ void ApplyIbl_ForwardPass(Surface surface, inout LightingData lightingData)
      #else
          bool isTransparent = (o_opacity_mode == OpacityMode::Blended || o_opacity_mode == OpacityMode::TintedTransparent);
      #endif
@@ -3650,6 +3734,14 @@ index 6a8f18a3e7..b2126ed0e8 100644
 +    // Opaque surfaces get this in fullscreen passes, which look at the same option.
 +    bool useDiffuseIbl = o_enableIBL && isTransparent;
 +    bool useSpecularIbl = o_enableIBL && (isTransparent || o_meshUseForwardPassIBLSpecular || o_materialUseForwardPassIBLSpecular);
++#endif
++
++#if ENABLE_CLEAR_COAT && IBL_USES_HOST_LIGHT
++    if (!isTransparent && HasCoatInFullscreenPasses(surface))
++    {
++        ApplyReflectionsBelowCoat(surface, lightingData);
++        return;
++    }
  #endif
  
      ApplyIBL(surface, lightingData, useDiffuseIbl, useSpecularIbl, ObjectSrg::m_reflectionProbeData, ObjectSrg::m_reflectionProbeCubeMap);

@@ -1690,7 +1690,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             }
         }
         for (const char* name : { "DiffuseGlobalFullscreenPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenPass",
-                 "ReflectionGlobalFullscreenEdgesPass", "TransparentPass" })
+                 "ReflectionGlobalFullscreenEdgesPass", "TransparentPass", "Forward", "ForwardSubsurface" })
         {
             const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
             // The parent of the transparent pass has the same name, and does not draw anything itself.
