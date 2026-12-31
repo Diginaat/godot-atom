@@ -63,6 +63,10 @@ static constexpr uint64_t CLEANUP_INTERVAL_FRAMES = 120;
 static constexpr uint64_t UNUSED_WORLD_FRAMES = 60; // Another scenario can take the place of one that was not drawn for so long.
 // A MultiMesh with this many changes, each this soon after the last one, is seen as one that moves all the time.
 static constexpr uint32_t MOVING_CHANGES = 4;
+// A MultiMesh with at least this many instances is drawn as one, when it is small and its mesh is simple, such as grass.
+static constexpr int DENSE_INSTANCES = 512;
+static constexpr uint32_t DENSE_MAX_TRIANGLES = 64;
+static constexpr float DENSE_MAX_SIZE = 100.0f;
 static constexpr uint64_t MOVING_INTERVAL_FRAMES = 4;
 static constexpr uint32_t MOVES_PER_BATCH = 128; // Moved objects that one thread prepares at a time.
 
@@ -1540,6 +1544,23 @@ bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSce
 	return _check(api->instance_set_copies(api->instance, p_instance.get_id(), &description), "multimesh");
 }
 
+// Whether an object for every instance would cost more than drawing the ones that are out of sight.
+static bool _is_dense(const RendererSceneCull::Instance *p_instance, RID p_multimesh, RID p_mesh) {
+	MeshStorage *storage = MeshStorage::get_singleton();
+	if (storage->multimesh_get_instance_count(p_multimesh) < DENSE_INSTANCES || p_instance->transform.xform(p_instance->aabb).get_longest_axis_size() > DENSE_MAX_SIZE) {
+		return false;
+	}
+	uint32_t triangles = 0;
+	for (int i = 0; i < storage->mesh_get_surface_count(p_mesh); i++) {
+		void *surface = storage->mesh_get_surface(p_mesh, uint32_t(i));
+		if (storage->mesh_surface_has_lod(surface)) {
+			return false;
+		}
+		triangles += storage->mesh_surface_get_vertices_drawn_count(surface) / 3;
+	}
+	return triangles <= DENSE_MAX_TRIANGLES;
+}
+
 void AtomScene::_get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials) {
 	MeshEntry *mesh = meshes[p_mesh];
 	bool srgb_colors = mesh->srgb_colors;
@@ -1840,7 +1861,7 @@ void AtomScene::_update_instance(RID p_instance) {
 		// each has its own LOD.
 		const MeshStorage *storage = MeshStorage::get_singleton();
 		const bool as_one = !storage->multimesh_uses_indirect(multimesh) &&
-				(state.moves || placement.follows_camera() || placement.frames[0] * placement.frames[1] > 1 || (placement.uses_color && storage->multimesh_uses_colors(multimesh)) || (placement.custom_shader && storage->multimesh_uses_custom_data(multimesh)));
+				(state.moves || _is_dense(instance, multimesh, mesh_rid) || placement.follows_camera() || placement.frames[0] * placement.frames[1] > 1 || (placement.uses_color && storage->multimesh_uses_colors(multimesh)) || (placement.custom_shader && storage->multimesh_uses_custom_data(multimesh)));
 		if (as_one != world->copied_instances.has(p_instance)) {
 			_remove_instance(p_instance);
 			world->multimesh_instances[p_instance] = state;

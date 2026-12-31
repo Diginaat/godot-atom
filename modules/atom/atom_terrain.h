@@ -91,7 +91,6 @@ class AtomTerrain : public Node3D {
 	HashSet<Vector2i> failed_regions;
 	void _stream_regions();
 	void _drop_loading_regions();
-	bool _get_view_position(Vector3 &r_position) const;
 
 	void _queue_update();
 	void _settings_changed();
@@ -148,6 +147,9 @@ public:
 	uint32_t get_collision_mask() const { return collision_mask; }
 	void set_physics_material(const Ref<PhysicsMaterial> &p_material);
 	Ref<PhysicsMaterial> get_physics_material() const { return physics_material; }
+
+	// Of the camera that the terrain is loaded around. In the editor that is the one of the 3D view.
+	bool get_view_position(Vector3 &r_position) const;
 
 	// Changes of the data show up by themselves in the next frame. This does it now, for example for a ray cast.
 	// It also reads the colors of the layers again, as not every material tells that it changed.

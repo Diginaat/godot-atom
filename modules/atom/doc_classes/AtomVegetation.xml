@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomVegetation" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Lets plants grow on an [AtomTerrain] around the camera.
+	</brief_description>
+	<description>
+		Make this a child of an [AtomTerrain], and add an [AtomPlant] for each kind of plant. Worker threads place them on the ground around the camera, by the slope, the height and the layers of the terrain. They change along with the ground. Nothing is saved but the rules, so a large world does not get larger files.
+		The collision of the plants belongs to this node: a ray cast that hits one returns this node as its collider.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="force_update">
+			<return type="void" />
+			<description>
+				Places all plants around the camera now, and waits until that is done. Useful behind a loading screen, or after moving the camera far away.
+			</description>
+		</method>
+		<method name="get_loaded_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of plants in memory.
+			</description>
+		</method>
+		<method name="get_plant_transforms" qualifiers="const">
+			<return type="Transform3D[]" />
+			<param index="0" name="plant" type="int" />
+			<param index="1" name="area" type="Rect2" />
+			<description>
+				Returns where the plants of one kind are in an area, by their number in [member plants]. The area is that of the X and Z axis in the world. Only has the plants around the camera.
+			</description>
+		</method>
+		<method name="get_visible_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of plants that are drawn when nothing is out of sight.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="collision_layer" type="int" setter="set_collision_layer" getter="get_collision_layer" default="1">
+			The physics layers in which the plants are.
+		</member>
+		<member name="collision_mask" type="int" setter="set_collision_mask" getter="get_collision_mask" default="1">
+			The physics layers that the plants look at. Plants do not move, so this only matters to bodies that check both sides.
+		</member>
+		<member name="plants" type="AtomPlant[]" setter="set_plants" getter="get_plants" default="[]">
+			The kinds of plants.
+		</member>
+	</members>
+</class>

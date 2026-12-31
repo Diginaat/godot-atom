@@ -8,7 +8,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["AtomMaterial", "AtomTerrain", "AtomTerrainData", "AtomTerrainRegion"]
+    return ["AtomMaterial", "AtomPlant", "AtomTerrain", "AtomTerrainData", "AtomTerrainRegion", "AtomVegetation"]
 
 
 def get_doc_path():

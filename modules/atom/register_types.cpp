@@ -32,8 +32,10 @@
 
 #include "atom_material.h"
 #include "atom_material_file.h"
+#include "atom_plant.h"
 #include "atom_terrain.h"
 #include "atom_terrain_data.h"
+#include "atom_vegetation.h"
 
 #include "core/object/class_db.h"
 
@@ -60,6 +62,8 @@ void initialize_atom_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(AtomTerrainRegion);
 		GDREGISTER_CLASS(AtomTerrainData);
 		GDREGISTER_CLASS(AtomTerrain);
+		GDREGISTER_CLASS(AtomPlant);
+		GDREGISTER_CLASS(AtomVegetation);
 		// In front, as Godot's own binary format has the same extension.
 		resource_loader_atom_material.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_atom_material, true);

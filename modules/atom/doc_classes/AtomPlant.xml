@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomPlant" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A kind of plant or stone for an [AtomVegetation].
+	</brief_description>
+	<description>
+		Says what a plant looks like and where it grows. Every place gets the same plants each time, as long as these values stay the same.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="align_to_ground" type="float" setter="set_align_to_ground" getter="get_align_to_ground" default="0.0">
+			With 0 all plants stand upright, with 1 they stand at a right angle to the ground.
+		</member>
+		<member name="cast_shadow" type="bool" setter="set_cast_shadow" getter="is_casting_shadow" default="true">
+			Whether the plants cast shadows. Switching it off for grass saves a lot of time.
+		</member>
+		<member name="collision_distance" type="float" setter="set_collision_distance" getter="get_collision_distance" default="48.0">
+			How far from the camera plants have collision, in meters. Never more than half of [member distance]. Objects that are farther away fall through.
+		</member>
+		<member name="collision_shape" type="Shape3D" setter="set_collision_shape" getter="get_collision_shape">
+			The collision of one plant. Without it, everything goes through the plants.
+		</member>
+		<member name="collision_transform" type="Transform3D" setter="set_collision_transform" getter="get_collision_transform" default="Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)">
+			Where [member collision_shape] is on the plant.
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="0.1">
+			The average number of plants per square meter, before the rules for the place leave some out.
+		</member>
+		<member name="distance" type="float" setter="set_distance" getter="get_distance" default="128.0">
+			How far from the camera the plants grow, in meters. From half this distance on there are fewer and fewer of them.
+		</member>
+		<member name="height_offset" type="float" setter="set_height_offset" getter="get_height_offset" default="0.0">
+			Moves the plants up or down, for example to hide the foot of a tree on a slope. Is multiplied with the size of the plant.
+		</member>
+		<member name="layers" type="PackedInt32Array" setter="set_layers" getter="get_layers" default="PackedInt32Array()">
+			The numbers of the terrain layers on which the plant grows. Where a layer blends with another one there are fewer plants. Leave it empty for all layers.
+		</member>
+		<member name="material" type="Material" setter="set_material" getter="get_material">
+			Used for the whole mesh instead of its own materials.
+		</member>
+		<member name="max_height" type="float" setter="set_max_height" getter="get_max_height" default="10000.0">
+			The highest ground on which the plant grows, in meters.
+		</member>
+		<member name="max_scale" type="float" setter="set_max_scale" getter="get_max_scale" default="1.2">
+			The size of the largest plants.
+		</member>
+		<member name="max_slope" type="float" setter="set_max_slope" getter="get_max_slope" default="35.0">
+			The steepest ground on which the plant grows, in degrees.
+		</member>
+		<member name="mesh" type="Mesh" setter="set_mesh" getter="get_mesh">
+			What the plant looks like. A mesh with LODs suits trees. Grass is the fastest with one mesh of at most 64 triangles without LODs.
+		</member>
+		<member name="min_height" type="float" setter="set_min_height" getter="get_min_height" default="-10000.0">
+			The lowest ground on which the plant grows, in meters.
+		</member>
+		<member name="min_scale" type="float" setter="set_min_scale" getter="get_min_scale" default="0.8">
+			The size of the smallest plants.
+		</member>
+		<member name="min_slope" type="float" setter="set_min_slope" getter="get_min_slope" default="0.0">
+			The least steep ground on which the plant grows, in degrees.
+		</member>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
+			Another number gives another pattern.
+		</member>
+	</members>
+</class>

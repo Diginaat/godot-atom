@@ -614,7 +614,7 @@ void AtomTerrain::_update() {
 	}
 }
 
-bool AtomTerrain::_get_view_position(Vector3 &r_position) const {
+bool AtomTerrain::get_view_position(Vector3 &r_position) const {
 	const Camera3D *camera = nullptr;
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
@@ -636,7 +636,7 @@ bool AtomTerrain::_get_view_position(Vector3 &r_position) const {
 // Keeps the regions around the camera in memory. A part of the work is done in every frame.
 void AtomTerrain::_stream_regions() {
 	Vector3 view;
-	if (data.is_null() || data->get_region_folder().is_empty() || !_get_view_position(view)) {
+	if (data.is_null() || data->get_region_folder().is_empty() || !get_view_position(view)) {
 		return;
 	}
 	const float size = data->get_region_size() * data->get_spacing();
