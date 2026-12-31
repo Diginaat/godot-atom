@@ -9,6 +9,7 @@
 #include <Atom/RHI/Factory.h>
 #include <Atom/RHI/IndirectBufferSignature.h>
 #include <Atom/RHI/PipelineState.h>
+#include <Atom/RHI/PipelineStateCache.h>
 #include <Atom/RHI/RHISystemInterface.h>
 
 namespace AZ::RHI
@@ -29,6 +30,12 @@ namespace AZ::RHI
     ResultCode IndirectBufferSignature::Init(
         MultiDevice::DeviceMask deviceMask, const IndirectBufferSignatureDescriptor& descriptor)
     {
+        if (descriptor.m_pipelineState)
+        {
+            // Its layout is used here already.
+            RHISystemInterface::Get()->GetPipelineStateCache()->WaitForPipelineStates();
+        }
+
         MultiDeviceObject::Init(deviceMask);
 
         ResultCode resultCode{ ResultCode::Success };

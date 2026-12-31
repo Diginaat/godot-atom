@@ -17065,7 +17065,7 @@ index f2a6436d84..d8bfa3e97b 100644
          {
              AZ_Error(
 diff --git a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
-index 48dcf41194..0e553a8ad7 100644
+index 48dcf41194..18a4598ea8 100644
 --- a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
 +++ b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
 @@ -7,6 +7,10 @@
@@ -17079,7 +17079,7 @@ index 48dcf41194..0e553a8ad7 100644
  #include <Atom/RHI/PipelineState.h>
  #include <Atom/RHI/PipelineLibrary.h>
  #include <Atom/RHI/ThreadLocalContext.h>
-@@ -178,6 +182,13 @@ namespace AZ::RHI
+@@ -178,6 +182,24 @@ namespace AZ::RHI
          const PipelineState* AcquirePipelineState(
              PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
  
@@ -17088,12 +17088,23 @@ index 48dcf41194..0e553a8ad7 100644
 +        const PipelineState* AcquirePipelineStateInBackground(
 +            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
 +
++        //! Lets the threads for AcquirePipelineStateInBackground() also compile the pipeline states of AcquirePipelineState(), all at the
++        //! same time. It then returns before the pipeline state is compiled, as it already did for a second thread that asked for the
++        //! same one: only its pointer can be used until command lists are recorded. Off by default. The threads do not use pipeline libraries.
++        void SetCompilingInParallel(bool isEnabled);
++
++        //! Waits for all pipeline states of AcquirePipelineState(), and helps to compile them.
++        void WaitForPipelineStates();
++
++        //! Does that before command lists are recorded. Until Compact(), AcquirePipelineState() compiles immediately.
++        void PrepareForRecording();
++
 +        ~PipelineStateCache();
 +
          //! This method merges the global pending cache into the global read-only cache and clears all thread-local caches.
          //! This reduces the total memory footprint of the caches and optimizes subsequent fetches. This method should be called
          //! once per frame.
-@@ -188,6 +199,25 @@ namespace AZ::RHI
+@@ -188,6 +210,26 @@ namespace AZ::RHI
  
          void ValidateCacheIntegrity() const;
  
@@ -17115,11 +17126,12 @@ index 48dcf41194..0e553a8ad7 100644
 +
 +        void StartBackgroundThreads();
 +        void CompileInBackground();
++        void Compile(BackgroundCompile& compile);
 +
          struct GlobalLibraryEntry
          {
              // The global, read-only pipeline state set.
-@@ -197,6 +227,10 @@ namespace AZ::RHI
+@@ -197,6 +239,10 @@ namespace AZ::RHI
              PipelineStateSet m_pendingCache;
              AZStd::mutex m_pendingCacheMutex;
  
@@ -17130,7 +17142,7 @@ index 48dcf41194..0e553a8ad7 100644
              // Tracks the number of pipeline states actively being compiled across all threads.
              AZStd::atomic_uint32_t m_pendingCompileCount = {0};
  
-@@ -261,6 +295,12 @@ namespace AZ::RHI
+@@ -261,6 +307,19 @@ namespace AZ::RHI
          /// to recycle slots in m_globalLibrarySet.
          AZStd::fixed_vector<PipelineLibraryHandle, LibraryCountMax> m_libraryFreeList;
  
@@ -17139,6 +17151,13 @@ index 48dcf41194..0e553a8ad7 100644
 +        AZStd::mutex m_backgroundMutex;
 +        AZStd::condition_variable m_backgroundCondition;
 +        bool m_stopBackgroundThreads = false;
++
++        // Pipeline states that the current frame needs. They go before the others, and are guarded by m_backgroundMutex too.
++        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_frameQueue;
++        uint32_t m_frameCompileCount = 0; // Including those that a thread is busy with.
++        AZStd::condition_variable m_frameCondition;
++        AZStd::atomic_bool m_isCompilingInParallel = { false };
++        AZStd::atomic_bool m_isRecording = { false };
 +
          // Friends
          friend class UnitTest::PipelineStateTests;
@@ -17419,8 +17438,33 @@ index ead7d600c0..2833965e8f 100644
                  }
  
                  return result;
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/IndirectBufferSignature.cpp b/Gems/Atom/RHI/Code/Source/RHI/IndirectBufferSignature.cpp
+index 922b72f7f6..3ae025a6dc 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/IndirectBufferSignature.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/IndirectBufferSignature.cpp
+@@ -9,6 +9,7 @@
+ #include <Atom/RHI/Factory.h>
+ #include <Atom/RHI/IndirectBufferSignature.h>
+ #include <Atom/RHI/PipelineState.h>
++#include <Atom/RHI/PipelineStateCache.h>
+ #include <Atom/RHI/RHISystemInterface.h>
+ 
+ namespace AZ::RHI
+@@ -29,6 +30,12 @@ namespace AZ::RHI
+     ResultCode IndirectBufferSignature::Init(
+         MultiDevice::DeviceMask deviceMask, const IndirectBufferSignatureDescriptor& descriptor)
+     {
++        if (descriptor.m_pipelineState)
++        {
++            // Its layout is used here already.
++            RHISystemInterface::Get()->GetPipelineStateCache()->WaitForPipelineStates();
++        }
++
+         MultiDeviceObject::Init(deviceMask);
+ 
+         ResultCode resultCode{ ResultCode::Success };
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp b/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
-index 58013ebdbb..337b935eda 100644
+index 58013ebdbb..1b479884b1 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
 +++ b/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
 @@ -10,6 +10,7 @@
@@ -17431,7 +17475,7 @@ index 58013ebdbb..337b935eda 100644
  #include <AzCore/std/sort.h>
  #include <AzCore/std/parallel/exponential_backoff.h>
  
-@@ -25,6 +26,64 @@ namespace AZ::RHI
+@@ -25,6 +26,111 @@ namespace AZ::RHI
      {
      }
  
@@ -17441,6 +17485,7 @@ index 58013ebdbb..337b935eda 100644
 +            AZStd::lock_guard<AZStd::mutex> lock(m_backgroundMutex);
 +            m_stopBackgroundThreads = true;
 +            m_backgroundQueue.clear();
++            m_frameQueue.clear();
 +        }
 +        m_backgroundCondition.notify_all();
 +        for (AZStd::thread& thread : m_backgroundThreads)
@@ -17464,39 +17509,85 @@ index 58013ebdbb..337b935eda 100644
 +
 +    void PipelineStateCache::CompileInBackground()
 +    {
++        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
 +        while (true)
 +        {
-+            AZStd::shared_ptr<BackgroundCompile> compile;
++            m_backgroundCondition.wait(
++                lock, [this]() { return m_stopBackgroundThreads || !m_frameQueue.empty() || !m_backgroundQueue.empty(); });
++            if (m_stopBackgroundThreads)
 +            {
-+                AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
-+                m_backgroundCondition.wait(lock, [this]() { return m_stopBackgroundThreads || !m_backgroundQueue.empty(); });
-+                if (m_stopBackgroundThreads)
-+                {
-+                    return;
-+                }
-+                compile = AZStd::move(m_backgroundQueue.front());
-+                m_backgroundQueue.pop_front();
++                return;
 +            }
-+            AZStd::visit(
-+                [this, &compile](const auto& descriptor)
-+                {
-+                    // Without a pipeline library, as those belong to one thread.
-+                    [[maybe_unused]] const ResultCode resultCode = compile->m_pipelineState->Init(m_deviceMask, descriptor, nullptr);
-+                    AZ_Error(
-+                        "PipelineStateCache",
-+                        resultCode == ResultCode::Success,
-+                        "Failed to compile pipeline state. It will remain in an initialized state.");
-+                },
-+                compile->m_entry.m_pipelineStateDescriptorVariant);
-+            compile->m_pipelineState->SetName(compile->m_name);
-+            compile->m_isDone = true;
++            const bool isForFrame = !m_frameQueue.empty();
++            auto& queue = isForFrame ? m_frameQueue : m_backgroundQueue;
++            AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(queue.front());
++            queue.pop_front();
++
++            lock.unlock();
++            Compile(*compile);
++            compile.reset();
++            lock.lock();
++
++            if (isForFrame && --m_frameCompileCount == 0)
++            {
++                m_frameCondition.notify_all();
++            }
 +        }
++    }
++
++    void PipelineStateCache::Compile(BackgroundCompile& compile)
++    {
++        AZStd::visit(
++            [this, &compile](const auto& descriptor)
++            {
++                // Without a pipeline library, as those belong to one thread.
++                [[maybe_unused]] const ResultCode resultCode = compile.m_pipelineState->Init(m_deviceMask, descriptor, nullptr);
++                AZ_Error(
++                    "PipelineStateCache",
++                    resultCode == ResultCode::Success,
++                    "Failed to compile pipeline state. It will remain in an initialized state.");
++            },
++            compile.m_entry.m_pipelineStateDescriptorVariant);
++        compile.m_pipelineState->SetName(compile.m_name);
++        compile.m_isDone = true;
++    }
++
++    void PipelineStateCache::SetCompilingInParallel(bool isEnabled)
++    {
++        m_isCompilingInParallel = isEnabled;
++    }
++
++    void PipelineStateCache::WaitForPipelineStates()
++    {
++        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
++        while (!m_frameQueue.empty())
++        {
++            AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(m_frameQueue.front());
++            m_frameQueue.pop_front();
++
++            lock.unlock();
++            Compile(*compile);
++            compile.reset();
++            lock.lock();
++
++            if (--m_frameCompileCount == 0)
++            {
++                m_frameCondition.notify_all();
++            }
++        }
++        m_frameCondition.wait(lock, [this]() { return m_frameCompileCount == 0; });
++    }
++
++    void PipelineStateCache::PrepareForRecording()
++    {
++        m_isRecording = true;
++        WaitForPipelineStates();
 +    }
 +
      void PipelineStateCache::ValidateCacheIntegrity() const
      {
  #if defined(AZ_ENABLE_TRACING)
-@@ -160,6 +219,7 @@ namespace AZ::RHI
+@@ -160,6 +266,7 @@ namespace AZ::RHI
          libraryEntry.m_readOnlyCache.clear();
          libraryEntry.m_pendingCacheMutex.lock();
          libraryEntry.m_pendingCache.clear();
@@ -17504,7 +17595,15 @@ index 58013ebdbb..337b935eda 100644
          libraryEntry.m_pendingCacheMutex.unlock();
      }
  
-@@ -233,6 +293,19 @@ namespace AZ::RHI
+@@ -225,6 +332,7 @@ namespace AZ::RHI
+     void PipelineStateCache::Compact()
+     {
+         AZ_PROFILE_SCOPE(RHI, "PipelineStateCache: Compact");
++        m_isRecording = false;
+         AZStd::unique_lock<AZStd::shared_mutex> lock(m_mutex);
+ 
+         // Merge the pending cache into the read-only cache.
+@@ -233,6 +341,19 @@ namespace AZ::RHI
          {
              GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[i];
  
@@ -17524,7 +17623,7 @@ index 58013ebdbb..337b935eda 100644
              // Skip inactive libraries and ones that didn't compile anything this cycle.
              if (m_globalLibraryActiveBits[i] && !globalLibraryEntry.m_pendingCache.empty())
              {
-@@ -352,6 +425,53 @@ namespace AZ::RHI
+@@ -352,6 +473,53 @@ namespace AZ::RHI
          }
      }
  
@@ -17578,6 +17677,67 @@ index 58013ebdbb..337b935eda 100644
      ConstPtr<PipelineState> PipelineStateCache::CompilePipelineState(
          GlobalLibraryEntry& globalLibraryEntry,
          ThreadLibraryEntry& threadLibraryEntry,
+@@ -383,6 +551,23 @@ namespace AZ::RHI
+             AZ_Assert(success, "PipelineStateEntry already exists in the pending cache.");
+         }
+ 
++        if (m_isCompilingInParallel && !m_isRecording)
++        {
++            auto compile = AZStd::make_shared<BackgroundCompile>(
++                PipelineStateEntry(pipelineStateHash, pipelineState, descriptor), pipelineState, name);
++            {
++                AZStd::lock_guard<AZStd::mutex> lock(m_backgroundMutex);
++                if (m_backgroundThreads.empty())
++                {
++                    StartBackgroundThreads();
++                }
++                m_frameQueue.push_back(AZStd::move(compile));
++                ++m_frameCompileCount;
++            }
++            m_backgroundCondition.notify_one();
++            return pipelineState;
++        }
++
+         [[maybe_unused]] ResultCode resultCode = ResultCode::InvalidArgument;
+ 
+         // Increment the pending compile count on the global entry, which tracks how many pipeline states
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/RHISystem.cpp b/Gems/Atom/RHI/Code/Source/RHI/RHISystem.cpp
+index ee7d348486..947b7f3439 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/RHISystem.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/RHISystem.cpp
+@@ -278,6 +278,7 @@ namespace AZ::RHI
+                 }
+ 
+                 RHI::MessageOutcome outcome = m_frameScheduler.Compile(m_compileRequest);
++                m_pipelineStateCache->PrepareForRecording();
+                 if (outcome.IsSuccess())
+                 {
+                     m_frameScheduler.Execute(RHI::JobPolicy::Parallel);
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/RayTracingPipelineState.cpp b/Gems/Atom/RHI/Code/Source/RHI/RayTracingPipelineState.cpp
+index 35e13f89f1..4b7c579cda 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/RayTracingPipelineState.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/RayTracingPipelineState.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <Atom/RHI/Factory.h>
++#include <Atom/RHI/PipelineStateCache.h>
+ #include <Atom/RHI/RayTracingPipelineState.h>
+ #include <Atom/RHI/RHISystemInterface.h>
+ 
+@@ -100,6 +101,12 @@ namespace AZ::RHI
+     {
+         m_descriptor = descriptor;
+ 
++        if (descriptor.m_pipelineState)
++        {
++            // Its layout is used here already.
++            RHISystemInterface::Get()->GetPipelineStateCache()->WaitForPipelineStates();
++        }
++
+         MultiDeviceObject::Init(deviceMask);
+ 
+         ResultCode resultCode{ ResultCode::Success };
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp b/Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp
 index eaeb5b309b..ab8bd2ccfa 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp

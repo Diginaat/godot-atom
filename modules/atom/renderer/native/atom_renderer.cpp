@@ -22,6 +22,7 @@
 #include <Atom/Feature/SkyBox/SkyBoxFeatureProcessorInterface.h>
 
 #include <Atom/RHI/Device.h>
+#include <Atom/RHI/PipelineStateCache.h>
 #include <Atom/RHI/RHISystemInterface.h>
 #include <Atom/RHI.Reflect/ImageDescriptor.h>
 #include <Atom/RHI.Reflect/MultisampleState.h>
@@ -2119,6 +2120,8 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             error = "no RHI device after application start";
             return false;
         }
+        // One after another, the first start on a computer takes seconds longer.
+        RHI::RHISystemInterface::Get()->GetPipelineStateCache()->SetCompilingInParallel(std::getenv("SPEED_ATOM_SERIAL_PIPELINES") == nullptr);
         auto* dx12Device = static_cast<DX12::Device*>(rhiDevice);
         ID3D12DeviceX* d3dDevice = dx12Device->GetDevice();
         if (d3dDevice == nullptr)

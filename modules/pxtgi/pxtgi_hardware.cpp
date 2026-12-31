@@ -215,6 +215,9 @@ struct PXTGIHardware::Data {
 		int pass = 0;
 		String name;
 		String glsl;
+		// Set for the second step, which needs the first use of the pass for its root signature.
+		Pipeline pipeline;
+		Vector<uint8_t> code;
 	};
 	struct CompiledShader {
 		int pass = 0;
@@ -223,9 +226,10 @@ struct PXTGIHardware::Data {
 	Thread compile_thread;
 	Semaphore compile_wanted;
 	SafeFlag stopping;
-	Mutex compile_mutex; // for the two lists
+	Mutex compile_mutex; // for the three lists
 	List<CompileJob> compile_jobs;
 	LocalVector<CompiledShader> compiled;
+	HashMap<int, Pipeline> compiled_pipelines;
 
 	static void compile_loop(void *p_data) {
 		Data *data = static_cast<Data *>(p_data);
@@ -239,6 +243,20 @@ struct PXTGIHardware::Data {
 				MutexLock lock(data->compile_mutex);
 				job = data->compile_jobs.front()->get();
 				data->compile_jobs.pop_front();
+			}
+			if (job.pipeline.root) {
+				// Takes seconds when the graphics driver has never seen it.
+				D3D12_COMPUTE_PIPELINE_STATE_DESC state = {};
+				state.pRootSignature = job.pipeline.root.Get();
+				state.CS = { job.code.ptr(), (SIZE_T)job.code.size() };
+				const HRESULT result = data->device->CreateComputePipelineState(&state, IID_PPV_ARGS(&job.pipeline.state));
+				if (FAILED(result)) {
+					ERR_PRINT(vformat("PXTGI: no pipeline for hardware ray tracing (0x%08ux).", uint64_t(uint32_t(result))));
+					continue;
+				}
+				MutexLock lock(data->compile_mutex);
+				data->compiled_pipelines[job.pass] = job.pipeline;
+				continue;
 			}
 			String error;
 			const Vector<uint8_t> code = compile(data->rd, job.glsl, error);
@@ -407,9 +425,19 @@ struct PXTGIHardware::Data {
 		return true;
 	}
 
+	// Nothing until it is compiled.
 	const Pipeline *get_pipeline(int p_pass, const Vector<RD::Uniform> &p_uniforms, const Vector<int> &p_writable_buffers, RID p_nearest_sampler) {
 		if (const Pipeline *found = pipelines.getptr(p_pass)) {
-			return found->state ? found : nullptr;
+			if (!found->state) {
+				MutexLock lock(compile_mutex);
+				const Pipeline *made = compiled_pipelines.getptr(p_pass);
+				if (!made) {
+					return nullptr;
+				}
+				pipelines[p_pass] = *made;
+				print_verbose(vformat("PXTGI: pass %d uses ray tracing hardware, %d ms after the start.", p_pass, OS::get_singleton()->get_ticks_msec()));
+			}
+			return found;
 		}
 		Pipeline &pipeline = pipelines[p_pass]; // stays empty if it fails, so it is not tried every frame
 		LocalVector<D3D12_DESCRIPTOR_RANGE> ranges;
@@ -465,13 +493,16 @@ struct PXTGIHardware::Data {
 			ERR_FAIL_V_MSG(nullptr, "PXTGI: " + String(error ? static_cast<const char *>(error->GetBufferPointer()) : "no root signature"));
 		}
 		ERR_FAIL_COND_V(FAILED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&pipeline.root))), nullptr);
-		const Vector<uint8_t> &code = shaders[p_pass];
-		D3D12_COMPUTE_PIPELINE_STATE_DESC state = {};
-		state.pRootSignature = pipeline.root.Get();
-		state.CS = { code.ptr(), (SIZE_T)code.size() };
-		const HRESULT result = device->CreateComputePipelineState(&state, IID_PPV_ARGS(&pipeline.state));
-		ERR_FAIL_COND_V_MSG(FAILED(result), nullptr, vformat("PXTGI: no pipeline for hardware ray tracing (0x%08ux).", uint64_t(uint32_t(result))));
-		return &pipeline;
+		CompileJob job;
+		job.pass = p_pass;
+		job.pipeline = pipeline;
+		job.code = shaders[p_pass];
+		{
+			MutexLock lock(compile_mutex);
+			compile_jobs.push_back(job);
+		}
+		compile_wanted.post();
+		return nullptr;
 	}
 };
 

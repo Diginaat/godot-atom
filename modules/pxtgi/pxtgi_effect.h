@@ -34,8 +34,10 @@
 #include "core/math/projection.h"
 #include "core/math/transform_3d.h"
 #include "core/os/mutex.h"
+#include "core/os/thread.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/resources/compositor.h"
 #include "modules/atom/renderer/atom_light.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_buffer_custom_data_rd.h"
@@ -316,7 +318,27 @@ private:
 	void _read_debug_rays(RenderingDevice *p_rd, const Transform3D &p_cam);
 	void _read_debug_cells(RenderingDevice *p_rd, const Vector3 &p_camera);
 
-	bool _ensure(RenderingDevice *p_rd);
+	// The passes are compiled by threads of their own. That takes seconds when the graphics driver has never seen them, and in Godot's
+	// thread pool it would hold up everything that is loaded in the background.
+	static constexpr int MAX_COMPILE_THREADS = 6;
+	struct PassSource {
+		int pass = 0;
+		bool walks_meshes = false;
+		String glsl;
+	};
+	LocalVector<PassSource> compile_queue; // does not change while the threads run
+	SafeNumeric<uint32_t> next_compile;
+	SafeNumeric<uint32_t> compiled_count;
+	Thread compile_threads[MAX_COMPILE_THREADS];
+	SafeFlag stop_compiling;
+	bool ready = false;
+
+	static void _compile_loop(void *p_effect);
+	void _compile_pass(const PassSource &p_source);
+	void _start_compiling();
+	bool _is_compiling(bool p_wait);
+	void _join_compile_threads();
+	bool _ensure(RenderingDevice *p_rd, bool p_wait); // Without waiting it is false until everything is compiled.
 	void _dispatch(RenderingDevice *p_rd, int p_pass, const Vector<RD::Uniform> &p_uniforms, const Size2i &p_size, const void *p_push, uint32_t p_push_size);
 	// The images of a frame that Atom drew. The light is for its next frame.
 	struct AtomFrame {

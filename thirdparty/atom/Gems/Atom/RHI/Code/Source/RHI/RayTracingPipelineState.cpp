@@ -7,6 +7,7 @@
  */
 
 #include <Atom/RHI/Factory.h>
+#include <Atom/RHI/PipelineStateCache.h>
 #include <Atom/RHI/RayTracingPipelineState.h>
 #include <Atom/RHI/RHISystemInterface.h>
 
@@ -99,6 +100,12 @@ namespace AZ::RHI
         MultiDevice::DeviceMask deviceMask, const RayTracingPipelineStateDescriptor& descriptor)
     {
         m_descriptor = descriptor;
+
+        if (descriptor.m_pipelineState)
+        {
+            // Its layout is used here already.
+            RHISystemInterface::Get()->GetPipelineStateCache()->WaitForPipelineStates();
+        }
 
         MultiDeviceObject::Init(deviceMask);
 

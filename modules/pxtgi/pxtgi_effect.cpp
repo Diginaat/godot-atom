@@ -34,9 +34,13 @@
 #include "pxtgi_shader_parse.h"
 #include "pxtgi_compositor.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "core/version.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/resources/3d/world_3d.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
@@ -3140,6 +3144,8 @@ PXTGIEffect::PXTGIEffect() {
 PXTGIEffect::~PXTGIEffect() {
 	// Freed on the render thread, wherever the last reference goes.
 	pxtgi_run_on_render_thread([this]() {
+		stop_compiling.set();
+		_join_compile_threads();
 		if (hardware) {
 			memdelete(hardware);
 			hardware = nullptr;
@@ -3163,41 +3169,141 @@ PXTGIEffect::~PXTGIEffect() {
 	});
 }
 
-bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
-	if (shaders[PASS_RESOLVE].is_valid()) {
-		return true;
+void PXTGIEffect::_compile_loop(void *p_effect) {
+	PXTGIEffect *effect = static_cast<PXTGIEffect *>(p_effect);
+	while (!effect->stop_compiling.is_set()) {
+		const uint32_t index = effect->next_compile.postincrement();
+		if (index >= effect->compile_queue.size()) {
+			return;
+		}
+		effect->_compile_pass(effect->compile_queue[index]);
+		effect->compiled_count.increment();
 	}
-	if (failed) {
-		return false;
+}
+
+void PXTGIEffect::_compile_pass(const PassSource &p_source) {
+	const char *pass_name = PASS_NAMES[p_source.pass];
+	RID &shader = p_source.walks_meshes ? mesh_walk_shaders[p_source.pass] : shaders[p_source.pass];
+	RID &pipeline = p_source.walks_meshes ? mesh_walk_pipelines[p_source.pass] : pipelines[p_source.pass];
+
+	// Next to the shaders that Godot keeps, for the same reason: translating them takes longer than all the rest of a normal start.
+	const String key = vformat("%s %s %s\n", GODOT_VERSION_FULL_CONFIG, GODOT_VERSION_HASH, OS::get_singleton()->get_current_rendering_driver_name());
+	const String folder = OS::get_singleton()->get_user_data_dir().path_join("shader_cache/pxtgi");
+	const String path = folder.path_join((key + p_source.glsl).sha256_text() + ".shader");
+	if (FileAccess::exists(path)) {
+		shader = device->shader_create_from_bytecode(FileAccess::get_file_as_bytes(path));
 	}
-	failed = true;
-	device = p_rd;
-	on_compute_queue = p_rd != RenderingServer::get_singleton()->get_rendering_device();
+	if (shader.is_null()) {
+		Ref<RDShaderFile> file;
+		file.instantiate();
+		ERR_FAIL_COND_MSG(pxtgi_parse_shader(file, p_source.glsl) != OK, vformat("PXTGI: %s shader failed to parse.", pass_name));
+		Ref<RDShaderSPIRV> spirv = file->get_spirv();
+		ERR_FAIL_COND(spirv.is_null());
+		const String error = spirv->get_stage_compile_error(RD::SHADER_STAGE_COMPUTE);
+		ERR_FAIL_COND_MSG(!error.is_empty(), vformat("PXTGI: %s shader: %s", pass_name, error));
+		const Vector<uint8_t> code = device->shader_compile_binary_from_spirv(file->get_spirv_stages());
+		ERR_FAIL_COND(code.is_empty());
+		shader = device->shader_create_from_bytecode(code);
+		ERR_FAIL_COND(shader.is_null());
+
+		// Named after the process and the device, as others can be writing the same shader. If it fails, the next start compiles again.
+		DirAccess::make_dir_recursive_absolute(folder);
+		const String temporary = vformat("%s.%d.%d", path, OS::get_singleton()->get_process_id(), get_instance_id());
+		Ref<FileAccess> cache = FileAccess::open(temporary, FileAccess::WRITE);
+		if (cache.is_valid()) {
+			const bool stored = cache->store_buffer(code);
+			cache.unref();
+			if (!stored || DirAccess::rename_absolute(temporary, path) != OK) {
+				DirAccess::remove_absolute(temporary);
+			}
+		}
+	}
+	if (stop_compiling.is_set()) {
+		return;
+	}
+	pipeline = device->compute_pipeline_create(shader);
+}
+
+void PXTGIEffect::_start_compiling() {
 	const auto get_source = [this](int p_pass, const String &p_defines) {
 		// The sky's radiance map is an array (a layer per roughness) or one texture (a mip per roughness), as the
 		// project sets it for Godot's own shaders. Another device gets one texture with only the level that is used.
 		const String sky = !on_compute_queue && RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? "#define SKY_OCTMAP_ARRAY\n" : "";
 		return String(SHADERS[p_pass]).replace("@WORLD@", WORLD).replace("@COMMON@", sky + p_defines + COMMON);
 	};
-	for (int i = 0; i < PASS_COUNT; i++) {
-		// The tracing passes twice: walking the shapes alone, and the shapes and the meshes in one loop.
-		const bool traces = i == PASS_TRACE || i == PASS_REFLECT || i == PASS_CACHE;
-		for (int variant = 0; variant < (traces ? 2 : 1); variant++) {
-			Ref<RDShaderFile> file;
-			file.instantiate();
-			const String source = get_source(i, variant == 1 ? "#define MESH_WALK\n" : "");
-			ERR_FAIL_COND_V_MSG(pxtgi_parse_shader(file, source) != OK, false, vformat("PXTGI: %s shader failed to parse.", PASS_NAMES[i]));
-			Ref<RDShaderSPIRV> spirv = file->get_spirv();
-			ERR_FAIL_COND_V(spirv.is_null(), false);
-			const String err = spirv->get_stage_compile_error(RD::SHADER_STAGE_COMPUTE);
-			ERR_FAIL_COND_V_MSG(!err.is_empty(), false, vformat("PXTGI: %s shader: %s", PASS_NAMES[i], err));
-			RID &shader = variant == 1 ? mesh_walk_shaders[i] : shaders[i];
-			RID &pipeline = variant == 1 ? mesh_walk_pipelines[i] : pipelines[i];
-			shader = p_rd->shader_create_from_spirv(file->get_spirv_stages());
-			ERR_FAIL_COND_V(!shader.is_valid(), false);
-			pipeline = p_rd->compute_pipeline_create(shader);
-			ERR_FAIL_COND_V(!pipeline.is_valid(), false);
+	const auto add = [this, &get_source](int p_pass, bool p_walks_meshes) {
+		compile_queue.push_back({ p_pass, p_walks_meshes, get_source(p_pass, p_walks_meshes ? "#define MESH_WALK\n" : "") });
+	};
+	// The tracing passes twice: walking the shapes alone, and the shapes and the meshes in one loop. They take by far the longest,
+	// so they go first.
+	const int tracing_passes[] = { PASS_REFLECT, PASS_CACHE, PASS_TRACE };
+	for (bool walks_meshes : { true, false }) {
+		for (int pass : tracing_passes) {
+			add(pass, walks_meshes);
 		}
+	}
+	for (int i = 0; i < PASS_COUNT; i++) {
+		if (i != PASS_REFLECT && i != PASS_CACHE && i != PASS_TRACE) {
+			add(i, false);
+		}
+	}
+	// The other half of the processor keeps the frames going.
+	const int thread_count = CLAMP(OS::get_singleton()->get_processor_count() / 2, 1, MAX_COMPILE_THREADS);
+	Thread::Settings thread_settings;
+	thread_settings.priority = Thread::PRIORITY_LOW;
+	for (int i = 0; i < thread_count; i++) {
+		compile_threads[i].start(&PXTGIEffect::_compile_loop, this, thread_settings);
+	}
+	if (GLOBAL_GET("rendering/pxtgi/hardware_ray_tracing") && PXTGIHardware::is_supported(device)) {
+		hardware = memnew(PXTGIHardware(device));
+		for (int i : tracing_passes) {
+			// Ray queries need a newer GLSL.
+			const String source = get_source(i, "#define HARDWARE_WALK\n").replace("#[compute]", "").strip_edges(true, false);
+			hardware->compile_shader(i, PASS_NAMES[i], source.replace_first("#version 450", "#version 460\n#extension GL_EXT_ray_query : require"));
+		}
+	}
+}
+
+bool PXTGIEffect::_is_compiling(bool p_wait) {
+	if (!p_wait && compiled_count.get() < compile_queue.size()) {
+		return true;
+	}
+	_join_compile_threads();
+	return false;
+}
+
+void PXTGIEffect::_join_compile_threads() {
+	for (Thread &thread : compile_threads) {
+		if (thread.is_started()) {
+			thread.wait_to_finish();
+		}
+	}
+}
+
+bool PXTGIEffect::_ensure(RenderingDevice *p_rd, bool p_wait) {
+	if (ready) {
+		return true;
+	}
+	if (failed) {
+		return false;
+	}
+	if (device == nullptr) {
+		device = p_rd;
+		on_compute_queue = p_rd != RenderingServer::get_singleton()->get_rendering_device();
+		_start_compiling();
+		// When everything comes from the caches it is ready in a few milliseconds, and then the first frame has its light.
+		const uint64_t give_up = OS::get_singleton()->get_ticks_usec() + 25000;
+		while (!p_wait && _is_compiling(false) && OS::get_singleton()->get_ticks_usec() < give_up) {
+			OS::get_singleton()->delay_usec(500);
+		}
+	}
+	if (_is_compiling(p_wait)) {
+		return false;
+	}
+	failed = true;
+	for (int i = 0; i < PASS_COUNT; i++) {
+		const bool traces = i == PASS_TRACE || i == PASS_REFLECT || i == PASS_CACHE;
+		ERR_FAIL_COND_V_MSG(pipelines[i].is_null() || (traces && mesh_walk_pipelines[i].is_null()), false, vformat("PXTGI: no light, as the %s pass can't be compiled.", PASS_NAMES[i]));
 	}
 	RD::SamplerState state;
 	state.mag_filter = RD::SAMPLER_FILTER_LINEAR;
@@ -3246,14 +3352,8 @@ bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
 		zeros.fill(0);
 		stats_buffer = p_rd->storage_buffer_create(zeros.size(), zeros);
 	}
-	if (GLOBAL_GET("rendering/pxtgi/hardware_ray_tracing") && PXTGIHardware::is_supported(p_rd)) {
-		hardware = memnew(PXTGIHardware(p_rd));
-		for (int i : { PASS_TRACE, PASS_REFLECT, PASS_CACHE }) {
-			// Ray queries need a newer GLSL.
-			const String source = get_source(i, "#define HARDWARE_WALK\n").replace("#[compute]", "").strip_edges(true, false);
-			hardware->compile_shader(i, PASS_NAMES[i], source.replace_first("#version 450", "#version 460\n#extension GL_EXT_ray_query : require"));
-		}
-	}
+	print_verbose(vformat("PXTGI: the passes are compiled, %d ms after the start.", OS::get_singleton()->get_ticks_msec()));
+	ready = true;
 	failed = false;
 	return true;
 }
@@ -3479,7 +3579,13 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	RenderSceneBuffersRD *buffers = Object::cast_to<RenderSceneBuffersRD>(p_render_data->get_render_scene_buffers().ptr());
 	const RenderSceneData *scene = p_render_data->get_render_scene_data();
 	RenderingDevice *rd = p_atom && p_atom->device ? p_atom->device : RenderingServer::get_singleton()->get_rendering_device();
-	if (buffers == nullptr || scene == nullptr || rd == nullptr || !_ensure(rd)) {
+	if (buffers == nullptr || scene == nullptr || rd == nullptr) {
+		return false;
+	}
+	// Atom draws its frames without this light until it is compiled. Godot's own renderer would read images that nothing has written,
+	// a movie would miss the light in its first frames, and the editor only draws again when something changes.
+	const Engine *engine = Engine::get_singleton();
+	if (!_ensure(rd, !p_atom || engine->is_editor_hint() || !engine->get_write_movie_path().is_empty())) {
 		return false;
 	}
 	static const StringName gi_scope = "rbgi", ambient_name = "ambient", reflection_name = "reflection";

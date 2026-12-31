@@ -278,6 +278,7 @@ namespace AZ::RHI
                 }
 
                 RHI::MessageOutcome outcome = m_frameScheduler.Compile(m_compileRequest);
+                m_pipelineStateCache->PrepareForRecording();
                 if (outcome.IsSuccess())
                 {
                     m_frameScheduler.Execute(RHI::JobPolicy::Parallel);

@@ -187,6 +187,17 @@ namespace AZ::RHI
         const PipelineState* AcquirePipelineStateInBackground(
             PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
 
+        //! Lets the threads for AcquirePipelineStateInBackground() also compile the pipeline states of AcquirePipelineState(), all at the
+        //! same time. It then returns before the pipeline state is compiled, as it already did for a second thread that asked for the
+        //! same one: only its pointer can be used until command lists are recorded. Off by default. The threads do not use pipeline libraries.
+        void SetCompilingInParallel(bool isEnabled);
+
+        //! Waits for all pipeline states of AcquirePipelineState(), and helps to compile them.
+        void WaitForPipelineStates();
+
+        //! Does that before command lists are recorded. Until Compact(), AcquirePipelineState() compiles immediately.
+        void PrepareForRecording();
+
         ~PipelineStateCache();
 
         //! This method merges the global pending cache into the global read-only cache and clears all thread-local caches.
@@ -217,6 +228,7 @@ namespace AZ::RHI
 
         void StartBackgroundThreads();
         void CompileInBackground();
+        void Compile(BackgroundCompile& compile);
 
         struct GlobalLibraryEntry
         {
@@ -300,6 +312,13 @@ namespace AZ::RHI
         AZStd::mutex m_backgroundMutex;
         AZStd::condition_variable m_backgroundCondition;
         bool m_stopBackgroundThreads = false;
+
+        // Pipeline states that the current frame needs. They go before the others, and are guarded by m_backgroundMutex too.
+        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_frameQueue;
+        uint32_t m_frameCompileCount = 0; // Including those that a thread is busy with.
+        AZStd::condition_variable m_frameCondition;
+        AZStd::atomic_bool m_isCompilingInParallel = { false };
+        AZStd::atomic_bool m_isRecording = { false };
 
         // Friends
         friend class UnitTest::PipelineStateTests;

@@ -32,6 +32,7 @@ namespace AZ::RHI
             AZStd::lock_guard<AZStd::mutex> lock(m_backgroundMutex);
             m_stopBackgroundThreads = true;
             m_backgroundQueue.clear();
+            m_frameQueue.clear();
         }
         m_backgroundCondition.notify_all();
         for (AZStd::thread& thread : m_backgroundThreads)
@@ -55,33 +56,79 @@ namespace AZ::RHI
 
     void PipelineStateCache::CompileInBackground()
     {
+        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
         while (true)
         {
-            AZStd::shared_ptr<BackgroundCompile> compile;
+            m_backgroundCondition.wait(
+                lock, [this]() { return m_stopBackgroundThreads || !m_frameQueue.empty() || !m_backgroundQueue.empty(); });
+            if (m_stopBackgroundThreads)
             {
-                AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
-                m_backgroundCondition.wait(lock, [this]() { return m_stopBackgroundThreads || !m_backgroundQueue.empty(); });
-                if (m_stopBackgroundThreads)
-                {
-                    return;
-                }
-                compile = AZStd::move(m_backgroundQueue.front());
-                m_backgroundQueue.pop_front();
+                return;
             }
-            AZStd::visit(
-                [this, &compile](const auto& descriptor)
-                {
-                    // Without a pipeline library, as those belong to one thread.
-                    [[maybe_unused]] const ResultCode resultCode = compile->m_pipelineState->Init(m_deviceMask, descriptor, nullptr);
-                    AZ_Error(
-                        "PipelineStateCache",
-                        resultCode == ResultCode::Success,
-                        "Failed to compile pipeline state. It will remain in an initialized state.");
-                },
-                compile->m_entry.m_pipelineStateDescriptorVariant);
-            compile->m_pipelineState->SetName(compile->m_name);
-            compile->m_isDone = true;
+            const bool isForFrame = !m_frameQueue.empty();
+            auto& queue = isForFrame ? m_frameQueue : m_backgroundQueue;
+            AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(queue.front());
+            queue.pop_front();
+
+            lock.unlock();
+            Compile(*compile);
+            compile.reset();
+            lock.lock();
+
+            if (isForFrame && --m_frameCompileCount == 0)
+            {
+                m_frameCondition.notify_all();
+            }
         }
+    }
+
+    void PipelineStateCache::Compile(BackgroundCompile& compile)
+    {
+        AZStd::visit(
+            [this, &compile](const auto& descriptor)
+            {
+                // Without a pipeline library, as those belong to one thread.
+                [[maybe_unused]] const ResultCode resultCode = compile.m_pipelineState->Init(m_deviceMask, descriptor, nullptr);
+                AZ_Error(
+                    "PipelineStateCache",
+                    resultCode == ResultCode::Success,
+                    "Failed to compile pipeline state. It will remain in an initialized state.");
+            },
+            compile.m_entry.m_pipelineStateDescriptorVariant);
+        compile.m_pipelineState->SetName(compile.m_name);
+        compile.m_isDone = true;
+    }
+
+    void PipelineStateCache::SetCompilingInParallel(bool isEnabled)
+    {
+        m_isCompilingInParallel = isEnabled;
+    }
+
+    void PipelineStateCache::WaitForPipelineStates()
+    {
+        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
+        while (!m_frameQueue.empty())
+        {
+            AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(m_frameQueue.front());
+            m_frameQueue.pop_front();
+
+            lock.unlock();
+            Compile(*compile);
+            compile.reset();
+            lock.lock();
+
+            if (--m_frameCompileCount == 0)
+            {
+                m_frameCondition.notify_all();
+            }
+        }
+        m_frameCondition.wait(lock, [this]() { return m_frameCompileCount == 0; });
+    }
+
+    void PipelineStateCache::PrepareForRecording()
+    {
+        m_isRecording = true;
+        WaitForPipelineStates();
     }
 
     void PipelineStateCache::ValidateCacheIntegrity() const
@@ -285,6 +332,7 @@ namespace AZ::RHI
     void PipelineStateCache::Compact()
     {
         AZ_PROFILE_SCOPE(RHI, "PipelineStateCache: Compact");
+        m_isRecording = false;
         AZStd::unique_lock<AZStd::shared_mutex> lock(m_mutex);
 
         // Merge the pending cache into the read-only cache.
@@ -501,6 +549,23 @@ namespace AZ::RHI
             [[maybe_unused]] bool success =
                 InsertPipelineState(pendingCache, PipelineStateEntry(pipelineStateHash, pipelineState, descriptor));
             AZ_Assert(success, "PipelineStateEntry already exists in the pending cache.");
+        }
+
+        if (m_isCompilingInParallel && !m_isRecording)
+        {
+            auto compile = AZStd::make_shared<BackgroundCompile>(
+                PipelineStateEntry(pipelineStateHash, pipelineState, descriptor), pipelineState, name);
+            {
+                AZStd::lock_guard<AZStd::mutex> lock(m_backgroundMutex);
+                if (m_backgroundThreads.empty())
+                {
+                    StartBackgroundThreads();
+                }
+                m_frameQueue.push_back(AZStd::move(compile));
+                ++m_frameCompileCount;
+            }
+            m_backgroundCondition.notify_one();
+            return pipelineState;
         }
 
         [[maybe_unused]] ResultCode resultCode = ResultCode::InvalidArgument;
