@@ -662,6 +662,7 @@ bool SceneHost::Init(RPI::Scene& scene, const AZStd::shared_ptr<Assets>& assets,
     m_transformFp = scene.GetFeatureProcessor<Render::TransformServiceFeatureProcessorInterface>();
     m_directionalFp = scene.GetFeatureProcessor<DirectionalFp>();
     m_pointFp = scene.GetFeatureProcessor<PointFp>();
+    m_decalFp = scene.GetFeatureProcessor<DecalFp>();
     m_diskFp = scene.GetFeatureProcessor<DiskFp>();
     m_quadFp = scene.GetFeatureProcessor<QuadFp>();
     m_iblFp = scene.GetFeatureProcessor<Render::ImageBasedLightFeatureProcessorInterface>();
@@ -796,6 +797,10 @@ void SceneHost::Shutdown()
         {
             m_probeFp->RemoveReflectionProbe(entry.handle);
         }
+    }
+    for (auto& [id, entry] : m_decals)
+    {
+        m_decalFp->ReleaseDecal(entry.handle);
     }
     if (m_assets)
     {
@@ -2510,6 +2515,69 @@ void SceneHost::RemoveLight(uint64_t id)
     }
 }
 
+SpeedAtomStatus SceneHost::SetDecal(uint64_t id, const SpeedAtomSceneDecal& decal)
+{
+    const float fades[] = { decal.color_mix, decal.emission, decal.upper_fade, decal.lower_fade, decal.normal_fade, decal.max_distance };
+    const float* size = decal.half_size;
+    if (!m_decalFp || !AllFinite(decal.position, 3) || !AllFinite(decal.axes, 9) || !AllFinite(size, 3) || !AllFinite(decal.color, 4) ||
+        !AllFinite(fades, AZ_ARRAY_SIZE(fades)) || size[0] <= 0.0f || size[1] <= 0.0f || size[2] <= 0.0f || decal.order > 255)
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid decal description");
+    }
+    const auto found = m_decals.find(id);
+    DecalEntry entry = found != m_decals.end() ? found->second : DecalEntry{ m_decalFp->AcquireDecal(), {} };
+    if (!entry.handle.IsValid())
+    {
+        return Fail(SPEED_ATOM_INTERNAL, "there are too many decals");
+    }
+
+    Render::DecalData data;
+    const uint64_t textures[] = { decal.color_texture, decal.normal_texture, decal.orm_texture, decal.emission_texture };
+    uint32_t* indices[] = { &data.m_hostAlbedoTexture, &data.m_hostNormalTexture, &data.m_hostOrmTexture, &data.m_hostEmissionTexture };
+    for (size_t i = 0; i < entry.images.size(); ++i)
+    {
+        entry.images[i] = textures[i] != 0 ? FindTexture(textures[i]) : nullptr;
+        if (entry.images[i])
+        {
+            *indices[i] = entry.images[i]->GetImageView()->GetDeviceImageView(RHI::MultiDevice::DefaultDeviceIndex)->GetBindlessReadIndex();
+        }
+    }
+
+    const Vector3 position = ToAtom(decal.position[0], decal.position[1], decal.position[2]);
+    position.StoreToFloat3(data.m_position.data());
+    // The same axes as for reflection probes: Atom's Y is the host's -Z and its Z is the host's Y.
+    const float* axes = decal.axes;
+    Quaternion::CreateFromMatrix3x3(Matrix3x3::CreateFromColumns(
+        ToAtom(axes[0], axes[1], axes[2]), -ToAtom(axes[6], axes[7], axes[8]), ToAtom(axes[3], axes[4], axes[5])).GetOrthogonalized())
+        .GetNormalized().StoreToFloat4(data.m_quaternion.data());
+    data.m_halfSize = { { size[0], size[2], size[1] } };
+    data.m_decalColor = { { decal.color[0], decal.color[1], decal.color[2] } };
+    data.m_opacity = decal.color[3];
+    data.m_sortKey = static_cast<uint8_t>(decal.order);
+    data.m_textureArrayIndex = Render::DecalData::HostTextures;
+    data.m_maxDrawDistance = AZStd::max(decal.max_distance, 0.0f);
+    data.m_hostUpperFade = decal.upper_fade;
+    data.m_hostLowerFade = decal.lower_fade;
+    data.m_hostNormalFade = decal.normal_fade;
+    data.m_hostEmission = decal.emission;
+    data.m_hostAlbedoMix = decal.color_mix;
+    data.m_hostLayers = decal.layers;
+    m_decalFp->SetDecalData(entry.handle, data);
+    m_decalFp->SetDecalPosition(entry.handle, position); // Only this updates the bounds, with which objects know that they have decals.
+    m_decals[id] = AZStd::move(entry);
+    return SPEED_ATOM_OK;
+}
+
+void SceneHost::RemoveDecal(uint64_t id)
+{
+    const auto found = m_decals.find(id);
+    if (found != m_decals.end())
+    {
+        m_decalFp->ReleaseDecal(found->second.handle);
+        m_decals.erase(found);
+    }
+}
+
 SceneHost::SharedHandle& SceneHost::SharedHandle::operator=(SharedHandle&& other) noexcept
 {
     AZStd::swap(value, other.value);
@@ -3302,6 +3370,16 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_set_lod_threshold(void* i
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_set(void* instance, uint64_t id, const SpeedAtomSceneLight* light)
 {
     return Call(instance, id, HasSize(light), [&](SceneHost& host) { return host.SetLight(id, *light); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_set(void* instance, uint64_t id, const SpeedAtomSceneDecal* decal)
+{
+    return Call(instance, id, HasSize(decal), [&](SceneHost& host) { return host.SetDecal(id, *decal); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_remove(void* instance, uint64_t id)
+{
+    return Call(instance, id, true, [&](SceneHost& host) { host.RemoveDecal(id); return SpeedAtomStatus(SPEED_ATOM_OK); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_remove(void* instance, uint64_t id)

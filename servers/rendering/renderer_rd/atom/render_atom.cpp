@@ -460,15 +460,6 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 	if (!viewport->render(size, camera, antialiasing, transparent, has_overlay || has_light || effects != 0, has_light, effects_need_normals, effects, frame)) {
 		return false;
 	}
-	// Everything below is drawn over this image or uses its depth, so it needs the camera of the image.
-	const AtomCamera &image_camera = viewport->get_image_camera();
-	RenderSceneDataRD *scene_data = p_render_data->scene_data;
-	scene_data->cam_transform = image_camera.transform;
-	scene_data->main_cam_transform = image_camera.transform;
-	scene_data->cam_projection = image_camera.projection;
-	scene_data->view_projection[0] = image_camera.projection;
-	scene_data->z_near = image_camera.z_near;
-	scene_data->z_far = image_camera.z_far;
 	if (effects != 0) {
 		_run_compositor_effects(p_render_data, viewport.ptr(), p_default_bg_color);
 	}

@@ -121,8 +121,6 @@ class AtomViewport : public RenderBufferCustomDataRD {
 	int wanted_size_frames = 0;
 	bool failed = false;
 	uint32_t world = 0;
-	AtomCamera image_camera;
-	AtomCamera started_camera; // Of the frame that is rendered in the background.
 
 	bool _create_state(const Size2i &p_size);
 	void _destroy_state();
@@ -150,9 +148,6 @@ public:
 
 	// The depth of the image that finish() returned, in the same format as Godot's. Null if it was not asked for.
 	RID get_depth_texture() const;
-
-	// The camera of the image that render() made. With render_ahead that is the one of an earlier call.
-	const AtomCamera &get_image_camera() const { return image_camera; }
 
 	// The images for a light provider, of the image that finish() returned. Not valid if they were not asked for, or if there is
 	// no new image since the last call.

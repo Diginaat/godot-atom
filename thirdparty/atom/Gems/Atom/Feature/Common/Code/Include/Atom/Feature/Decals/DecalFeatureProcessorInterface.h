@@ -49,17 +49,31 @@ namespace AZ
             // Do not use FLT_MAX as the sentinel -- squaring it for distance-squared compares overflows.
             float m_maxDrawDistance = 0.0f;
 
-            // Unused. Pads out to the 96 bytes [[pad_to(16)]] gives the shader-side struct.
-            AZStd::array<float, 3> m_padding{};
-
             static constexpr uint32_t UnusedIndex = std::numeric_limits< uint32_t>::max();
+
+            // Decals of the host, with HostTextures as the texture array index, have bindless textures instead of a material.
+            // UnusedIndex for those that it does not have. See ApplyHostDecal in Decals.azsli.
+            static constexpr uint32_t HostTextures = UnusedIndex - 1;
+            uint32_t m_hostAlbedoTexture = UnusedIndex;
+            uint32_t m_hostNormalTexture = UnusedIndex;
+            uint32_t m_hostOrmTexture = UnusedIndex;
+            uint32_t m_hostEmissionTexture = UnusedIndex;
+            float m_hostUpperFade = 0.0f;
+            float m_hostLowerFade = 0.0f;
+            float m_hostNormalFade = 0.0f;
+            float m_hostEmission = 0.0f;
+            float m_hostAlbedoMix = 1.0f;
+            uint32_t m_hostLayers = std::numeric_limits<uint32_t>::max();
+
+            // Unused. Pads out to the 128 bytes [[pad_to(16)]] gives the shader-side struct.
+            uint32_t m_padding = 0;
         };
 
         // This is uploaded as raw bytes, so it must match DecalStructures.azsli's Decal exactly. A
         // mismatch makes the RHI reject the buffer every frame ("Buffer has stride size 84. SRG expects
         // stride size 96") and no decals render at all. Change both together.
         static_assert(
-            sizeof(DecalData) == 96, "DecalData must match the size of the Decal struct in DecalStructures.azsli");
+            sizeof(DecalData) == 128, "DecalData must match the size of the Decal struct in DecalStructures.azsli");
 
         //! DecalFeatureProcessorInterface provides an interface to acquire, release, and update a decal. This is necessary for code outside of
         //! the Atom features gem to communicate with the DecalTextureArrayFeatureProcessor.

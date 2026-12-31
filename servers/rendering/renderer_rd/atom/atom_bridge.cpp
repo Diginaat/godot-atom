@@ -59,8 +59,9 @@ static constexpr int MIN_SIZE = 64;
 static constexpr int MAX_SIZE = 3840;
 static constexpr DWORD GPU_IDLE_TIMEOUT_MS = 5000;
 
-// With rendering/atom/render_ahead one thread renders Atom's next frame while Godot works on its own. Atom is
-// never entered by two threads at once: everything else waits for this thread to become idle first.
+// With rendering/atom/render_thread a thread renders Atom's frame while Godot works on its own. The GPU waits for it, so that
+// changes nothing but the speed. Atom is never entered by two threads at once: everything else waits for this thread to
+// become idle first.
 struct AtomBridgeData {
 	void *instance = nullptr;
 	ComPtr<ID3D12Device> device;
@@ -92,6 +93,7 @@ struct AtomBridgeData {
 	decltype(&speed_atom_scene_viewport_share_effect) viewport_share_effect = nullptr;
 	decltype(&speed_atom_scene_viewport_use_effects) viewport_use_effects = nullptr;
 	decltype(&speed_atom_scene_viewport_effect_values) viewport_effect_values = nullptr;
+	decltype(&speed_atom_scene_viewport_reserve_frame) viewport_reserve_frame = nullptr;
 	HashMap<void *, uint32_t> msaa_samples; // Of every viewport.
 
 	Thread thread;
@@ -197,10 +199,10 @@ struct AtomViewportState {
 	ComPtr<ID3D12Fence> ready_fence;
 	ComPtr<ID3D12Fence> recycle_fence;
 	uint64_t recycle_token = 0;
+	int recycled_slot = -1; // Atom does not know it yet, as it was busy.
 	int held_slot = -1; // The slot on screen. Atom may not write to it until it has been recycled.
 	uint64_t held_since_frame = 0;
-	bool frame_started = false; // A frame was started in the background and not collected yet.
-	bool start_next = false; // Start one in finish(), with the camera of this one.
+	bool frame_reserved = false; // The last frame was made in the background; its result is not checked yet.
 	SpeedAtomStatus started_status = SPEED_ATOM_OK;
 	uint64_t frames = 0;
 	uint64_t render_usec = 0;
@@ -310,7 +312,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 			!data.load_symbol(data.viewport_use_light, "speed_atom_scene_viewport_use_light") ||
 			!data.load_symbol(data.viewport_share_effect, "speed_atom_scene_viewport_share_effect") ||
 			!data.load_symbol(data.viewport_use_effects, "speed_atom_scene_viewport_use_effects") ||
-			!data.load_symbol(data.viewport_effect_values, "speed_atom_scene_viewport_effect_values")) {
+			!data.load_symbol(data.viewport_effect_values, "speed_atom_scene_viewport_effect_values") ||
+			!data.load_symbol(data.viewport_reserve_frame, "speed_atom_scene_viewport_reserve_frame")) {
 		ERR_PRINT("Atom is missing functions.");
 		return Ref<AtomBridge>();
 	}
@@ -333,8 +336,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 	} else {
 		config.flags = SPEED_ATOM_CONFIG_HOST_SCENE;
 	}
-	const bool render_ahead = GLOBAL_GET("rendering/atom/render_ahead");
-	if (render_ahead) {
+	const bool use_thread = GLOBAL_GET("rendering/atom/render_thread");
+	if (use_thread) {
 		config.flags |= SPEED_ATOM_CONFIG_HOST_SYNCHRONIZED;
 	}
 	config.ring_depth = RING_DEPTH;
@@ -354,7 +357,7 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 		ERR_PRINT(vformat("Atom failed to start (status %d): %s", status, String::utf8(error)));
 		return Ref<AtomBridge>();
 	}
-	if (render_ahead) {
+	if (use_thread) {
 		data.thread.start(AtomBridgeData::_thread_function, &data);
 	}
 	print_line(vformat("Atom renderer started in %d ms.", OS::get_singleton()->get_ticks_msec() - start));
@@ -655,18 +658,17 @@ RID AtomViewport::finish() {
 			// The previous slot was last used by an earlier, already submitted frame.
 			const uint64_t token = ++state->recycle_token;
 			if (SUCCEEDED(data.queue->Signal(state->recycle_fence.Get(), token))) {
-				data.wait_idle();
-				data.viewport_recycle(data.instance, state->viewport, state->held_slot, token);
+				if (data.job_running) {
+					state->recycled_slot = state->held_slot;
+				} else {
+					data.viewport_recycle(data.instance, state->viewport, state->held_slot, token);
+				}
 			}
 		}
 		state->held_slot = state->new_frame.slot_index;
 		state->held_since_frame = state->new_frame_number;
 		state->light_has_frame = state->has_light;
 		state->frames++;
-		if (data.thread.is_started() && state->start_next && _set_camera(data, state->viewport, started_camera) == SPEED_ATOM_OK) {
-			state->frame_started = true;
-			data.start_frame(state->viewport, &state->started_status);
-		}
 	}
 	// Without a new frame the held one stays valid, because it has not been recycled.
 	return state->held_slot >= 0 ? state->textures[state->held_slot] : RID();
@@ -730,6 +732,15 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
 	data.timeline.mark(data.device.Get(), data.queue.Get(), "godot_end"); // Of the previous frame.
 	data.wait_idle();
+	if (state->recycled_slot >= 0) {
+		data.viewport_recycle(data.instance, state->viewport, state->recycled_slot, state->recycle_token);
+		state->recycled_slot = -1;
+	}
+	SpeedAtomStatus status = SPEED_ATOM_OK;
+	if (state->frame_reserved) {
+		state->frame_reserved = false;
+		status = state->started_status;
+	}
 	if (p_needs_depth && !state->depth_requested) {
 		_share_depth();
 	}
@@ -750,9 +761,7 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 		}
 	}
 	data.viewport_use_effects(data.instance, state->viewport, effects);
-	SpeedAtomStatus status = SPEED_ATOM_OK;
 	SpeedAtomFrame frame = {};
-	AtomCamera frame_camera = p_camera;
 	const uint32_t antialiasing = (p_antialiasing.taa ? SPEED_ATOM_AA_TAA : 0) | (p_antialiasing.smaa ? SPEED_ATOM_AA_SMAA : 0);
 	data.viewport_set_antialiasing(data.instance, state->viewport, antialiasing, p_antialiasing.msaa_samples);
 	data.viewport_set_transparent(data.instance, state->viewport, p_transparent);
@@ -762,25 +771,27 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 			WARN_PRINT_ONCE("Atom uses the highest MSAA setting of all viewports for every viewport.");
 		}
 	}
-	if (state->frame_started) {
-		// The frame that was started during the previous Godot frame.
-		state->frame_started = false;
-		status = state->started_status;
-		frame_camera = started_camera;
-	} else {
+	// Compositor effects need to know when Atom pauses for them, which is known only after it has submitted the frame.
+	const bool in_background = data.thread.is_started() && effects == 0;
+	if (status == SPEED_ATOM_OK) { // Otherwise the previous frame failed.
 		status = _set_camera(data, state->viewport, p_camera);
-		if (status == SPEED_ATOM_OK) {
-			status = data.viewport_request_frame(data.instance, state->viewport);
-		}
 	}
 	if (status == SPEED_ATOM_OK) {
+		status = in_background ? data.viewport_reserve_frame(data.instance, state->viewport, &frame) : data.viewport_request_frame(data.instance, state->viewport);
+	}
+	if (status == SPEED_ATOM_OK && !in_background) {
 		status = data.viewport_acquire_ready(data.instance, state->viewport, &frame);
 	}
 
 	if (status == SPEED_ATOM_OK && frame.slot_index < state->slot_count) {
 		uint64_t values[SPEED_ATOM_EFFECT_COUNT] = {};
 		static_assert(int(SPEED_ATOM_EFFECT_COUNT) == ATOM_EFFECT_COUNT && int(SPEED_ATOM_EFFECT_AFTER_TRANSPARENT) == ATOM_EFFECT_AFTER_TRANSPARENT);
-		data.viewport_effect_values(data.instance, state->viewport, values);
+		if (in_background) {
+			state->frame_reserved = true;
+			data.start_frame(state->viewport, &state->started_status);
+		} else {
+			data.viewport_effect_values(data.instance, state->viewport, values);
+		}
 		for (uint32_t i = 0; i < ATOM_EFFECT_COUNT; i++) {
 			state->effects[i].value = values[i];
 		}
@@ -789,7 +800,6 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 		state->new_frame_number = p_frame;
 		state->has_light = p_needs_light;
 		state->has_normals = p_needs_normals;
-		image_camera = frame_camera;
 		state->render_usec += OS::get_singleton()->get_ticks_usec() - start;
 	}
 	if (status != SPEED_ATOM_OK && status != SPEED_ATOM_NO_FRAME) {
@@ -802,9 +812,6 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 		failed = true;
 		return false;
 	}
-	// A frame with pauses is not started ahead: it would keep Atom waiting until the next frame of Godot.
-	state->start_next = effects == 0;
-	started_camera = p_camera;
 	return true;
 }
 
@@ -890,5 +897,5 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_shoulder_angle", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.632);
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
 	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
-	GLOBAL_DEF_RST("rendering/atom/render_ahead", false);
+	GLOBAL_DEF_RST("rendering/atom/render_thread", true);
 }

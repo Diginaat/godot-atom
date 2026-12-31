@@ -240,6 +240,13 @@ class AtomScene {
 		bool physical = false;
 	};
 
+	struct DecalEntry {
+		Vector<uint8_t> sent; // The last description, empty when Atom does not have this decal.
+		LocalVector<TextureKey> textures;
+		RID sources[RSE::DECAL_TEXTURE_MAX]; // Of the ids below.
+		uint64_t ids[RSE::DECAL_TEXTURE_MAX] = {};
+	};
+
 	struct Moves {
 		LocalVector<RID> instances;
 		LocalVector<uint64_t> ids; // 0 for those that need a full update.
@@ -313,6 +320,7 @@ class AtomScene {
 		uint64_t last_copies_frame = UINT64_MAX;
 		HashMap<RID, bool> ranged_instances; // Those with a visibility range or parent, and whether Atom shows them.
 		HashMap<RID, LightEntry> lights;
+		HashMap<RID, DecalEntry> decals;
 		Vector<uint8_t> environment;
 		Vector<uint8_t> post_effects;
 		Vector<uint8_t> volumetric_fog;
@@ -358,7 +366,7 @@ class AtomScene {
 	Vector<uint8_t> shared_values;
 	uint64_t next_shader_id = 1;
 	HashMap<uint64_t, uint64_t> default_textures; // By color and SpeedAtomTextureKind.
-	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material);
+	uint64_t _get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, LocalVector<TextureKey> &r_used);
 	void _update_instance(RID p_instance);
 	void _prepare_moves(uint32_t p_batch, void *p_unused);
 	void _send_moves();
@@ -380,6 +388,7 @@ class AtomScene {
 	void _update_visibility_ranges(const Vector3 &p_camera_position);
 	void _update_users(RID p_material);
 	void _update_light(RID p_light_instance, LightEntry &p_entry, const Vector3 &p_camera_position, uint32_t p_visible_layers, float p_exposure);
+	void _update_decals(const Vector3 &p_camera_position, uint32_t p_visible_layers);
 	void _update_environment(const AtomEnvironment &p_environment);
 	void _update_color_correction(RID p_texture, bool p_1d);
 	void _remove_changed_textures();

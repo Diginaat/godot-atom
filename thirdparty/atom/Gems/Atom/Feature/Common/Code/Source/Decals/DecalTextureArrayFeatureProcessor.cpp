@@ -567,7 +567,7 @@ namespace AZ
 
         bool DecalTextureArrayFeatureProcessor::RemoveDecalFromTextureArrays(const DecalLocation decalLocation)
         {
-            if (decalLocation.textureArrayIndex != DecalData::UnusedIndex)
+            if (decalLocation.textureArrayIndex != DecalData::UnusedIndex && decalLocation.textureArrayIndex != DecalData::HostTextures)
             {
                 auto& textureArray = m_textureArrayList[decalLocation.textureArrayIndex].second;
 
@@ -679,7 +679,7 @@ namespace AZ
             if (handle.IsValid())
             {
                 const DecalData& decalData = m_decalData.GetData<0>(handle.GetIndex());
-                if (decalData.m_textureArrayIndex != DecalData::UnusedIndex)
+                if (decalData.m_textureArrayIndex != DecalData::UnusedIndex && decalData.m_textureArrayIndex != DecalData::HostTextures)
                 {
                     const DecalTextureArray& textureArray = m_textureArrayList[decalData.m_textureArrayIndex].second;
                     material = textureArray.GetMaterialAssetId(decalData.m_textureIndex);

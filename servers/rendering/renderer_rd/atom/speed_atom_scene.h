@@ -287,6 +287,28 @@ typedef struct SpeedAtomSceneLight {
     float fog_energy;         /* how much the light shows in volumetric fog; 1 = as bright as it is, 0 = not */
 } SpeedAtomSceneLight;
 
+/* A picture that is projected on what is inside a box. The axes of the box are those of the host: the picture lies on its x and z,
+ * and is seen from +y. 0 for a texture that it does not have; without a color only the emission is used. */
+typedef struct SpeedAtomSceneDecal {
+    uint32_t struct_size;
+    uint32_t layers;     /* shown on the instances that have one of these bits too */
+    uint32_t order;      /* 0..255, higher ones are drawn over the others */
+    float position[3];
+    float axes[9];       /* x, y and z of the box, of length 1 */
+    float half_size[3];
+    float color[4];      /* linear sRGB */
+    float color_mix;     /* how much of the color of the surface is replaced */
+    float emission;      /* strength */
+    float upper_fade;    /* exponents of the fade towards the sides at +y and -y */
+    float lower_fade;
+    float normal_fade;   /* 0..1; hides it on surfaces that face away from +y */
+    float max_distance;  /* metres from the camera; 0 = no limit */
+    uint64_t color_texture;    /* SPEED_ATOM_TEXTURE_* with sRGB colors */
+    uint64_t normal_texture;   /* OpenGL style, as in the host */
+    uint64_t orm_texture;      /* occlusion, roughness and metallic */
+    uint64_t emission_texture; /* sRGB colors */
+} SpeedAtomSceneDecal;
+
 enum SpeedAtomSkySource {
     SPEED_ATOM_SKY_COLOR = 0, /* plain colours */
     SPEED_ATOM_SKY_IMAGES = 1 /* the images of speed_atom_scene_sky_create, which the host has written */
@@ -595,6 +617,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_ligh
     void* instance, uint64_t id, const SpeedAtomSceneLight* light);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_light_remove(void* instance, uint64_t id);
 
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_set(
+    void* instance, uint64_t id, const SpeedAtomSceneDecal* decal);
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_decal_remove(void* instance, uint64_t id);
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_environment_set(
     void* instance, const SpeedAtomSceneEnvironment* environment);
 /* Applies to all viewports of the world. Until the first call Atom's ACES is used with an exposure of 1. */
@@ -670,6 +696,12 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
     void* instance, void* viewport, uint32_t moments);
 /* The value of both fences for every moment of the last requested frame, 0 where it does not pause. The host has to signal
  * done_fence with every other value, also when it does not change the image. Otherwise the GPU waits forever. */
+/* Chooses the image of the next speed_atom_probe_viewport_request_frame and gives it to the host at once, so that another
+ * thread can make that call. That one always signals the ready fence, also when it fails; there is no acquire_ready for it.
+ * NO_FRAME when there is no free image. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_reserve_frame(
+    void* instance, void* viewport, SpeedAtomFrame* out_frame);
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_effect_values(
     void* instance, void* viewport, uint64_t out_values[SPEED_ATOM_EFFECT_COUNT]);
 

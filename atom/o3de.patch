@@ -1051,6 +1051,19 @@ index df652a4757..440ff7cb0d 100644
                          {
                              "LocalSlot": "DepthStencil",
                              "AttachmentRef": {
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass b/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass
+index 0fcab4e495..7068ace635 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass
+@@ -60,6 +60,8 @@
+                     "FilePath": "Shaders/PostProcessing/DepthDownsample.shader"
+                 },
+                 "FullscreenDispatch": true,
++                // Only needs the depth: at the same time as the forward pass
++                "UseAsyncCompute": true,
+                 "BindViewSrg": true
+             }
+         }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/DepthExport.pass b/Gems/Atom/Feature/Common/Assets/Passes/DepthExport.pass
 new file mode 100644
 index 0000000000..d561ac8bf6
@@ -1141,6 +1154,19 @@ index db9d9601df..f4bfef1fb0 100644
                  {
                      "Name": "DiffuseInputOutput",
                      "SlotType": "InputOutput",
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/GtaoCompute.pass b/Gems/Atom/Feature/Common/Assets/Passes/GtaoCompute.pass
+index e52cc934ad..dc548c2521 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/GtaoCompute.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/GtaoCompute.pass
+@@ -50,6 +50,8 @@
+                     "FilePath": "Shaders/PostProcessing/GtaoCompute.shader"
+                 },
+                 "FullscreenDispatch": true,
++                // Only needs the depth: at the same time as the forward pass
++                "UseAsyncCompute": true,
+                 "BindViewSrg": true
+             },
+             "FallbackConnections": [
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass
 index ec986788a2..467d4c8dee 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/GtaoParent.pass
@@ -3093,6 +3119,19 @@ index 0000000000..cb7b1afab9
 +        }
 +    }
 +}
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SsaoCompute.pass b/Gems/Atom/Feature/Common/Assets/Passes/SsaoCompute.pass
+index 66cf99383e..d2ccbe7126 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/SsaoCompute.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/SsaoCompute.pass
+@@ -50,6 +50,8 @@
+                     "FilePath": "Shaders/PostProcessing/SsaoCompute.shader"
+                 },
+                 "FullscreenDispatch": true,
++                // Only needs the depth: at the same time as the forward pass
++                "UseAsyncCompute": true,
+                 "BindViewSrg": true
+             },
+             "FallbackConnections": [
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass
 index b1f63ecbb1..e6951dd9a5 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/SsaoParent.pass
@@ -3468,6 +3507,36 @@ index 275e494dc7..b38d9cdeaa 100644
 +    }
 +
  };
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Decals/DecalStructures.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Decals/DecalStructures.azsli
+index 0a09251497..b5ebcf4409 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Decals/DecalStructures.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Decals/DecalStructures.azsli
+@@ -1,5 +1,8 @@
+ #pragma once
+ 
++#define DECAL_OF_HOST 0xFFFFFFFE
++#define DECAL_NO_TEXTURE 0xFFFFFFFF
++
+ struct Decal
+ {
+     float3 m_position;
+@@ -14,5 +17,16 @@ struct Decal
+     float3 m_decalColor;
+     float m_decalColorFactor;
+     float m_maxDrawDistance;
++    // Only for decals of the host, those with DECAL_OF_HOST as the texture array. Bindless indices, or DECAL_NO_TEXTURE.
++    uint m_hostAlbedoTexture;
++    uint m_hostNormalTexture;
++    uint m_hostOrmTexture;      // ambient occlusion, roughness, metallic
++    uint m_hostEmissionTexture;
++    float m_hostUpperFade;      // exponents of the fade towards the top and bottom of the box
++    float m_hostLowerFade;
++    float m_hostNormalFade;
++    float m_hostEmission;
++    float m_hostAlbedoMix;
++    uint m_hostLayers;          // lighting channels of the objects that it is shown on
+     [[pad_to(16)]]
+ };
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli
 index 220df82566..9d7039d7ae 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/InstancedTransforms.azsli
@@ -3523,6 +3592,110 @@ index 220df82566..9d7039d7ae 100644
      if(o_meshInstancingIsEnabled)
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + instanceId]);
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli
+index 333523ecb2..b62b20b317 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli
+@@ -17,6 +17,8 @@
+ #include <Atom/Features/BlendUtility.azsli>
+ #include <Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli>
+ #include <Atom/Features/Decals/DecalTextureUtil.azsli>
++#include <Atom/Features/Bindless.azsli>
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
+ #include <Atom/RPI/TangentSpace.azsli>
+ 
+ #ifndef ENABLE_DECALS_CAP
+@@ -35,7 +37,76 @@ real GetDecalAttenuation(real3 surfNormal, real3 decalUp, real decalAngleAttenut
+     return lerp(1, dotAtten, decalAngleAttenutation);
+ }
+ 
+-void ApplyDecal(uint currDecalIndex, inout Surface surface)
++float4 SampleHostDecal(uint textureIndex, float2 uv, float2 uvDx, float2 uvDy)
++{
++    return Bindless::GetTexture2D(textureIndex).SampleGrad(SceneSrg::m_hostSamplerLinearMipmapClamp, uv, uvDx, uvDy);
++}
++
++// Textures that belong to the host. Besides the color and normal these can change the roughness, metallic and ambient occlusion, and glow.
++// uvw is -1..1 in the box; the texture lies on its xy plane, as with Atom's own decals.
++void ApplyHostDecal(Decal decal, real3x3 rotation, float3 uvw, float3 positionDx, float3 positionDy, inout Surface surface)
++{
++    if ((decal.m_hostLayers & surface.lightingChannels) == 0)
++    {
++        return;
++    }
++    const float3x3 toBox = float3x3(rotation);
++    const float2 scale = float2(0.5, -0.5) / decal.m_halfSize.xy;
++    const float2 uv = uvw.xy * float2(0.5, -0.5) + 0.5;
++    const float2 uvDx = mul(toBox, positionDx).xy * scale;
++    const float2 uvDy = mul(toBox, positionDy).xy * scale;
++
++    float fade = pow(1.0 - abs(uvw.z), uvw.z > 0.0 ? decal.m_hostUpperFade : decal.m_hostLowerFade);
++    if (decal.m_hostNormalFade > 0.0)
++    {
++        fade *= smoothstep(decal.m_hostNormalFade, 1.0, dot(float3(surface.GetVertexNormal()), toBox[2]) * 0.5 + 0.5);
++    }
++
++    if (decal.m_hostAlbedoTexture != DECAL_NO_TEXTURE)
++    {
++        const float4 color = SampleHostDecal(decal.m_hostAlbedoTexture, uv, uvDx, uvDy) * float4(decal.m_decalColor, decal.m_opacity);
++        const real3 baseColor = TransformColor(real3(color.rgb), ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
++        const real opacity = real(color.a * fade);
++        const real colorOpacity = opacity * real(decal.m_hostAlbedoMix);
++        if (decal.m_hostNormalTexture != DECAL_NO_TEXTURE)
++        {
++            float3 normal = float3(SampleHostDecal(decal.m_hostNormalTexture, uv, uvDx, uvDy).xy * 2.0 - 1.0, 0.0);
++            normal.z = sqrt(saturate(1.0 - dot(normal.xy, normal.xy)));
++            surface.normal = real3(normalize(lerp(float3(surface.normal), mul(normal, toBox), float(opacity))));
++        }
++#if defined(SURFACE_HAS_METALLIC)
++        real metallic = surface.metallic;
++        if (decal.m_hostOrmTexture != DECAL_NO_TEXTURE)
++        {
++            const real3 orm = real3(SampleHostDecal(decal.m_hostOrmTexture, uv, uvDx, uvDy).rgb);
++            surface.diffuseAmbientOcclusion = lerp(surface.diffuseAmbientOcclusion, orm.r, opacity);
++            surface.roughnessLinear = lerp(surface.roughnessLinear, orm.g, opacity);
++            surface.CalculateRoughnessA();
++            metallic = lerp(metallic, orm.b, opacity);
++        }
++        // The reflectance of the surface where it is not metal.
++        const real3 dielectricF0 = surface.metallic < 0.99 ?
++            max((surface.specularF0 - surface.baseColor * surface.metallic) / (1.0 - surface.metallic), real3(0.0, 0.0, 0.0)) : real3(0.04, 0.04, 0.04);
++        surface.baseColor = lerp(surface.baseColor, baseColor, colorOpacity);
++        surface.metallic = metallic;
++        surface.albedo = surface.baseColor * (1.0 - metallic);
++        surface.specularF0 = lerp(dielectricF0, surface.baseColor, metallic);
++#else
++        surface.albedo = lerp(surface.albedo, baseColor, colorOpacity);
++#endif
++    }
++
++#if defined(SURFACE_HAS_METALLIC)
++    if (decal.m_hostEmissionTexture != DECAL_NO_TEXTURE)
++    {
++        const float3 emission = SampleHostDecal(decal.m_hostEmissionTexture, uv, uvDx, uvDy).rgb * decal.m_decalColor * (decal.m_hostEmission * fade);
++        surface.emissiveLighting += TransformColor(real3(emission), ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
++    }
++#endif
++}
++
++// positionDx, positionDy: the derivatives of the position, as these are not defined inside a loop.
++void ApplyDecal(uint currDecalIndex, float3 positionDx, float3 positionDy, inout Surface surface)
+ {
+     Decal decal = ViewSrg::m_decals[currDecalIndex];
+ 
+@@ -52,6 +123,12 @@ void ApplyDecal(uint currDecalIndex, inout Surface surface)
+        decalUVW.y >= -1.0 && decalUVW.y <= 1.0 &&
+        decalUVW.z >= -1.0 && decalUVW.z <= 1.0)
+     {
++        if (decal.m_textureArrayIndex == DECAL_OF_HOST)
++        {
++            ApplyHostDecal(decal, decalRot, float3(decalUVW), positionDx, positionDy, surface);
++            return;
++        }
++
+         // [GFX TODO][ATOM-13798] Investigate using SampleGrad in the decal shader
+         const uint textureArrayIndex = decal.m_textureArrayIndex;
+         const uint textureIndex = decal.m_textureIndex;
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
 index 093dd82330..173823bd92 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
@@ -3631,6 +3804,37 @@ index 689b5dd9fb..e2225fdfdf 100644
          // Diffuse contribution
          lightingData.diffuseLighting += GetDiffuseLighting(surface, lightingData, m_lightIntensity, m_surfaceToLightDirection) * litRatio;
  
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDecals.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDecals.azsli
+index b4440df294..0fbd5c7d7c 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDecals.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDecals.azsli
+@@ -14,6 +14,8 @@
+ #if ENABLE_DECALS
+ void ApplyDecals_ForwardPass(inout LightCullingTileIterator tileIterator, inout Surface surface)
+ {
++    const float3 positionDx = ddx(float3(surface.position));
++    const float3 positionDy = ddy(float3(surface.position));
+ #if ENABLE_LIGHT_CULLING
+     tileIterator.LoadAdvance();
+ 
+@@ -24,7 +26,7 @@ void ApplyDecals_ForwardPass(inout LightCullingTileIterator tileIterator, inout
+ 
+         if (o_enableDecals)  // i need to advance the iterator, even if decals are disabled
+         {
+-            ApplyDecal(currDecalIndex, surface);
++            ApplyDecal(currDecalIndex, positionDx, positionDy, surface);
+         }
+     }
+ #else
+@@ -35,7 +37,7 @@ void ApplyDecals_ForwardPass(inout LightCullingTileIterator tileIterator, inout
+         for(uint visibleIndex = 0; (visibleIndex < ENABLE_DECALS_CAP && visibleIndex < ViewSrg::m_visibleDecalCount); visibleIndex++)
+         {
+             // The visible decals' indices are not contiguous from 0, so index through the buffer.
+-            ApplyDecal(ViewSrg::m_visibleDecalIndices[visibleIndex], surface);
++            ApplyDecal(ViewSrg::m_visibleDecalIndices[visibleIndex], positionDx, positionDy, surface);
+         }
+     }
+ #endif
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli
 index 0142277353..2771e7eee5 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassDirectionalLights.azsli
@@ -5555,6 +5759,19 @@ index 81d7ba45a2..b36119bc8f 100644
          }
      }
      return emissive;
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli
+index 7765746837..d01a9afb4b 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli
+@@ -19,6 +19,8 @@
+ 
+ #include <Atom/Features/PBR/Surfaces/ClearCoatSurfaceData.azsli>
+ 
++#define SURFACE_HAS_METALLIC 1
++
+ // Class inheritance doesn't seem to be working
+ #define DOES_CLASS_INHERITANCE_WORK_IN_ASZL 0
+ #if DOES_CLASS_INHERITANCE_WORK_IN_ASZL
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceEval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceEval.azsli
 index d482220b53..a1af15234f 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceEval.azsli
@@ -10459,6 +10676,46 @@ index b76cba25db..c2c9c0f0a7 100644
          };
  
          enum class TransferFunctionType
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h
+index 8b4c2edd02..bd2153cfbf 100644
+--- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h
+@@ -49,17 +49,31 @@ namespace AZ
+             // Do not use FLT_MAX as the sentinel -- squaring it for distance-squared compares overflows.
+             float m_maxDrawDistance = 0.0f;
+ 
+-            // Unused. Pads out to the 96 bytes [[pad_to(16)]] gives the shader-side struct.
+-            AZStd::array<float, 3> m_padding{};
+-
+             static constexpr uint32_t UnusedIndex = std::numeric_limits< uint32_t>::max();
++
++            // Decals of the host, with HostTextures as the texture array index, have bindless textures instead of a material.
++            // UnusedIndex for those that it does not have. See ApplyHostDecal in Decals.azsli.
++            static constexpr uint32_t HostTextures = UnusedIndex - 1;
++            uint32_t m_hostAlbedoTexture = UnusedIndex;
++            uint32_t m_hostNormalTexture = UnusedIndex;
++            uint32_t m_hostOrmTexture = UnusedIndex;
++            uint32_t m_hostEmissionTexture = UnusedIndex;
++            float m_hostUpperFade = 0.0f;
++            float m_hostLowerFade = 0.0f;
++            float m_hostNormalFade = 0.0f;
++            float m_hostEmission = 0.0f;
++            float m_hostAlbedoMix = 1.0f;
++            uint32_t m_hostLayers = std::numeric_limits<uint32_t>::max();
++
++            // Unused. Pads out to the 128 bytes [[pad_to(16)]] gives the shader-side struct.
++            uint32_t m_padding = 0;
+         };
+ 
+         // This is uploaded as raw bytes, so it must match DecalStructures.azsli's Decal exactly. A
+         // mismatch makes the RHI reject the buffer every frame ("Buffer has stride size 84. SRG expects
+         // stride size 96") and no decals render at all. Change both together.
+         static_assert(
+-            sizeof(DecalData) == 96, "DecalData must match the size of the Decal struct in DecalStructures.azsli");
++            sizeof(DecalData) == 128, "DecalData must match the size of the Decal struct in DecalStructures.azsli");
+ 
+         //! DecalFeatureProcessorInterface provides an interface to acquire, release, and update a decal. This is necessary for code outside of
+         //! the Atom features gem to communicate with the DecalTextureArrayFeatureProcessor.
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
 index 7012f8fd48..d228ec59bf 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/DisplayMapper/DisplayMapperConfigurationDescriptor.h
@@ -11281,6 +11538,28 @@ index 76f8fa6213..56fc86276a 100644
                  bounds.emplace<Hemisphere>(AZ::Hemisphere(position, radius, normal));
              }
          }
+diff --git a/Gems/Atom/Feature/Common/Code/Source/Decals/DecalTextureArrayFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Decals/DecalTextureArrayFeatureProcessor.cpp
+index dd73b19f85..4c3e769c6c 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/Decals/DecalTextureArrayFeatureProcessor.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/Decals/DecalTextureArrayFeatureProcessor.cpp
+@@ -567,7 +567,7 @@ namespace AZ
+ 
+         bool DecalTextureArrayFeatureProcessor::RemoveDecalFromTextureArrays(const DecalLocation decalLocation)
+         {
+-            if (decalLocation.textureArrayIndex != DecalData::UnusedIndex)
++            if (decalLocation.textureArrayIndex != DecalData::UnusedIndex && decalLocation.textureArrayIndex != DecalData::HostTextures)
+             {
+                 auto& textureArray = m_textureArrayList[decalLocation.textureArrayIndex].second;
+ 
+@@ -679,7 +679,7 @@ namespace AZ
+             if (handle.IsValid())
+             {
+                 const DecalData& decalData = m_decalData.GetData<0>(handle.GetIndex());
+-                if (decalData.m_textureArrayIndex != DecalData::UnusedIndex)
++                if (decalData.m_textureArrayIndex != DecalData::UnusedIndex && decalData.m_textureArrayIndex != DecalData::HostTextures)
+                 {
+                     const DecalTextureArray& textureArray = m_textureArrayList[decalData.m_textureArrayIndex].second;
+                     material = textureArray.GetMaterialAssetId(decalData.m_textureIndex);
 diff --git a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/DisplayMapperPass.cpp b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/DisplayMapperPass.cpp
 index 25a1e92a73..c9fa55c729 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/DisplayMapperPass.cpp

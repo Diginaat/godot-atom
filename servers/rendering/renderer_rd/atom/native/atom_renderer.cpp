@@ -473,6 +473,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         uint32_t nextSlot = 0;
         bool visible = true;
         bool hasPending = false;
+        uint32_t reservedSlot = SPEED_ATOM_PROBE_MAX_SLOTS; // The host knows already that the next frame goes here.
         SpeedAtomFrame pendingFrame{};
         bool slotUsed[SPEED_ATOM_PROBE_MAX_SLOTS] = { false, false, false };
         uint64_t lastRecycleToken[SPEED_ATOM_PROBE_MAX_SLOTS] = { 0, 0, 0 };
@@ -2908,6 +2909,74 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
     return SPEED_ATOM_OK;
 }
 
+// The next image that the host does not use, or SPEED_ATOM_PROBE_MAX_SLOTS.
+static uint32_t FindFreeSlot(const Viewport& viewport)
+{
+    const uint64_t recycleCompleted = viewport.recycleFence.GetCompletedValue();
+    for (uint32_t i = 0; i < viewport.slotCount; ++i)
+    {
+        const uint32_t candidate = (viewport.nextSlot + i) % viewport.slotCount;
+        if (!viewport.slotUsed[candidate] || (viewport.lastRecycleToken[candidate] != 0 && recycleCompleted >= viewport.lastRecycleToken[candidate]))
+        {
+            return candidate;
+        }
+    }
+    return SPEED_ATOM_PROBE_MAX_SLOTS;
+}
+
+// Counts the image as used and moves on to the next one.
+static void TakeSlot(Viewport& viewport, uint32_t slot, uint64_t readyValue)
+{
+    viewport.readyValue = readyValue;
+    viewport.slotUsed[slot] = true;
+    viewport.nextSlot = (slot + 1) % viewport.slotCount;
+}
+
+// The GPU of the host waits for a reserved frame, so it must also end when rendering fails.
+struct ReservedFrameEnd
+{
+    Viewport& viewport;
+    uint32_t slot;
+    bool done = false;
+
+    ~ReservedFrameEnd()
+    {
+        if (slot != SPEED_ATOM_PROBE_MAX_SLOTS && !done)
+        {
+            const uint64_t value = viewport.readyValue + 1;
+            viewport.readyFence.Get()->Signal(value);
+            TakeSlot(viewport, slot, value);
+        }
+    }
+};
+
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_reserve_frame(
+    void* instance, void* viewport, SpeedAtomFrame* out_frame)
+{
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || out_frame == nullptr ||
+        !static_cast<Instance*>(instance)->MayCall())
+    {
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    auto* vp = static_cast<Viewport*>(viewport);
+    if (vp->hasPending || vp->reservedSlot != SPEED_ATOM_PROBE_MAX_SLOTS || vp->readyValue >= UINT64_MAX - 1)
+    {
+        RecordViewportError(vp, SPEED_ATOM_INVALID_ARGUMENT, "this viewport cannot reserve a frame now");
+        return SPEED_ATOM_INVALID_ARGUMENT;
+    }
+    const uint32_t slot = vp->visible ? FindFreeSlot(*vp) : SPEED_ATOM_PROBE_MAX_SLOTS;
+    if (slot == SPEED_ATOM_PROBE_MAX_SLOTS)
+    {
+        ++vp->framesSkipped;
+        return SPEED_ATOM_NO_FRAME;
+    }
+    vp->reservedSlot = slot;
+    *out_frame = {};
+    out_frame->slot_index = slot;
+    out_frame->ready_value = vp->readyValue + 1;
+    return SPEED_ATOM_OK;
+}
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_effect_values(
     void* instance, void* viewport, uint64_t out_values[SPEED_ATOM_EFFECT_COUNT])
 {
@@ -2973,6 +3042,8 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
     {
         return SPEED_ATOM_INVALID_ARGUMENT;
     }
+    ReservedFrameEnd reserved{ *vp, vp->reservedSlot };
+    vp->reservedSlot = SPEED_ATOM_PROBE_MAX_SLOTS;
     LoadedState* loaded = inst->loaded;
     if (loaded == nullptr || loaded->d3dDevice == nullptr)
     {
@@ -3001,22 +3072,8 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             return SPEED_ATOM_INTERNAL;
         }
 
-        const uint64_t recycleCompleted = vp->recycleFence.GetCompletedValue();
-        uint32_t chosenSlot = SPEED_ATOM_PROBE_MAX_SLOTS;
-        for (uint32_t i = 0; i < vp->slotCount; ++i)
-        {
-            const uint32_t candidate = (vp->nextSlot + i) % vp->slotCount;
-            if (!vp->slotUsed[candidate])
-            {
-                chosenSlot = candidate;
-                break;
-            }
-            if (vp->lastRecycleToken[candidate] != 0 && recycleCompleted >= vp->lastRecycleToken[candidate])
-            {
-                chosenSlot = candidate;
-                break;
-            }
-        }
+        const bool isReserved = reserved.slot != SPEED_ATOM_PROBE_MAX_SLOTS;
+        const uint32_t chosenSlot = isReserved ? reserved.slot : FindFreeSlot(*vp);
         if (chosenSlot == SPEED_ATOM_PROBE_MAX_SLOTS)
         {
             ++vp->framesSkipped;
@@ -3110,13 +3167,12 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
             return SPEED_ATOM_DEVICE_REMOVED;
         }
 
-        vp->readyValue = newReadyValue;
+        TakeSlot(*vp, chosenSlot, newReadyValue);
+        reserved.done = true;
         vp->pendingFrame.slot_index = chosenSlot;
         vp->pendingFrame.reserved = 0;
         vp->pendingFrame.ready_value = newReadyValue;
-        vp->hasPending = true;
-        vp->slotUsed[chosenSlot] = true;
-        vp->nextSlot = (chosenSlot + 1) % vp->slotCount;
+        vp->hasPending = !isReserved;
         ++vp->framesRendered;
         return SPEED_ATOM_OK;
     }

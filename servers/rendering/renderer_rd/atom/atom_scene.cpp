@@ -90,6 +90,8 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_set_lod_threshold) set_lod_threshold = nullptr;
 	decltype(&speed_atom_scene_light_set) light_set = nullptr;
 	decltype(&speed_atom_scene_light_remove) light_remove = nullptr;
+	decltype(&speed_atom_scene_decal_set) decal_set = nullptr;
+	decltype(&speed_atom_scene_decal_remove) decal_remove = nullptr;
 	decltype(&speed_atom_scene_environment_set) environment_set = nullptr;
 	decltype(&speed_atom_scene_post_effects_set) post_effects_set = nullptr;
 	decltype(&speed_atom_scene_volumetric_fog_set) volumetric_fog_set = nullptr;
@@ -150,6 +152,8 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->set_lod_threshold, "speed_atom_scene_set_lod_threshold") ||
 			!_load(p_bridge, api->light_set, "speed_atom_scene_light_set") ||
 			!_load(p_bridge, api->light_remove, "speed_atom_scene_light_remove") ||
+			!_load(p_bridge, api->decal_set, "speed_atom_scene_decal_set") ||
+			!_load(p_bridge, api->decal_remove, "speed_atom_scene_decal_remove") ||
 			!_load(p_bridge, api->environment_set, "speed_atom_scene_environment_set") ||
 			!_load(p_bridge, api->post_effects_set, "speed_atom_scene_post_effects_set") ||
 			!_load(p_bridge, api->volumetric_fog_set, "speed_atom_scene_volumetric_fog_set")) {
@@ -592,7 +596,7 @@ static bool _convert_layers(RID p_texture, uint32_t p_kind, bool p_srgb, Vector<
 	return true;
 }
 
-uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, MaterialEntry &r_material) {
+uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float p_scale, LocalVector<TextureKey> &r_used) {
 	const RID texture = p_texture;
 	if (!TextureStorage::get_singleton()->owns_texture(texture)) {
 		return 0;
@@ -601,7 +605,7 @@ uint64_t AtomScene::_get_texture(const Variant &p_texture, uint32_t p_use, float
 	key.texture = texture;
 	key.use = p_use;
 	key.scale = CLAMP(int(Math::round(p_scale * 255.0f)), 0, 255);
-	r_material.textures.push_back(key);
+	r_used.push_back(key);
 	if (const uint64_t *found = textures.getptr(key)) {
 		return *found;
 	}
@@ -917,7 +921,7 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 			const RID *texture_default = defaults ? defaults->getptr(0) : nullptr;
 			value = texture_default && _get_texture_kind(*texture_default) == kind ? *texture_default : RID();
 		}
-		uint64_t id = _get_texture(value, texture.use_color ? TEXTURE_COLOR : TEXTURE_RAW, 1.0, r_entry);
+		uint64_t id = _get_texture(value, texture.use_color ? TEXTURE_COLOR : TEXTURE_RAW, 1.0, r_entry.textures);
 		if (id == 0) {
 			id = _get_default_texture(texture.hint, kind);
 		}
@@ -1101,7 +1105,7 @@ void AtomScene::_update_material(RID p_material) {
 			const Color albedo = Color(get("albedo")).srgb_to_linear();
 			_store_color(albedo, 1.0, description.base_color);
 			description.base_color[3] = albedo.a;
-			description.base_color_texture = _get_texture(get("texture_albedo"), TEXTURE_COLOR, 1.0, entry);
+			description.base_color_texture = _get_texture(get("texture_albedo"), TEXTURE_COLOR, 1.0, entry.textures);
 			if (code.contains("albedo_tex *= COLOR;")) {
 				description.flags |= SPEED_ATOM_MATERIAL_VERTEX_COLOR;
 			}
@@ -1109,10 +1113,10 @@ void AtomScene::_update_material(RID p_material) {
 			if (orm) {
 				const Variant texture = get("texture_orm");
 				description.roughness = 1.0;
-				description.roughness_texture = _get_texture(texture, TEXTURE_CHANNEL_G, 1.0, entry);
-				description.metallic_texture = _get_texture(texture, TEXTURE_CHANNEL_B, 1.0, entry);
+				description.roughness_texture = _get_texture(texture, TEXTURE_CHANNEL_G, 1.0, entry.textures);
+				description.metallic_texture = _get_texture(texture, TEXTURE_CHANNEL_B, 1.0, entry.textures);
 				if (code.contains("AO = orm_tex.r")) {
-					description.occlusion_texture = _get_texture(texture, TEXTURE_CHANNEL_R, 1.0, entry);
+					description.occlusion_texture = _get_texture(texture, TEXTURE_CHANNEL_R, 1.0, entry.textures);
 				}
 			} else {
 				description.metallic = get("metallic");
@@ -1120,7 +1124,7 @@ void AtomScene::_update_material(RID p_material) {
 				// The reflectance is 0.16 * specular^2 in Godot, and 0.08 * specular in Atom, which has no more than that.
 				const float specular = get("specular");
 				description.specular = MIN(2.0f * specular * specular, 1.0f);
-				description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry);
+				description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry.textures);
 				uint32_t roughness_channel = TEXTURE_CHANNEL_GRAY;
 				static const char *hints[] = { "texture_roughness : hint_roughness_r,", "texture_roughness : hint_roughness_g,", "texture_roughness : hint_roughness_b,", "texture_roughness : hint_roughness_a," };
 				for (int i = 0; i < 4; i++) {
@@ -1128,18 +1132,18 @@ void AtomScene::_update_material(RID p_material) {
 						roughness_channel = TEXTURE_CHANNEL_R + i;
 					}
 				}
-				description.roughness_texture = _get_texture(get("texture_roughness"), roughness_channel, 1.0, entry);
+				description.roughness_texture = _get_texture(get("texture_roughness"), roughness_channel, 1.0, entry.textures);
 				if (has("texture_ambient_occlusion")) {
-					description.occlusion_texture = _get_texture(get("texture_ambient_occlusion"), channel_of("ao_texture_channel"), 1.0, entry);
+					description.occlusion_texture = _get_texture(get("texture_ambient_occlusion"), channel_of("ao_texture_channel"), 1.0, entry.textures);
 				}
 			}
 			if (has("texture_normal")) {
-				description.normal_texture = _get_texture(get("texture_normal"), TEXTURE_NORMAL, 1.0, entry);
+				description.normal_texture = _get_texture(get("texture_normal"), TEXTURE_NORMAL, 1.0, entry.textures);
 				description.normal_strength = get("normal_scale");
 			}
 			if (has("emission")) {
 				Color emission = Color(get("emission")).srgb_to_linear();
-				description.emission_texture = _get_texture(get("texture_emission"), TEXTURE_COLOR, 1.0, entry);
+				description.emission_texture = _get_texture(get("texture_emission"), TEXTURE_COLOR, 1.0, entry.textures);
 				// Atom multiplies the color with the texture. Godot can also add them; with a black color that
 				// leaves the texture alone.
 				if (description.emission_texture != 0 && code.contains("emission.rgb + emission_tex") && emission.r + emission.g + emission.b < 0.0001f) {
@@ -1212,6 +1216,10 @@ void AtomScene::_remove_instance(RID p_instance) {
 	}
 	if (world->lights.erase(p_instance)) {
 		api->light_remove(api->instance, p_instance.get_id());
+	}
+	if (world->decals.erase(p_instance)) {
+		api->decal_remove(api->instance, p_instance.get_id());
+		has_unused = true;
 	}
 	if (world->probes) {
 		world->probes->remove(p_instance);
@@ -1494,6 +1502,12 @@ void AtomScene::_update_instance(RID p_instance) {
 	if (shown && instance->base_type == RSE::INSTANCE_LIGHT) {
 		if (sync_lighting && !world->lights.has(p_instance)) {
 			world->lights[p_instance] = LightEntry(); // Sent by the light update of this frame.
+		}
+		return;
+	}
+	if (shown && instance->base_type == RSE::INSTANCE_DECAL) {
+		if (!world->decals.has(p_instance)) {
+			world->decals[p_instance] = DecalEntry(); // The same.
 		}
 		return;
 	}
@@ -1861,6 +1875,93 @@ void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const V
 	}
 }
 
+void AtomScene::_update_decals(const Vector3 &p_camera_position, uint32_t p_visible_layers) {
+	TextureStorage *storage = TextureStorage::get_singleton();
+	struct Shown {
+		RID instance;
+		float depth = 0.0f;
+		bool operator<(const Shown &p_other) const { return depth < p_other.depth; }
+	};
+	LocalVector<Shown> shown;
+	for (KeyValue<RID, DecalEntry> &E : world->decals) {
+		const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(E.key);
+		bool visible = instance && instance->base_type == RSE::INSTANCE_DECAL && (instance->layer_mask & p_visible_layers) != 0;
+		if (visible) {
+			const Vector3 size = storage->decal_get_size(instance->base) * instance->transform.basis.get_scale_abs();
+			visible = size.x > CMP_EPSILON && size.y > CMP_EPSILON && size.z > CMP_EPSILON;
+		}
+		if (visible) {
+			shown.push_back({ E.key, float(p_camera_position.distance_to(instance->transform.origin) - instance->sorting_offset) });
+		} else if (!E.value.sent.is_empty()) {
+			api->decal_remove(api->instance, E.key.get_id());
+			E.value.sent.clear();
+		}
+	}
+	shown.sort(); // The same order as in Forward+: the closest one is on top.
+
+	for (uint32_t i = 0; i < shown.size(); i++) {
+		const RID id = shown[i].instance;
+		DecalEntry &entry = world->decals[id];
+		const RendererSceneCull::Instance *instance = RendererSceneCull::singleton->instance_owner.get_or_null(id);
+		const RID decal = instance->base;
+		bool same_textures = true;
+		for (int j = 0; j < RSE::DECAL_TEXTURE_MAX; j++) {
+			same_textures = same_textures && entry.sources[j] == storage->decal_get_texture(decal, RSE::DecalTexture(j));
+		}
+		if (!same_textures) {
+			entry.textures.clear();
+			has_unused = true;
+			for (int j = 0; j < RSE::DECAL_TEXTURE_MAX; j++) {
+				const bool has_color = j == RSE::DECAL_TEXTURE_ALBEDO || j == RSE::DECAL_TEXTURE_EMISSION;
+				entry.sources[j] = storage->decal_get_texture(decal, RSE::DecalTexture(j));
+				entry.ids[j] = _get_texture(entry.sources[j], has_color ? TEXTURE_COLOR : TEXTURE_RAW, 1.0, entry.textures);
+			}
+		}
+
+		SpeedAtomSceneDecal description = {};
+		description.struct_size = sizeof(description);
+		description.layers = storage->decal_get_cull_mask(decal);
+		const uint32_t order = shown.size() - 1 - i;
+		description.order = shown.size() <= 256 ? order : uint32_t(uint64_t(order) * 255 / (shown.size() - 1));
+		const Transform3D &transform = instance->transform;
+		const Vector3 half_size = storage->decal_get_size(decal) * transform.basis.get_scale_abs() * 0.5f;
+		const Basis axes = transform.basis.orthonormalized();
+		for (int j = 0; j < 3; j++) {
+			const Vector3 axis = axes.get_column(j);
+			description.position[j] = transform.origin[j];
+			description.half_size[j] = half_size[j];
+			for (int k = 0; k < 3; k++) {
+				description.axes[j * 3 + k] = axis[k];
+			}
+		}
+		float fade = 1.0f;
+		if (storage->decal_is_distance_fade_enabled(decal)) {
+			const float begin = storage->decal_get_distance_fade_begin(decal);
+			const float length = storage->decal_get_distance_fade_length(decal);
+			const float distance = p_camera_position.distance_to(transform.origin);
+			if (distance > begin) {
+				fade = Math::smoothstep(0.0f, 1.0f, 1.0f - (distance - begin) / MAX(length, 0.001f));
+			}
+			description.max_distance = begin + length;
+		}
+		const Color color = storage->decal_get_modulate(decal);
+		_store_color(color.srgb_to_linear(), 1.0, description.color);
+		description.color[3] = color.a * fade;
+		description.color_mix = storage->decal_get_albedo_mix(decal);
+		description.emission = storage->decal_get_emission_energy(decal) * fade;
+		description.upper_fade = storage->decal_get_upper_fade(decal);
+		description.lower_fade = storage->decal_get_lower_fade(decal);
+		description.normal_fade = storage->decal_get_normal_fade(decal);
+		description.color_texture = entry.ids[RSE::DECAL_TEXTURE_ALBEDO];
+		description.normal_texture = entry.ids[RSE::DECAL_TEXTURE_NORMAL];
+		description.orm_texture = entry.ids[RSE::DECAL_TEXTURE_ORM];
+		description.emission_texture = entry.ids[RSE::DECAL_TEXTURE_EMISSION];
+		if (_replace_if_changed(entry.sent, description)) {
+			_check(api->decal_set(api->instance, id.get_id(), &description), "decal");
+		}
+	}
+}
+
 void AtomScene::_update_environment(const AtomEnvironment &p_environment) {
 	SpeedAtomSceneEnvironment description = {};
 	description.struct_size = sizeof(description);
@@ -1899,6 +2000,21 @@ void AtomScene::_remove_changed_textures() {
 		}
 	}
 	for (World *user : worlds) {
+		for (KeyValue<RID, DecalEntry> &E : user->decals) {
+			for (const TextureKey &key : E.value.textures) {
+				if (!changed.has(key.texture)) {
+					continue;
+				}
+				for (RID &source : E.value.sources) {
+					source = RID(); // The next update asks for all of them again.
+				}
+				E.value.sent.clear();
+				if (const uint64_t *id = textures.getptr(key)) {
+					_remove_texture(key, *id);
+					textures.erase(key);
+				}
+			}
+		}
 		for (EnvironmentSlot *slot : user->slots) {
 			if (changed.has(slot->color_correction)) {
 				api->texture_remove(api->instance, slot->color_correction_id);
@@ -2258,6 +2374,11 @@ void AtomScene::_remove_unused() {
 				}
 			}
 		}
+		for (const KeyValue<RID, DecalEntry> &E : user->decals) {
+			for (const TextureKey &texture : E.value.textures) {
+				used_textures.insert(texture);
+			}
+		}
 	}
 
 	LocalVector<RID> removed;
@@ -2429,6 +2550,10 @@ void AtomScene::_clear_world(World *p_world) {
 		api->light_remove(api->instance, E.key.get_id());
 	}
 	world->lights.clear();
+	for (const KeyValue<RID, DecalEntry> &E : world->decals) {
+		api->decal_remove(api->instance, E.key.get_id());
+	}
+	world->decals.clear();
 	if (world->probes) {
 		world->probes->clear();
 	}
@@ -2498,6 +2623,7 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 		for (KeyValue<RID, LightEntry> &E : world->lights) {
 			_update_light(E.key, E.value, p_camera.origin, p_visible_layers, p_exposure);
 		}
+		_update_decals(p_camera.origin, p_visible_layers);
 		_update_environment(p_environment);
 		world->probes->update(p_exposure, p_frame);
 	}

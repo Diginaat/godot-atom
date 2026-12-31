@@ -6,6 +6,7 @@
 
 #include <Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h>
 #include <Atom/Feature/CoreLights/DiskLightFeatureProcessorInterface.h>
+#include <Atom/Feature/Decals/DecalFeatureProcessorInterface.h>
 #include <Atom/Feature/CoreLights/PointLightFeatureProcessorInterface.h>
 #include <Atom/Feature/DisplayMapper/DisplayMapperFeatureProcessorInterface.h>
 #include <Atom/Feature/SpecularReflections/SpecularReflectionsFeatureProcessorInterface.h>
@@ -49,6 +50,7 @@ public:
     using DiskFp = AZ::Render::DiskLightFeatureProcessorInterface;
     using QuadFp = AZ::Render::QuadLightFeatureProcessorInterface;
     using ProbeFp = AZ::Render::ReflectionProbeFeatureProcessorInterface;
+    using DecalFp = AZ::Render::DecalFeatureProcessorInterface;
 
     // What all worlds share. Lives as long as one of them.
     struct Assets;
@@ -89,6 +91,8 @@ public:
     float GetLodThreshold() const { return m_lodThreshold; }
     SpeedAtomStatus SetLight(uint64_t id, const SpeedAtomSceneLight& light);
     void RemoveLight(uint64_t id);
+    SpeedAtomStatus SetDecal(uint64_t id, const SpeedAtomSceneDecal& decal);
+    void RemoveDecal(uint64_t id);
     void SelectEnvironment(uint32_t index);
     SpeedAtomStatus SetEnvironment(const SpeedAtomSceneEnvironment& environment);
     SpeedAtomStatus SetPostEffects(const SpeedAtomScenePostEffects& effects);
@@ -265,6 +269,12 @@ private:
         AZ::Render::ReflectionProbeHandle handle = AZ::Render::ReflectionProbeHandle::CreateNull(); // until the first set
     };
 
+    struct DecalEntry
+    {
+        DecalFp::DecalHandle handle;
+        AZStd::array<AZ::Data::Instance<AZ::RPI::Image>, 4> images; // that the shader reads
+    };
+
     static SharedImage CreateSharedImage(const char* name, const AZ::RHI::ImageDescriptor& descriptor, const AZ::RHI::ImageViewDescriptor& view);
     static SharedImage CreateSharedCubemap(const char* name, uint32_t size, uint16_t mips);
     void UpdateShadowedSun();
@@ -311,6 +321,7 @@ private:
     AZ::Render::DisplayMapperFeatureProcessorInterface* m_displayMapperFp = nullptr;
     AZ::Render::SpecularReflectionsFeatureProcessorInterface* m_reflectionsFp = nullptr;
     ProbeFp* m_probeFp = nullptr;
+    DecalFp* m_decalFp = nullptr;
     AZ::Render::VolumetricFogFeatureProcessorInterface* m_fogFp = nullptr;
     AZ::Render::SkyAtmosphereFeatureProcessorInterface* m_atmosphereFp = nullptr;
     AZ::Render::PostProcessSettingsInterface* m_postSettings = nullptr;
@@ -325,6 +336,7 @@ private:
     AZStd::unordered_map<uint64_t, CopiesEntry> m_copies;
     AZStd::unordered_map<uint64_t, LightEntry> m_lights;
     AZStd::unordered_map<uint64_t, ProbeEntry> m_probes;
+    AZStd::unordered_map<uint64_t, DecalEntry> m_decals;
     DirectionalFp::LightHandle m_shadowedSun; // Atom has shadows for one
     // Lights with a shadow that nobody uses now. Adding or removing a shadow makes Atom rebuild the draw data of the whole
     // scene, so these are kept for the next light that needs one.

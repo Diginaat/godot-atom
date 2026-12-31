@@ -65,6 +65,11 @@ every renderer. A texture for transmission and the normal map of a clear coat ar
 own lighting. A standard material is shown without them until its shader is compiled. The distance of subsurface scattering is a real one in
 Atom, about 4 mm with the default project settings, while in Forward+ it is mostly a part of the screen.
 
+**Decals** work with all their textures, fades, layers and the sorting offset. When the contents of a texture change, the decal changes with it.
+
+**Speed:** Atom prepares its frame on a thread of its own, while Godot does the rest of its work. `rendering/atom/render_thread` can switch
+that off, to find out whether a problem has to do with it. Views with a `CompositorEffect` do not use the thread.
+
 ## What does not work yet
 
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
