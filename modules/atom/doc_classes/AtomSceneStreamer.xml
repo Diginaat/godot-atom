@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomSceneStreamer" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Loads scenes when the camera comes near, and removes them when it leaves.
+	</brief_description>
+	<description>
+		Add scenes anywhere below this node, and choose [b]Load As Placeholder[/b] in the context menu of each. The editor shows them as always. In the game each one is an [InstancePlaceholder] that takes almost no memory, until the camera comes within [member distance]. The scene then takes its place, with the same name and the values that were changed in the editor.
+		Files are loaded and nodes are made in the background. Entering the tree happens in the main thread, with only a few scenes in each frame, so many small scenes run smoother than a few large ones. As nodes are made in the background, [method Object._init] of their scripts must not use the scene tree. [method Node._ready] runs as usual.
+		A scene that is removed is forgotten, and starts anew when the camera comes back. Use the signals to keep what has to be remembered. When the game itself frees a scene, or gives it another parent, this node leaves it alone from then on.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="force_update">
+			<return type="void" />
+			<description>
+				Loads all scenes near the camera now, and waits until they are there. Useful behind a loading screen, or after moving the camera far away.
+			</description>
+		</method>
+		<method name="get_loaded_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of scenes that are in the tree now.
+			</description>
+		</method>
+		<method name="get_scene_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of scenes that this node looks after. It finds them once, when it is ready.
+			</description>
+		</method>
+		<method name="is_loading" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while scenes are on their way.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="distance" type="float" setter="set_distance" getter="get_distance" default="256.0">
+			How far from the camera scenes are loaded, in meters, measured to their origin. They are removed a bit farther away. Use several of these nodes to load large scenes from farther away than small ones.
+		</member>
+	</members>
+	<signals>
+		<signal name="scene_loaded">
+			<param index="0" name="instance" type="Node" />
+			<description>
+				Emitted when a scene has entered the tree.
+			</description>
+		</signal>
+		<signal name="scene_unloading">
+			<param index="0" name="instance" type="Node" />
+			<description>
+				Emitted just before a scene is removed.
+			</description>
+		</signal>
+	</signals>
+</class>

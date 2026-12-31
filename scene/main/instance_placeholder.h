@@ -62,6 +62,8 @@ public:
 
 	Dictionary get_stored_values(bool p_with_order = false);
 
+	// Gives a new instance of the scene the name and the values of this placeholder.
+	void prepare_instance(Node *p_instance);
 	Node *create_instance(bool p_replace = false, const Ref<PackedScene> &p_custom_scene = Ref<PackedScene>());
 
 	InstancePlaceholder();

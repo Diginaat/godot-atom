@@ -243,7 +243,8 @@ public:
 			c.validator &= 0x7FFFFFFF; //initialized
 
 		} else if (unlikely(c.validator != validator)) {
-			if ((c.validator & 0x80000000) && c.validator != 0xFFFFFFFF) {
+			// Not when this one was freed, and another thread is about to use its place for a new one.
+			if ((c.validator & 0x80000000) && (c.validator & 0x7FFFFFFF) == validator) {
 				ERR_FAIL_V_MSG(nullptr, "Attempting to use an uninitialized RID");
 			}
 			return nullptr;
