@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtomMaterial" inherits="Material" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A material type of the Atom renderer, with all its properties.
+	</brief_description>
+	<description>
+		Gives a surface one of the materials that come with the Atom renderer: with layers that blend into each other, detail maps, skin with wrinkles, or eyes. The properties depend on [member material_type]. They have the names that they have in Atom, with a slash after each group, for example [code]baseColor/textureMap[/code]:
+		[codeblocks]
+		[gdscript]
+		var material = AtomMaterial.new()
+		material.material_type = AtomMaterial.TYPE_ENHANCED
+		material.set("baseColor/textureMap", preload("res://metal.png"))
+		material.set("anisotropy/enableAnisotropy", true)
+		[/gdscript]
+		[csharp]
+		var material = new AtomMaterial();
+		material.MaterialType = AtomMaterial.Type.Enhanced;
+		material.Set("baseColor/textureMap", GD.Load&lt;Texture2D&gt;("res://metal.png"));
+		material.Set("anisotropy/enableAnisotropy", true);
+		[/csharp]
+		[/codeblocks]
+		Textures for a single value, such as [code]roughness/textureMap[/code], are read from their red channel. The import settings of a texture can move another channel to red.
+		Other rendering methods show a simple version of the material: its color, metallic, roughness, normals, emission and opacity, and only the first layer of [constant TYPE_MULTILAYER]. Use [StandardMaterial3D] or [ShaderMaterial] for a surface that has to look the same with every rendering method.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_plain_color" qualifiers="const">
+			<return type="Color" />
+			<description>
+				Returns the linear color of the surface without its texture. Its alpha is the opacity.
+			</description>
+		</method>
+		<method name="get_plain_emission" qualifiers="const">
+			<return type="Color" />
+			<description>
+				Returns the linear light that the surface emits without its texture, in the unit of [member BaseMaterial3D.emission_energy_multiplier].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="material_type" type="int" setter="set_material_type" getter="get_material_type" enum="AtomMaterial.Type" default="0">
+			The material type of Atom. Properties that the new type does not have keep their value until the material is loaded again.
+		</member>
+	</members>
+	<constants>
+		<constant name="TYPE_STANDARD" value="0" enum="Type">
+			The material that [StandardMaterial3D] uses in Atom, with all its properties.
+		</constant>
+		<constant name="TYPE_ENHANCED" value="1" enum="Type">
+			Adds anisotropy, subsurface scattering, transmission and a layer with details to [constant TYPE_STANDARD].
+		</constant>
+		<constant name="TYPE_MULTILAYER" value="2" enum="Type">
+			Up to three layers that are blended with a texture, with the red and green of the vertex colors, or by their height.
+		</constant>
+		<constant name="TYPE_SKIN" value="3" enum="Type">
+			Skin with subsurface scattering, two specular reflections, a layer with details and wrinkles. Its textures use the second UV set of a mesh, or the first when it has no second, unless their [code]textureMapUv[/code] is [code]Tiled[/code].
+		</constant>
+		<constant name="TYPE_EYE" value="4" enum="Type">
+			An eye with a sclera, an iris behind a cornea that refracts light, and subsurface scattering. The mesh has to be a sphere with a radius of 0.5 around its origin, that looks along its -Z axis. The node can scale it.
+		</constant>
+	</constants>
+</class>

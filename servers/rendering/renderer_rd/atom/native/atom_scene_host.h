@@ -74,6 +74,7 @@ public:
     void RemoveShader(uint64_t id);
     SpeedAtomStatus SetShaderGlobals(float time, const void* values, uint32_t valuesSize);
     SpeedAtomStatus SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& material);
+    SpeedAtomStatus SetTypedMaterial(uint64_t id, const SpeedAtomSceneTypedMaterial& material);
     void RemoveMaterial(uint64_t id);
     SpeedAtomStatus SetMesh(uint64_t id, const SpeedAtomSceneSurface* surfaces, uint32_t surfaceCount);
     void RemoveMesh(uint64_t id);
@@ -133,6 +134,7 @@ private:
         uint32_t flags = 0;
         uint32_t opacityMode = 0;
         uint64_t shader = 0;
+        AZStd::string type; // For one of Atom's own types, see SetTypedMaterial.
         // For a shader of the host.
         HostBuffer values;
         AZStd::vector<AZ::Data::Instance<AZ::RPI::Image>> images;
@@ -284,6 +286,11 @@ private:
     AZ::Data::Instance<AZ::RPI::Material> FindMaterial(uint64_t id) const;
     bool HasMatchingMesh(const InstanceEntry& entry) const;
     AZ::Data::Instance<AZ::RPI::Material> CopySimilarMaterial(const SpeedAtomSceneMaterial& desc) const;
+    // Null when the type cannot be loaded.
+    AZ::Data::Asset<AZ::RPI::MaterialAsset> GetTypedMaterial(const char* type);
+    void SetTypedProperties(AZ::RPI::Material& material, const SpeedAtomSceneTypedMaterial& desc);
+    // Lets the users of a material and the next frame know that it has changed.
+    void FinishMaterial(uint64_t id, const MaterialEntry& entry, bool isNew, bool replaced, bool isCutout);
     AZ::Data::Instance<AZ::RPI::Image> FindTexture(uint64_t id) const;
     void ApplyMaterialProperties(AZ::RPI::Material& material, const SpeedAtomSceneMaterial& desc);
     bool ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMaterial& desc);
@@ -369,6 +376,8 @@ struct SceneHost::Assets
     AZStd::unordered_map<uint64_t, MaterialEntry> materials;
     // The last standard material for each combination of flags and opacity mode, see CopySimilarMaterial.
     AZStd::unordered_map<uint64_t, uint64_t> similarMaterials;
+    // A material with the defaults of each used type of Atom, by the path of the type.
+    AZStd::unordered_map<AZStd::string, AZ::Data::Asset<AZ::RPI::MaterialAsset>> typedMaterials;
     AZStd::unordered_set<uint64_t> missingMaterials; // used by an instance before they exist
     AZStd::unordered_map<uint64_t, MeshEntry> meshes;
     uint64_t nextMeshVersion = 1;

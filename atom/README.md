@@ -65,6 +65,10 @@ every renderer. A texture for transmission and the normal map of a clear coat ar
 own lighting. A standard material is shown without them until its shader is compiled. The distance of subsurface scattering is a real one in
 Atom, about 4 mm with the default project settings, while in Forward+ it is mostly a part of the screen.
 
+**Atom's own materials:** an `AtomMaterial` is one of Atom's material types with all its properties in the inspector: `Standard`, `Enhanced`
+(anisotropy, subsurface scattering, transmission, detail maps), `Multilayer` (three layers, blended with a texture, vertex colors or their height),
+`Skin` (with wrinkles) and `Eye`. Textures for a single value, such as roughness, are read from red. Other rendering methods show a simple version.
+
 **Decals** work with all their textures, fades, layers and the sorting offset. When the contents of a texture change, the decal changes with it.
 
 **Speed:** Atom prepares its frame on a thread of its own, while Godot does the rest of its work. `rendering/atom/render_thread` can switch
@@ -100,6 +104,7 @@ reflections of probes, debug views, or the profiler of the GPU, and with drivers
 | `../thirdparty/atom/data.zip` | Atom's prepared shaders, passes and materials |
 | `import_o3de.py` | Takes over another version of O3DE |
 | `pack_data.py` | Makes `data.zip` |
+| `describe_materials.py` | Lists the properties of Atom's material types for `../modules/atom/` |
 | `o3de.patch` | Our changes to O3DE, for commit `c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa` |
 | `o3de-project/` | O3DE project for preparing the shaders |
 

@@ -157,6 +157,24 @@ typedef struct SpeedAtomSceneMaterial {
     uint32_t reserved;       /* 0 */
 } SpeedAtomSceneMaterial;
 
+/* A property of a material type of Atom. */
+typedef struct SpeedAtomSceneProperty {
+    const char* name;   /* with its groups: "baseColor.color" */
+    const char* choice; /* for a property with named choices, else NULL */
+    float value[4];     /* numbers, colors (linear) and switches (0 or 1) */
+    uint64_t texture;   /* for a property with a texture, 0 = none */
+} SpeedAtomSceneProperty;
+
+/* A material of one of Atom's own types. */
+typedef struct SpeedAtomSceneTypedMaterial {
+    uint32_t struct_size;
+    int32_t render_priority; /* see SpeedAtomSceneMaterial */
+    const char* type;        /* the path of its product: "materials/types/skin_generated.azmaterialtype" */
+    const SpeedAtomSceneProperty* properties; /* all others have the default of the type */
+    uint32_t property_count;
+    uint32_t reserved;       /* 0 */
+} SpeedAtomSceneTypedMaterial;
+
 /* A simpler version of a surface that uses the same vertices. */
 typedef struct SpeedAtomSceneLod {
     uint32_t struct_size;
@@ -573,6 +591,9 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shad
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(
     void* instance, uint64_t id, const SpeedAtomSceneMaterial* material);
+/* Shares its ids with speed_atom_scene_material_set, and can replace such a material. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_typed_material_set(
+    void* instance, uint64_t id, const SpeedAtomSceneTypedMaterial* material);
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_remove(void* instance, uint64_t id);
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_mesh_set(

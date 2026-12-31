@@ -16,6 +16,8 @@
 #include <Atom/RPI.Reflect/Buffer/BufferAssetCreator.h>
 #include <Atom/RPI.Reflect/Image/ImageMipChainAssetCreator.h>
 #include <Atom/RPI.Reflect/Image/StreamingImageAssetCreator.h>
+#include <Atom/RPI.Reflect/Material/MaterialAssetCreator.h>
+#include <Atom/RPI.Reflect/Material/MaterialTypeAsset.h>
 #include <Atom/RPI.Reflect/Model/ModelAssetCreator.h>
 #include <Atom/RPI.Reflect/Model/ModelLodAssetCreator.h>
 #include <Atom/RPI.Reflect/Shader/ShaderAssetCreator.h>
@@ -993,7 +995,7 @@ Data::Instance<RPI::Material> SceneHost::CopySimilarMaterial(const SpeedAtomScen
 {
     const auto similar = desc.shader == 0 ? m_assets->similarMaterials.find(GetSimilarityKey(desc)) : m_assets->similarMaterials.end();
     const auto source = similar != m_assets->similarMaterials.end() ? m_assets->materials.find(similar->second) : m_assets->materials.end();
-    if (source == m_assets->materials.end() || source->second.shader != 0 || source->second.flags != desc.flags ||
+    if (source == m_assets->materials.end() || source->second.shader != 0 || !source->second.type.empty() || source->second.flags != desc.flags ||
         source->second.opacityMode != desc.opacity_mode)
     {
         return nullptr;
@@ -1344,6 +1346,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     MaterialEntry& entry = m_assets->materials[id];
     const bool isNew = !entry.material;
     const bool replace = !entry.material || entry.flags != desc.flags || entry.opacityMode != desc.opacity_mode || entry.shader != desc.shader ||
+        !entry.type.empty() ||
         entry.material->GetSortKeyOffset() != desc.render_priority;
     bool isCopy = false;
     if (replace)
@@ -1381,6 +1384,7 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
         entry.flags = desc.flags;
         entry.opacityMode = desc.opacity_mode;
         entry.shader = desc.shader;
+        entry.type.clear();
         entry.values = {};
         entry.images.clear();
     }
@@ -1397,19 +1401,192 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot store the values of a material with a shader");
     }
+    FinishMaterial(id, entry, isNew, replace, desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT);
+    return SPEED_ATOM_OK;
+}
+
+void SceneHost::FinishMaterial(uint64_t id, const MaterialEntry& entry, bool isNew, bool replaced, bool isCutout)
+{
     if (entry.material->NeedsCompile() &&
-        (replace || AZStd::find(m_assets->pendingCompile.begin(), m_assets->pendingCompile.end(), entry.material) == m_assets->pendingCompile.end()))
+        (replaced || AZStd::find(m_assets->pendingCompile.begin(), m_assets->pendingCompile.end(), entry.material) == m_assets->pendingCompile.end()))
     {
         m_assets->pendingCompile.push_back(entry.material);
     }
     const bool isUsed = m_assets->missingMaterials.erase(id) > 0 || !isNew;
-    if (isUsed && (replace || desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT))
+    if (isUsed && (replaced || isCutout))
     {
         for (SceneHost* host : m_assets->hosts)
         {
-            host->UpdateMaterialUsers(id, replace);
+            host->UpdateMaterialUsers(id, replaced);
         }
     }
+}
+
+Data::Asset<RPI::MaterialAsset> SceneHost::GetTypedMaterial(const char* type)
+{
+    const auto found = m_assets->typedMaterials.find(type);
+    if (found != m_assets->typedMaterials.end())
+    {
+        return found->second;
+    }
+    const auto typeAsset = RPI::AssetUtils::LoadAssetByProductPath<RPI::MaterialTypeAsset>(type, RPI::AssetUtils::TraceLevel::Error);
+    Data::Asset<RPI::MaterialAsset> result;
+    if (typeAsset.IsReady())
+    {
+        RPI::MaterialAssetCreator creator;
+        creator.Begin(Uuid::CreateRandom(), typeAsset);
+        creator.End(result);
+    }
+    if (result.IsReady()) // else the next try can report the error again
+    {
+        m_assets->typedMaterials[type] = result;
+    }
+    return result;
+}
+
+void SceneHost::SetTypedProperties(RPI::Material& material, const SpeedAtomSceneTypedMaterial& desc)
+{
+    const RHI::ConstPtr<RPI::MaterialPropertiesLayout> layout = material.GetMaterialPropertiesLayout();
+    const AZStd::vector<RPI::MaterialPropertyValue>& defaults = material.GetAsset()->GetPropertyValues();
+    AZStd::vector<bool> isGiven(layout->GetPropertyCount(), false);
+    for (uint32_t i = 0; i < desc.property_count; ++i)
+    {
+        const SpeedAtomSceneProperty& source = desc.properties[i];
+        const RPI::MaterialPropertyIndex index = material.FindPropertyIndex(Name(source.name));
+        if (!index.IsValid())
+        {
+            std::printf("SPEED_ATOM_SCENE %s has no property %s\n", desc.type, source.name);
+            continue;
+        }
+        const RPI::MaterialPropertyDescriptor& property = *layout->GetPropertyDescriptor(index);
+        const float* value = source.value;
+        isGiven[index.GetIndex()] = true;
+        switch (property.GetDataType())
+        {
+        case RPI::MaterialPropertyDataType::Bool:
+            material.SetPropertyValue<bool>(index, value[0] != 0.0f);
+            break;
+        case RPI::MaterialPropertyDataType::Int:
+            material.SetPropertyValue<int32_t>(index, static_cast<int32_t>(value[0]));
+            break;
+        case RPI::MaterialPropertyDataType::UInt:
+            material.SetPropertyValue<uint32_t>(index, static_cast<uint32_t>(AZStd::max(value[0], 0.0f)));
+            break;
+        case RPI::MaterialPropertyDataType::Float:
+            material.SetPropertyValue<float>(index, value[0]);
+            break;
+        case RPI::MaterialPropertyDataType::Vector2:
+            material.SetPropertyValue<Vector2>(index, Vector2(value[0], value[1]));
+            break;
+        case RPI::MaterialPropertyDataType::Vector3:
+            material.SetPropertyValue<Vector3>(index, Vector3(value[0], value[1], value[2]));
+            break;
+        case RPI::MaterialPropertyDataType::Vector4:
+            material.SetPropertyValue<Vector4>(index, Vector4(value[0], value[1], value[2], value[3]));
+            break;
+        case RPI::MaterialPropertyDataType::Color:
+            material.SetPropertyValue<Color>(index, Color(value[0], value[1], value[2], value[3]));
+            break;
+        case RPI::MaterialPropertyDataType::Image:
+            material.SetPropertyValue<Data::Instance<RPI::Image>>(index, FindTexture(source.texture));
+            break;
+        case RPI::MaterialPropertyDataType::Enum:
+        {
+            const uint32_t choice = source.choice ? property.GetEnumValue(Name(source.choice)) : RPI::MaterialPropertyDescriptor::InvalidEnumValue;
+            if (choice != RPI::MaterialPropertyDescriptor::InvalidEnumValue)
+            {
+                material.SetPropertyValue<uint32_t>(index, choice);
+                break;
+            }
+            std::printf("SPEED_ATOM_SCENE %s has no choice %s\n", source.name, source.choice ? source.choice : "without a name");
+            isGiven[index.GetIndex()] = false;
+            break;
+        }
+        default:
+            isGiven[index.GetIndex()] = false;
+            break;
+        }
+    }
+    for (size_t i = 0; i < isGiven.size(); ++i)
+    {
+        if (!isGiven[i])
+        {
+            material.SetPropertyValue(RPI::MaterialPropertyIndex{ i }, defaults[i]);
+        }
+    }
+}
+
+SpeedAtomStatus SceneHost::SetTypedMaterial(uint64_t id, const SpeedAtomSceneTypedMaterial& desc)
+{
+    if (!desc.type || (desc.property_count != 0 && !desc.properties))
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid description of a material with a type");
+    }
+    AZStd::string_view opacity;
+    uint32_t flags = 0;
+    for (uint32_t i = 0; i < desc.property_count; ++i)
+    {
+        const SpeedAtomSceneProperty& property = desc.properties[i];
+        if (!property.name || !AllFinite(property.value, 4))
+        {
+            return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid property %u of a material with a type", i);
+        }
+        const AZStd::string_view name = property.name;
+        if (name == "opacity.mode" && property.choice)
+        {
+            opacity = property.choice;
+        }
+        else if (name == "subsurfaceScattering.enableSubsurfaceScattering" && property.value[0] != 0.0f)
+        {
+            flags |= SPEED_ATOM_MATERIAL_SUBSURFACE;
+        }
+    }
+    const uint32_t opacityMode = opacity == "Cutout" ? SPEED_ATOM_OPACITY_CUTOUT
+        : opacity == "Blended"                       ? SPEED_ATOM_OPACITY_BLENDED
+        : opacity == "TintedTransparent"             ? SPEED_ATOM_OPACITY_TINTED
+                                                     : SPEED_ATOM_OPACITY_OPAQUE;
+    const Data::Asset<RPI::MaterialAsset> asset = GetTypedMaterial(desc.type);
+    if (!asset.IsReady())
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "material type not found or not loadable: %s", desc.type);
+    }
+
+    MaterialEntry& entry = m_assets->materials[id];
+    const bool isNew = !entry.material;
+    const bool replace = isNew || entry.type != desc.type || entry.opacityMode != opacityMode || entry.material->GetSortKeyOffset() != desc.render_priority;
+    if (replace)
+    {
+        const Data::Instance<RPI::Material> material = RPI::Material::Create(asset);
+        if (!material)
+        {
+            RemoveMaterial(id);
+            return Fail(SPEED_ATOM_INTERNAL, "cannot create a material");
+        }
+        const uint32_t oldFlags = entry.flags;
+        entry = {};
+        entry.flags = oldFlags;
+        entry.material = material;
+        entry.type = desc.type;
+        entry.opacityMode = opacityMode;
+        material->SetPsoHandlingOverride(RPI::MaterialPropertyPsoHandling::Allowed);
+        material->SetSortKeyOffset(desc.render_priority);
+    }
+    // The types with more than the standard lighting are drawn by a pass of their own, which is off when nothing needs it.
+    static const Name enhancedPass("forwardWithSubsurfaceOutput");
+    entry.material->ForAllShaderItems(
+        [&](const Name&, const RPI::ShaderCollection::Item& item)
+        {
+            if (item.GetShaderAsset()->GetDrawListName() == enhancedPass)
+            {
+                flags |= SPEED_ATOM_MATERIAL_ANISOTROPY;
+            }
+            return true;
+        });
+    m_assets->CountFlags(entry.flags, false);
+    m_assets->CountFlags(flags, true);
+    entry.flags = flags;
+    SetTypedProperties(*entry.material, desc);
+    FinishMaterial(id, entry, isNew, replace, opacityMode == SPEED_ATOM_OPACITY_CUTOUT);
     return SPEED_ATOM_OK;
 }
 
@@ -3290,6 +3467,11 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_globals(void* inst
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(void* instance, uint64_t id, const SpeedAtomSceneMaterial* material)
 {
     return Call(instance, id, HasSize(material), [&](SceneHost& host) { return host.SetMaterial(id, *material); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_typed_material_set(void* instance, uint64_t id, const SpeedAtomSceneTypedMaterial* material)
+{
+    return Call(instance, id, HasSize(material), [&](SceneHost& host) { return host.SetTypedMaterial(id, *material); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_remove(void* instance, uint64_t id)

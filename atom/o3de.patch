@@ -5453,6 +5453,42 @@ index b5fb88f37a..259d812f05 100644
  #endif // MATERIAL_USES_VERTEX_COLOR
      return output;
  }
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Eye/Eye_PixelGeometryEval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Eye/Eye_PixelGeometryEval.azsli
+index 21587f154b..8c0a00d99c 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Eye/Eye_PixelGeometryEval.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Eye/Eye_PixelGeometryEval.azsli
+@@ -78,6 +78,12 @@ PixelGeometryData EvaluatePixelGeometry_Eye(
+     return geoData;
+ }
+ 
++// The meshes of the host have Y up and look along -Z. The surface of the eye needs Z up, looking along Y: (x, -z, y).
++real3 HostToEye(real3 localPosition)
++{
++    return real3(localPosition.x, -localPosition.z, localPosition.y);
++}
++
+ PixelGeometryData EvaluatePixelGeometry_Eye(VsOutput IN,  VsSystemValues SV, bool isFrontFace, const MaterialParameters params)
+ {
+     real4x4 objectToWorld = real4x4(GetObjectToWorldMatrix(SV));
+@@ -97,10 +103,15 @@ PixelGeometryData EvaluatePixelGeometry_Eye(VsOutput IN,  VsSystemValues SV, boo
+         tangentWS,
+         bitangentWS,
+         IN.uvs,
+-        IN.localPosition,
++        HostToEye(real3(IN.localPosition)),
+         isFrontFace);
+ 
+-    geoData.objectToWorld = objectToWorld;
+-    geoData.objectToWorldIT = objectToWorldIT;
++    // Each row gets the same change, which undoes it for the directions that these matrices transform.
++    geoData.objectToWorld = real4x4(
++        real4(HostToEye(objectToWorld[0].xyz), objectToWorld[0].w),
++        real4(HostToEye(objectToWorld[1].xyz), objectToWorld[1].w),
++        real4(HostToEye(objectToWorld[2].xyz), objectToWorld[2].w),
++        objectToWorld[3]);
++    geoData.objectToWorldIT = real3x3(HostToEye(objectToWorldIT[0]), HostToEye(objectToWorldIT[1]), HostToEye(objectToWorldIT[2]));
+     return geoData;
+ }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli
 new file mode 100644
 index 0000000000..a8bede6239
@@ -5781,6 +5817,51 @@ index 81d7ba45a2..b36119bc8f 100644
          }
      }
      return emissive;
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Skin/Skin_VertexEval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Skin/Skin_VertexEval.azsli
+index 17da85cb90..02dde6f4db 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Skin/Skin_VertexEval.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/Skin/Skin_VertexEval.azsli
+@@ -15,6 +15,8 @@
+ #define EvaluateVertexGeometry EvaluateVertexGeometry_Skin
+ #endif
+ 
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
++
+ #if MATERIAL_USES_VERTEX_DETAIL_UV
+ #include "../MaterialFunctions/StandardTransformDetailUvs.azsli"
+ #endif
+@@ -72,7 +74,8 @@ VsOutput EvaluateVertexGeometry_Skin(
+ #if MATERIAL_USES_VERTEX_BLENDMASK
+     if(o_blendMask_isBound)
+     {
+-        output.blendFactors = optionalBlendMask;
++        // The host sends all vertex colors in ACEScg, but these are weights.
++        output.blendFactors = float4(saturate(AcesCg_To_LinearSrgb(optionalBlendMask.rgb)), optionalBlendMask.a);
+     }
+     else
+     {
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardMultilayerPBR/StandardMultilayerPBR_VertexEval.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardMultilayerPBR/StandardMultilayerPBR_VertexEval.azsli
+index bb52251507..550ab79041 100644
+--- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardMultilayerPBR/StandardMultilayerPBR_VertexEval.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardMultilayerPBR/StandardMultilayerPBR_VertexEval.azsli
+@@ -12,6 +12,7 @@
+ #define EvaluateVertexGeometry  EvaluateVertexGeometry_StandardMultilayerPBR
+ #endif
+ 
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
+ #include <Atom/Feature/Common/Assets/Shaders/Materials/BasePBR/BasePBR_VertexEval.azsli>
+     
+ VsOutput EvaluateVertexGeometry_StandardMultilayerPBR(
+@@ -29,7 +30,8 @@ VsOutput EvaluateVertexGeometry_StandardMultilayerPBR(
+ #if MATERIAL_USES_VERTEX_BLENDMASK
+     if(o_blendMask_isBound)
+     {
+-        output.blendFactors = float4(vertexBlendMask, 0);
++        // The host sends all vertex colors in ACEScg, but these are weights.
++        output.blendFactors = float4(saturate(AcesCg_To_LinearSrgb(vertexBlendMask)), 0);
+     }
+     else
+     {
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli
 index 7765746837..d01a9afb4b 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_SurfaceData.azsli

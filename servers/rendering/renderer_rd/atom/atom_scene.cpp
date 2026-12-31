@@ -76,6 +76,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_shader_set) shader_set = nullptr;
 	decltype(&speed_atom_scene_shader_globals) shader_globals = nullptr;
 	decltype(&speed_atom_scene_material_set) material_set = nullptr;
+	decltype(&speed_atom_scene_typed_material_set) typed_material_set = nullptr;
 	decltype(&speed_atom_scene_material_remove) material_remove = nullptr;
 	decltype(&speed_atom_scene_mesh_set) mesh_set = nullptr;
 	decltype(&speed_atom_scene_mesh_remove) mesh_remove = nullptr;
@@ -138,6 +139,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->shader_set, "speed_atom_scene_shader_set") ||
 			!_load(p_bridge, api->shader_globals, "speed_atom_scene_shader_globals") ||
 			!_load(p_bridge, api->material_set, "speed_atom_scene_material_set") ||
+			!_load(p_bridge, api->typed_material_set, "speed_atom_scene_typed_material_set") ||
 			!_load(p_bridge, api->material_remove, "speed_atom_scene_material_remove") ||
 			!_load(p_bridge, api->mesh_set, "speed_atom_scene_mesh_set") ||
 			!_load(p_bridge, api->mesh_remove, "speed_atom_scene_mesh_remove") ||
@@ -937,7 +939,21 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 
 // The version of a material also changes when a game sets a parameter to the value that it has already, and does not
 // change with the global parameters of shaders.
+String AtomScene::_get_material_type(const MaterialStorage::Material *p_material) {
+	const Variant *type = p_material->params.getptr("atom_type");
+	return type ? String(*type) : String();
+}
+
+Dictionary AtomScene::_get_material_properties(const MaterialStorage::Material *p_material) {
+	const Variant *properties = p_material->params.getptr("atom_properties");
+	return properties ? Dictionary(*properties) : Dictionary();
+}
+
 bool AtomScene::_is_unchanged(const MaterialStorage::Material *p_material, const MaterialEntry &p_entry) const {
+	const String type = _get_material_type(p_material);
+	if (!type.is_empty() || !p_entry.type.is_empty()) {
+		return type == p_entry.type && p_material->priority == p_entry.priority && _get_material_properties(p_material) == p_entry.properties;
+	}
 	if (!p_material->data || !p_material->shader || !p_material->shader->data || p_material->shader_type != MaterialStorage::SHADER_TYPE_3D || p_material->uniform_dirty || p_material->texture_dirty) {
 		return p_entry.version == p_material->change_version;
 	}
@@ -1036,6 +1052,12 @@ void AtomScene::_update_material(RID p_material) {
 	entry.priority = material->priority;
 	entry.uniform_data = material->data ? material->data->get_linear_uniform_data() : Vector<uint8_t>();
 	entry.source_textures.clear();
+	entry.type = _get_material_type(material);
+	entry.properties = _get_material_properties(material);
+	if (!entry.type.is_empty()) {
+		_update_typed_material(material, entry);
+		return;
+	}
 
 	SpeedAtomSceneMaterial description = {};
 	description.struct_size = sizeof(description);
@@ -1196,6 +1218,66 @@ void AtomScene::_update_material(RID p_material) {
 		return;
 	}
 	entry.description = _check(api->material_set(api->instance, p_material.get_id(), &description), "material") ? description : SpeedAtomSceneMaterial();
+}
+
+void AtomScene::_update_typed_material(const MaterialStorage::Material *p_material, MaterialEntry &r_entry) {
+	LocalVector<SpeedAtomSceneProperty> properties;
+	LocalVector<CharString> texts; // Has to stay in place, as the properties point to it.
+	properties.reserve(r_entry.properties.size());
+	texts.reserve(r_entry.properties.size() * 2);
+	for (const KeyValue<Variant, Variant> &E : r_entry.properties) {
+		const String name = E.key;
+		const Variant &value = E.value;
+		texts.push_back(name.utf8());
+		SpeedAtomSceneProperty property = {};
+		property.name = texts[texts.size() - 1].get_data();
+		switch (value.get_type()) {
+			case Variant::STRING:
+				texts.push_back(String(value).utf8());
+				property.choice = texts[texts.size() - 1].get_data();
+				break;
+			case Variant::VECTOR2: {
+				const Vector2 vector = value;
+				property.value[0] = vector.x;
+				property.value[1] = vector.y;
+			} break;
+			case Variant::VECTOR3:
+				_store_vector(value, property.value);
+				break;
+			case Variant::VECTOR4: {
+				const Vector4 vector = value;
+				_store_vector(Vector3(vector.x, vector.y, vector.z), property.value);
+				property.value[3] = vector.w;
+			} break;
+			case Variant::COLOR:
+				_store_color(Color(value).srgb_to_linear(), 1.0, property.value);
+				property.value[3] = 1.0f;
+				break;
+			case Variant::RID: {
+				// Atom knows the contents of a texture from the end of its file name, Godot from what it is used for.
+				const String map = name.get_slice(".", name.get_slice_count(".") - 1).to_lower();
+				const bool is_color = name.contains("baseColor.") || name.contains("emissive.") || map.begins_with("basecolor");
+				const bool is_normal = name.contains("normal.") || map.begins_with("normal");
+				property.texture = _get_texture(value, is_color ? TEXTURE_COLOR : (is_normal ? TEXTURE_NORMAL : TEXTURE_RAW), 1.0, r_entry.textures);
+			} break;
+			default:
+				property.value[0] = value;
+				break;
+		}
+		properties.push_back(property);
+	}
+	const Variant *vertex_color = r_entry.properties.getptr("vertexColor.enable");
+	r_entry.placement.uses_color = vertex_color && bool(*vertex_color);
+	r_entry.description = SpeedAtomSceneMaterial(); // So that another kind of material is always sent.
+
+	const CharString type = r_entry.type.utf8();
+	SpeedAtomSceneTypedMaterial description = {};
+	description.struct_size = sizeof(description);
+	description.render_priority = r_entry.priority;
+	description.type = type.get_data();
+	description.properties = properties.ptr();
+	description.property_count = properties.size();
+	_check(api->typed_material_set(api->instance, p_material->self.get_id(), &description), "material");
 }
 
 /* INSTANCES */

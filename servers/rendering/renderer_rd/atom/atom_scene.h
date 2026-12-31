@@ -204,6 +204,8 @@ class AtomScene {
 		int32_t priority = 0;
 		Vector<uint8_t> uniform_data;
 		LocalVector<RID> source_textures;
+		String type; // Of an AtomMaterial, with its properties.
+		Dictionary properties;
 	};
 
 	// What is known about the code of a shader, as searching and hashing it is slow.
@@ -354,6 +356,10 @@ class AtomScene {
 	bool _check(int32_t p_status, const char *p_what) const;
 	bool _update_mesh(RID p_mesh);
 	void _update_material(RID p_material);
+	// What AtomMaterial sends to the server besides the values of its simple version.
+	static String _get_material_type(const RendererRD::MaterialStorage::Material *p_material);
+	static Dictionary _get_material_properties(const RendererRD::MaterialStorage::Material *p_material);
+	void _update_typed_material(const RendererRD::MaterialStorage::Material *p_material, MaterialEntry &r_entry);
 	bool _update_shader_material(const RendererRD::MaterialStorage::Material *p_material, MaterialEntry &r_entry, SpeedAtomSceneMaterial &r_description);
 	ShaderCode &_get_shader_code(const String &p_code);
 	static RID _get_source_texture(const RendererRD::MaterialStorage::Material *p_material, const ShaderCompiler::GeneratedCode::Texture &p_texture);

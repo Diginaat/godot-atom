@@ -74,6 +74,12 @@
 #include "servers/rendering/renderer_rd/environment/gi.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/rendering_device_binds.h"
+
+#include "modules/modules_enabled.gen.h" // For atom.
+
+#ifdef MODULE_ATOM_ENABLED
+#include "modules/atom/atom_material.h"
+#endif
 #include "servers/rendering/rendering_server.h"
 
 #include <algorithm>
@@ -505,6 +511,17 @@ Color material_glow(const Ref<Material> &p_material) {
 		glow.a = 1.0f;
 		return glow;
 	}
+#ifdef MODULE_ATOM_ENABLED
+	if (const Ref<AtomMaterial> atom = p_material; atom.is_valid()) {
+		Color glow = atom->get_plain_emission();
+		const Ref<Texture2D> texture = atom->get_plain_texture(AtomMaterial::PLAIN_TEXTURE_EMISSION);
+		if (texture.is_valid()) {
+			glow *= texture_average(texture);
+		}
+		glow.a = 1.0f;
+		return glow;
+	}
+#endif
 	Ref<BaseMaterial3D> material = p_material;
 	if (material.is_null() || !material->get_feature(BaseMaterial3D::FEATURE_EMISSION)) {
 		return Color(0, 0, 0);
@@ -813,6 +830,11 @@ float material_opacity(const Ref<Material> &p_material) {
 		return 1.0f;
 	}
 	const float tag = p_material->has_meta(meta_albedo()) ? Color(p_material->get_meta(meta_albedo())).a : 1.0f;
+#ifdef MODULE_ATOM_ENABLED
+	if (const Ref<AtomMaterial> atom = p_material; atom.is_valid()) {
+		return tag * atom->get_plain_color().a;
+	}
+#endif
 	const Ref<BaseMaterial3D> base = p_material;
 	if (base.is_null()) {
 		return tag;
@@ -883,6 +905,12 @@ void mesh_look(MeshInstance3D *p_mesh, Color &r_albedo, Color &r_emission) {
 			albedo = base->get_albedo().srgb_to_linear();
 		} else {
 			known = false;
+#ifdef MODULE_ATOM_ENABLED
+			if (const Ref<AtomMaterial> atom = material; atom.is_valid()) {
+				albedo = atom->get_plain_color();
+				known = true;
+			}
+#endif
 		}
 		if (known) {
 			if (!have_albedo) {
@@ -1626,6 +1654,7 @@ bool PXTGI3D::_build_traced(MeshInstance3D *p_mesh, TracedMesh &r_traced) {
 		bool has_color = false;
 		Color tint;
 		Ref<Image> image;
+		Ref<Texture2D> texture;
 		Vector2 uv_scale(1, 1);
 		Vector2 uv_offset;
 		if (material.is_valid() && material->has_meta(meta_albedo())) {
@@ -1634,22 +1663,30 @@ bool PXTGI3D::_build_traced(MeshInstance3D *p_mesh, TracedMesh &r_traced) {
 		} else if (base.is_valid()) {
 			tint = base->get_albedo().srgb_to_linear();
 			has_color = true;
-			const Ref<Texture2D> texture = base->get_texture(BaseMaterial3D::TEXTURE_ALBEDO);
-			if (texture.is_valid() && uvs.size() == vertices.size()) {
-				if (const Ref<Image> *known = images.getptr(texture->get_instance_id())) {
-					image = *known;
-				} else {
-					image = texture->get_image();
-					if (image.is_valid() && !image->is_empty()) {
-						image = image->duplicate();
-						if (image->is_compressed()) {
-							image->decompress();
-						}
+			texture = base->get_texture(BaseMaterial3D::TEXTURE_ALBEDO);
+			uv_scale = Vector2(base->get_uv1_scale().x, base->get_uv1_scale().y);
+			uv_offset = Vector2(base->get_uv1_offset().x, base->get_uv1_offset().y);
+#ifdef MODULE_ATOM_ENABLED
+		} else if (const Ref<AtomMaterial> atom = material; atom.is_valid()) {
+			tint = atom->get_plain_color();
+			has_color = true;
+			texture = atom->get_plain_texture(AtomMaterial::PLAIN_TEXTURE_COLOR);
+			uv_scale = atom->get_plain_uv_scale();
+			uv_offset = atom->get_plain_uv_offset();
+#endif
+		}
+		if (texture.is_valid() && uvs.size() == vertices.size()) {
+			if (const Ref<Image> *known = images.getptr(texture->get_instance_id())) {
+				image = *known;
+			} else {
+				image = texture->get_image();
+				if (image.is_valid() && !image->is_empty()) {
+					image = image->duplicate();
+					if (image->is_compressed()) {
+						image->decompress();
 					}
-					images.insert(texture->get_instance_id(), image);
 				}
-				uv_scale = Vector2(base->get_uv1_scale().x, base->get_uv1_scale().y);
-				uv_offset = Vector2(base->get_uv1_offset().x, base->get_uv1_offset().y);
+				images.insert(texture->get_instance_id(), image);
 			}
 		}
 		HashMap<int, int> remap; // surface vertex -> traced vertex
@@ -1998,6 +2035,11 @@ Vector3 PXTGI3D::_emissive_facing(const Emissive &p_emissive) const {
 	if (base.is_valid() && base->get_cull_mode() == BaseMaterial3D::CULL_DISABLED) {
 		return Vector3();
 	}
+#ifdef MODULE_ATOM_ENABLED
+	if (const Ref<AtomMaterial> atom = material; atom.is_valid() && atom->is_double_sided()) {
+		return Vector3();
+	}
+#endif
 	const Ref<ShaderMaterial> shader_material = material;
 	if (shader_material.is_valid() && shader_material->get_shader().is_valid() && shader_material->get_shader()->get_code().contains("cull_disabled")) {
 		return Vector3();
