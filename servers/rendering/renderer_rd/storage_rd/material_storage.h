@@ -111,7 +111,10 @@ public:
 	private:
 		friend class MaterialStorage;
 
+	protected:
 		RID self;
+
+	private:
 		List<RID>::Element *global_buffer_E = nullptr;
 		List<RID>::Element *global_texture_E = nullptr;
 		uint64_t global_textures_pass = 0;

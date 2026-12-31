@@ -4419,6 +4419,9 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
 		material_shadow = p_material;
 	}
 
+	p_material->prepare_to_draw();
+	material_shadow->prepare_to_draw();
+
 	GeometryInstanceSurfaceDataCache *sdcache = geometry_instance_surface_alloc.alloc();
 
 	sdcache->flags = flags;
@@ -5162,6 +5165,9 @@ uint32_t RenderForwardClustered::geometry_instance_get_pair_mask() {
 }
 
 void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) {
+	if (scene_shader.compile_when_drawn) {
+		return;
+	}
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	RID shadow_mesh = mesh_storage->mesh_get_shadow_mesh(p_mesh);

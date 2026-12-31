@@ -336,6 +336,8 @@ public:
 		uint32_t index = 0;
 		RID next_pass;
 		uint8_t priority;
+		bool is_drawn = false; // See compile_when_drawn.
+		void prepare_to_draw();
 		virtual void set_render_priority(int p_priority);
 		virtual void set_next_pass(RID p_pass);
 		virtual bool update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty);
@@ -350,6 +352,9 @@ public:
 	SceneForwardClusteredShaderRD shader;
 	ShaderCompiler compiler;
 	bool emulate_point_size = false;
+	// For renderers that draw most objects in another way: the shader of a material is only compiled when something is drawn with it
+	// here. Until then it has no uniform set.
+	bool compile_when_drawn = false;
 	bool depth_prepass_enabled = false;
 
 	RID default_shader;

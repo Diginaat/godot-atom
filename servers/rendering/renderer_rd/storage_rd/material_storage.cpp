@@ -1238,6 +1238,10 @@ bool MaterialStorage::MaterialData::update_parameters_uniform_set(const HashMap<
 		return false;
 	}
 
+	if (p_shader.is_null()) {
+		return p_textures_dirty; // Nothing draws with this material yet.
+	}
+
 	Vector<RD::Uniform> uniforms;
 
 	{

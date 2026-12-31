@@ -384,6 +384,7 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		if (!atom_scene) {
 			bridge.unref();
 			bridge_failed = true;
+			set_compile_when_drawn(false);
 			WARN_PRINT("Atom is not available. Rendering with Forward+ instead.");
 			return false;
 		}
@@ -524,6 +525,7 @@ RenderAtom::RenderAtom() {
 	RendererRD::MeshStorage::get_singleton()->keep_multimesh_buffers = true;
 	RendererRD::MeshStorage::get_singleton()->keep_surface_data = true;
 	RendererRD::TextureStorage::get_singleton()->track_changed_textures = true;
+	set_compile_when_drawn(true);
 	overlay_instances.set_page_pool(&overlay_pool);
 }
 

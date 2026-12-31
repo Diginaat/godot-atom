@@ -820,6 +820,7 @@ protected:
 	/* Rendering */
 
 	virtual void _render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) override;
+	void set_compile_when_drawn(bool p_enabled) { scene_shader.compile_when_drawn = p_enabled; }
 	// Draws instances over a color and depth texture, without fog, shadows or other lighting.
 	void _render_overlay(RenderDataRD *p_render_data, const PagedArray<RenderGeometryInstance *> &p_instances, RID p_color, RID p_depth);
 	virtual void _render_buffers_debug_draw(const RenderDataRD *p_render_data) override;
