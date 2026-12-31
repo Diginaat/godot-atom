@@ -3593,10 +3593,10 @@ index 220df82566..9d7039d7ae 100644
      {
          return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + instanceId]);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli
-index 333523ecb2..b62b20b317 100644
+index 333523ecb2..3bece6ec4a 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Decals.azsli
-@@ -17,6 +17,8 @@
+@@ -17,12 +17,19 @@
  #include <Atom/Features/BlendUtility.azsli>
  #include <Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/BaseColorInput.azsli>
  #include <Atom/Features/Decals/DecalTextureUtil.azsli>
@@ -3605,7 +3605,18 @@ index 333523ecb2..b62b20b317 100644
  #include <Atom/RPI/TangentSpace.azsli>
  
  #ifndef ENABLE_DECALS_CAP
-@@ -35,7 +37,76 @@ real GetDecalAttenuation(real3 surfNormal, real3 decalUp, real decalAngleAttenut
+ #define ENABLE_DECALS_CAP 20 // Default cap if it was not set by the pipeline. This is only applicable if gpu culling is disabled
+ #endif
+ 
++// Decals of Atom materials. Every pixel shader pays for their 32 textures, also without decals, and the host only makes decals of its own.
++#ifndef ENABLE_MATERIAL_DECALS
++#define ENABLE_MATERIAL_DECALS 0
++#endif
++
+ #if ENABLE_DECALS
+  
+ real GetDecalAttenuation(real3 surfNormal, real3 decalUp, real decalAngleAttenutation)
+@@ -35,7 +42,76 @@ real GetDecalAttenuation(real3 surfNormal, real3 decalUp, real decalAngleAttenut
      return lerp(1, dotAtten, decalAngleAttenutation);
  }
  
@@ -3683,7 +3694,7 @@ index 333523ecb2..b62b20b317 100644
  {
      Decal decal = ViewSrg::m_decals[currDecalIndex];
  
-@@ -52,6 +123,12 @@ void ApplyDecal(uint currDecalIndex, inout Surface surface)
+@@ -52,6 +128,13 @@ void ApplyDecal(uint currDecalIndex, inout Surface surface)
         decalUVW.y >= -1.0 && decalUVW.y <= 1.0 &&
         decalUVW.z >= -1.0 && decalUVW.z <= 1.0)
      {
@@ -3693,9 +3704,18 @@ index 333523ecb2..b62b20b317 100644
 +            return;
 +        }
 +
++#if ENABLE_MATERIAL_DECALS
          // [GFX TODO][ATOM-13798] Investigate using SampleGrad in the decal shader
          const uint textureArrayIndex = decal.m_textureArrayIndex;
          const uint textureIndex = decal.m_textureIndex;
+@@ -148,6 +231,7 @@ void ApplyDecal(uint currDecalIndex, inout Surface surface)
+         const real normalOpacity = real(baseMap.a) * real(decal.m_normalMapOpacity) * decalAttenuation;
+         const real3 normalMapWS = GetWorldSpaceNormal(real2(normalMap), decalRot[2], decalRot[0], decalRot[1], 1.0);
+         surface.normal = normalize(lerp(surface.normal, normalMapWS, normalOpacity));
++#endif
+     }
+ }
+ #else
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
 index 093dd82330..173823bd92 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/DirectionalLight.azsli
