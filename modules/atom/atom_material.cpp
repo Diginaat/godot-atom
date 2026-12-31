@@ -99,6 +99,7 @@ Variant AtomMaterial::_get_default(const AtomMaterialProperty &p_property) {
 		case AtomMaterialProperty::IMAGE:
 			return Ref<Texture2D>();
 		case AtomMaterialProperty::ENUM:
+		case AtomMaterialProperty::CHANNEL:
 			return String(p_property.default_choice);
 	}
 	return Variant();
@@ -139,7 +140,8 @@ bool AtomMaterial::_set(const StringName &p_name, const Variant &p_value) {
 		case AtomMaterialProperty::IMAGE:
 			value = Ref<Texture2D>(p_value);
 			break;
-		case AtomMaterialProperty::ENUM: {
+		case AtomMaterialProperty::ENUM:
+		case AtomMaterialProperty::CHANNEL: {
 			const String choice = p_value;
 			ERR_FAIL_COND_V_MSG(!String(property->hint).split(",").has(choice), true, vformat("\"%s\" is not a choice of %s. The choices are: %s.", choice, p_name, property->hint));
 			value = choice;
@@ -204,6 +206,7 @@ void AtomMaterial::_get_property_list(List<PropertyInfo> *p_list) const {
 				info.hint_string = Texture2D::get_class_static();
 				break;
 			case AtomMaterialProperty::ENUM:
+			case AtomMaterialProperty::CHANNEL:
 				info.type = Variant::STRING;
 				info.hint = PROPERTY_HINT_ENUM;
 				info.hint_string = property.hint;
@@ -252,6 +255,14 @@ Ref<Texture2D> AtomMaterial::_get_texture(const String &p_name) const {
 	return texture.is_valid() && (use.get_type() == Variant::NIL || bool(use)) ? texture : Ref<Texture2D>();
 }
 
+Vector4 AtomMaterial::_get_channel(const String &p_name) const {
+	const Variant channel = _get_value(p_name + "Channel");
+	if (channel == Variant("Gray")) {
+		return Vector4(1.0f, 1.0f, 1.0f, 0.0f) / 3.0f; // As in BaseMaterial3D.
+	}
+	return Vector4(channel.get_type() == Variant::NIL || channel == Variant("Red"), channel == Variant("Green"), channel == Variant("Blue"), channel == Variant("Alpha"));
+}
+
 Color AtomMaterial::get_plain_color() const {
 	Color color = Color(_get_value("baseColor/color")).srgb_to_linear() * float(_get_value("baseColor/factor"));
 	const String mode = _get_value("opacity/mode");
@@ -296,7 +307,9 @@ RID AtomMaterial::_get_shader(bool p_double_sided, const String &p_opacity_mode)
 			"uniform sampler2D color_map : source_color, hint_default_white, filter_linear_mipmap_anisotropic;\n"
 			"uniform float metallic;\n"
 			"uniform sampler2D metallic_map : hint_default_white, filter_linear_mipmap_anisotropic;\n"
+			"uniform vec4 metallic_channel;\n"
 			"uniform vec2 roughness;\n"
+			"uniform vec4 roughness_channel;\n"
 			"uniform sampler2D roughness_map : hint_default_white, filter_linear_mipmap_anisotropic;\n"
 			"uniform float normal_strength;\n"
 			"uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic;\n"
@@ -309,8 +322,8 @@ RID AtomMaterial::_get_shader(bool p_double_sided, const String &p_opacity_mode)
 			"void fragment() {\n"
 			"\tvec2 uv = UV * uv_scale + uv_offset;\n"
 			"\tALBEDO = color * texture(color_map, uv).rgb;\n"
-			"\tMETALLIC = metallic * texture(metallic_map, uv).r;\n"
-			"\tROUGHNESS = mix(roughness.x, roughness.y, texture(roughness_map, uv).r);\n"
+			"\tMETALLIC = metallic * dot(texture(metallic_map, uv), metallic_channel);\n"
+			"\tROUGHNESS = mix(roughness.x, roughness.y, dot(texture(roughness_map, uv), roughness_channel));\n"
 			"\tNORMAL_MAP = texture(normal_map, uv).rgb;\n"
 			"\tNORMAL_MAP_DEPTH = normal_strength;\n"
 			"\tEMISSION = emission * texture(emission_map, uv).rgb;\n" +
@@ -350,6 +363,8 @@ void AtomMaterial::_update() {
 	set_texture("color_map", "baseColor/textureMap");
 	rs->material_set_param(rid, "metallic", float(_get_value("metallic/factor")));
 	set_texture("metallic_map", "metallic/textureMap");
+	rs->material_set_param(rid, "metallic_channel", _get_channel("metallic/textureMap"));
+	rs->material_set_param(rid, "roughness_channel", _get_channel("roughness/textureMap"));
 	const float roughness = _get_value("roughness/factor");
 	const Vector2 bounds(_get_value("roughness/lowerBound"), _get_value("roughness/upperBound"));
 	rs->material_set_param(rid, "roughness", set_texture("roughness_map", "roughness/textureMap") ? bounds : Vector2(roughness, roughness));
@@ -403,6 +418,7 @@ RID AtomMaterial::get_shader_rid() const {
 }
 
 void AtomMaterial::_bind_methods() {
+	ClassDB::bind_static_method("AtomMaterial", D_METHOD("create_from", "material"), &AtomMaterial::create_from);
 	ClassDB::bind_method(D_METHOD("set_material_type", "type"), &AtomMaterial::set_material_type);
 	ClassDB::bind_method(D_METHOD("get_material_type"), &AtomMaterial::get_material_type);
 	ClassDB::bind_method(D_METHOD("get_plain_color"), &AtomMaterial::get_plain_color);

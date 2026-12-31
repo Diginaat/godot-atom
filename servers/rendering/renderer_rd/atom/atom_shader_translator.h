@@ -60,7 +60,7 @@ public:
 	bool translate(const String &p_code, const String &p_path, AtomTranslatedShader &r_shader, String &r_error);
 
 	// Puts the code in the HLSL of one of the shaders of the HostShader material type. Empty if that has no place for it.
-	static String insert(const String &p_template, const AtomTranslatedShader &p_shader);
+	static String insert(const String &p_template, const AtomTranslatedShader &p_shader, bool p_is_shadow);
 
 	AtomShaderTranslator();
 };

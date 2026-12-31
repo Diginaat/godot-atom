@@ -205,7 +205,7 @@ AtomShader *AtomShaders::get_shader(const String &p_code, const String &p_path, 
 		AtomShader::Job job;
 		job.shader = material_type + pass;
 		const String path = _get_data_path().path_join("hostshader").path_join(job.shader + "_dx12.hlsl");
-		job.source = AtomShaderTranslator::insert(FileAccess::get_file_as_string(path), shader->translated);
+		job.source = AtomShaderTranslator::insert(FileAccess::get_file_as_string(path), shader->translated, pass.begins_with("shadowmappass"));
 		if (job.source.is_empty()) {
 			shader->state = AtomShader::FAILED;
 			ERR_FAIL_V_MSG(shader, "File of Atom not found or not usable: " + path);

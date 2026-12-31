@@ -19,12 +19,20 @@
 		material.Set("anisotropy/enableAnisotropy", true);
 		[/csharp]
 		[/codeblocks]
-		Textures for a single value, such as [code]roughness/textureMap[/code], are read from their red channel. The import settings of a texture can move another channel to red.
+		Textures for a single value, such as [code]roughness/textureMap[/code], are read from their red channel, or from the one in the property after it, such as [code]roughness/textureMapChannel[/code]. That is [code]Red[/code], [code]Green[/code], [code]Blue[/code], [code]Alpha[/code] or [code]Gray[/code].
+		To start with an existing material, use [b]Convert to AtomMaterial[/b] in the menu of a [StandardMaterial3D] in the inspector, or [method create_from].
 		Other rendering methods show a simple version of the material: its color, metallic, roughness, normals, emission and opacity, and only the first layer of [constant TYPE_MULTILAYER]. Use [StandardMaterial3D] or [ShaderMaterial] for a surface that has to look the same with every rendering method.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="create_from" qualifiers="static">
+			<return type="AtomMaterial" />
+			<param index="0" name="material" type="BaseMaterial3D" />
+			<description>
+				Creates a material that looks the same in Atom as [param material]. Prints a warning with the features that the material types of Atom do not have. In Atom, [param material] itself keeps those, so only convert a material to use what [AtomMaterial] adds.
+			</description>
+		</method>
 		<method name="get_plain_color" qualifiers="const">
 			<return type="Color" />
 			<description>

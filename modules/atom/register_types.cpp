@@ -35,6 +35,18 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/atom_material_conversion_plugin.h"
+
+#include "editor/editor_node.h"
+
+static void _editor_init() {
+	Ref<AtomMaterialConversionPlugin> plugin;
+	plugin.instantiate();
+	EditorNode::get_singleton()->add_resource_conversion_plugin(plugin);
+}
+#endif
+
 static Ref<ResourceFormatLoaderAtomMaterial> resource_loader_atom_material;
 static Ref<ResourceFormatSaverAtomMaterial> resource_saver_atom_material;
 
@@ -48,6 +60,11 @@ void initialize_atom_module(ModuleInitializationLevel p_level) {
 		resource_saver_atom_material.instantiate();
 		ResourceSaver::add_resource_format_saver(resource_saver_atom_material, true);
 	}
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorNode::add_init_callback(_editor_init);
+	}
+#endif
 }
 
 void uninitialize_atom_module(ModuleInitializationLevel p_level) {

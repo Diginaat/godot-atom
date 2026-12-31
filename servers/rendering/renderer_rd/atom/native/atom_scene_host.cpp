@@ -1204,6 +1204,17 @@ static void SetBlending(RPI::Material& material, uint32_t flags)
         });
 }
 
+// Only for a material that is compiled: compiling lets Atom's own script set the culling when the property for two sides is new.
+static void ShowOnlyBack(RPI::Material& material)
+{
+    material.ForAllShaderItemsWriteable(
+        [](RPI::ShaderCollection::Item& item)
+        {
+            item.GetRenderStatesOverlay()->m_rasterState.m_cullMode = RHI::CullMode::Front;
+            return true;
+        });
+}
+
 bool SceneHost::HostBuffer::Set(const AZStd::vector<uint8_t>& bytes)
 {
     if (buffer && bytes.size() == contents.size())
@@ -1464,6 +1475,11 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     else if (!ApplyHostShader(entry, desc))
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot store the values of a material with a shader");
+    }
+    if (replace && !isCopy && (desc.flags & SPEED_ATOM_MATERIAL_BACK_ONLY) != 0)
+    {
+        entry.material->Compile();
+        ShowOnlyBack(*entry.material);
     }
     FinishMaterial(id, entry, isNew, replace, desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT);
     return SPEED_ATOM_OK;

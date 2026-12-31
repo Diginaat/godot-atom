@@ -44,13 +44,14 @@ struct AtomMaterialProperty {
 		COLOR, // Linear.
 		IMAGE,
 		ENUM,
+		CHANNEL, // An ENUM that Atom does not have: the part of the texture in the property before it that is used.
 	};
 
 	const char *name; // Groups are separated by dots, as in Atom.
 	Kind kind;
 	float default_value[4];
-	const char *default_choice; // Of an ENUM.
-	const char *hint; // The range, or the choices of an ENUM.
+	const char *default_choice; // Of an ENUM or CHANNEL.
+	const char *hint; // The range, or the choices of an ENUM or CHANNEL.
 };
 
 struct AtomMaterialType {

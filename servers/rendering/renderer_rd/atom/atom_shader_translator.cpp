@@ -96,6 +96,7 @@ static const HostValue VERTEX_INPUTS[] = {
 	{ "int", "host_instance_id", "int(v.instanceId)" },
 	{ "uint", "host_instance_data", "v.instanceData" },
 	{ "float", "global_time", "v.time" },
+	{ "bool", "host_is_shadow", "HOST_IS_SHADOW" }, // see insert()
 	{ "mat4", "read_model_matrix", "transpose(v.model)" },
 	{ "mat4", "read_view_matrix", "transpose(v.view)" },
 	{ "mat4", "host_projection", "transpose(v.projection)" },
@@ -124,6 +125,7 @@ static const HostValue FRAGMENT_INPUTS[] = {
 	{ "bool", "host_front_facing", "f.isFrontFace" },
 	{ "uint", "host_instance_data", "f.instanceData" },
 	{ "float", "global_time", "f.time" },
+	{ "bool", "host_is_shadow", "HOST_IS_SHADOW" },
 	{ "mat4", "read_model_matrix", "transpose(f.model)" },
 	{ "mat4", "read_view_matrix", "transpose(f.view)" },
 	{ "mat4", "host_projection", "transpose(f.projection)" },
@@ -232,7 +234,15 @@ void main() {
 	host_out_color = color_interp;
 	host_out_clip = vec4(0.0);
 	host_out_has_clip = false;
-#ifdef OVERRIDE_POSITION
+#if defined(OVERRIDE_POSITION) || defined(HOST_WRITES_PROJECTION) || defined(Z_CLIP_SCALE_USED)
+#ifndef OVERRIDE_POSITION
+	position = projection_matrix * read_view_matrix * vec4(host_out_position, 1.0);
+#endif
+#ifdef Z_CLIP_SCALE_USED
+	if (!host_is_shadow) {
+		position.z = mix(position.w, position.z, z_clip_scale); // Closer to the near plane, which is at 1.
+	}
+#endif
 	host_out_clip = vec4(position.x, -position.y, position.zw);
 	host_out_has_clip = true;
 #endif
@@ -563,12 +573,14 @@ struct UsedFeatures {
 bool AtomShaderTranslator::translate(const String &p_code, const String &p_path, AtomTranslatedShader &r_shader, String &r_error) {
 	bool writes_modelview = false;
 	bool writes_depth = false;
+	bool writes_projection = false;
 	ShaderCompiler::IdentifierActions actions;
 	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
 	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
 	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
 	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview;
 	actions.write_flag_pointers["DEPTH"] = &writes_depth;
+	actions.write_flag_pointers["PROJECTION_MATRIX"] = &writes_projection;
 	actions.uniforms = &r_shader.uniforms;
 	UsedFeatures features;
 	features.connect(actions);
@@ -592,6 +604,9 @@ bool AtomShaderTranslator::translate(const String &p_code, const String &p_path,
 	}
 	if (writes_depth) {
 		code.defines.push_back("#define HOST_WRITES_DEPTH\n");
+	}
+	if (writes_projection) {
+		code.defines.push_back("#define HOST_WRITES_PROJECTION\n");
 	}
 	r_shader.material_flags = features.get_material_flags(code.code.has("light"));
 	r_shader.uniform_offsets = code.uniform_offsets;
@@ -670,7 +685,7 @@ static bool _replace_body(String &r_text, const String &p_function, const String
 	return true;
 }
 
-String AtomShaderTranslator::insert(const String &p_template, const AtomTranslatedShader &p_shader) {
+String AtomShaderTranslator::insert(const String &p_template, const AtomTranslatedShader &p_shader, bool p_is_shadow) {
 	String text = p_template.replace("\r\n", "\n");
 	const String placeholder = "float4 placeholder :HOST0;";
 	if (!text.contains("void HostVertexShader(") || !text.contains(placeholder)) {
@@ -696,6 +711,7 @@ String AtomShaderTranslator::insert(const String &p_template, const AtomTranslat
 		text = text.erase(start, end - start);
 	}
 	const int functions = text.find("void HostVertexShader(");
+	screen += String("#define HOST_IS_SHADOW ") + (p_is_shadow ? "true\n" : "false\n");
 	text = text.insert(functions, (needs_stand_in ? NO_TEXTURE : "") + screen + p_shader.functions);
 	if (!_replace_body(text, "HostVertexShader", p_shader.vertex_body) || !_replace_body(text, "HostFragmentShader", p_shader.fragment_body)) {
 		return String();
@@ -743,7 +759,7 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.renames["E"] = String::num(Math::E);
 	actions.renames["OUTPUT_IS_SRGB"] = "false";
 	actions.renames["CLIP_SPACE_FAR"] = "0.0";
-	actions.renames["IN_SHADOW_PASS"] = "false";
+	actions.renames["IN_SHADOW_PASS"] = "host_is_shadow";
 	actions.renames["VIEWPORT_SIZE"] = "global_shader_uniforms.host_viewport.xy";
 	actions.renames["FRAGCOORD"] = "host_frag_coord";
 	actions.renames["FRONT_FACING"] = "host_front_facing";
@@ -809,6 +825,7 @@ AtomShaderTranslator::AtomShaderTranslator() {
 	actions.usage_defines["NORMAL_MAP"] = "#define NORMAL_MAP_USED\n";
 	actions.usage_defines["NORMAL_MAP_DEPTH"] = "@NORMAL_MAP";
 	actions.usage_defines["POSITION"] = "#define OVERRIDE_POSITION\n";
+	actions.usage_defines["Z_CLIP_SCALE"] = "#define Z_CLIP_SCALE_USED\n";
 	actions.usage_defines["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
 	actions.usage_defines["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
 	actions.render_mode_defines["skip_vertex_transform"] = "#define SKIP_TRANSFORM_USED\n";

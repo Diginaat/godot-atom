@@ -21,6 +21,8 @@ TYPES = [
 # Samplers cannot be chosen here, and the light grid that "irradiance" is for is replaced by PXTGI.
 SKIPPED_KINDS = {"samplerstate"}
 SKIPPED_GROUPS = {"irradiance"}
+# In the order of BaseMaterial3D::TextureChannel.
+CHANNELS = ["Red", "Green", "Blue", "Alpha", "Gray"]
 KINDS = {
     "bool": "BOOL",
     "int": "INT",
@@ -43,6 +45,15 @@ def load(path):
     text = tokens.sub(lambda match: match[0] if match[0].startswith('"') else "", text)
     text = re.sub(r",(\s*[}\]])", r"\1", text)
     return json.loads(text)
+
+
+def is_single_value(path):
+    """Whether Atom only uses the red of a texture. These names are all that it has for other textures."""
+    name = path.split(".")[-1].lower()
+    is_color = "baseColor." in path or "emissive." in path or name.startswith("basecolor")
+    is_normal = "normal." in path or name.startswith("normal")
+    is_mask_of_layers = path == "blend.textureMap"
+    return not (is_color or is_normal or is_mask_of_layers)
 
 
 def number(value):
@@ -111,6 +122,12 @@ def add_properties(folder, groups, prefix, uv_names, rows):
                 f"\t{{ {text(path + source['name'])}, AtomMaterialProperty::{KINDS[kind]}, {{ {', '.join(map(number, numbers))} }}, "
                 f"{text(choice)}, {text(hint)} }},"
             )
+            if kind == "image" and is_single_value(path + source["name"]):
+                # Not from Atom: which part of the texture it gets.
+                rows.append(
+                    f"\t{{ {text(path + source['name'] + 'Channel')}, AtomMaterialProperty::CHANNEL, {{ 0.0f, 0.0f, 0.0f, 0.0f }}, "
+                    f"{text(CHANNELS[0])}, {text(','.join(CHANNELS))} }},"
+                )
         add_properties(group_folder, group.get("propertyGroups", []), path, uv_names, rows)
 
 

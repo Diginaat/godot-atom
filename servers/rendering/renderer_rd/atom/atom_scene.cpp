@@ -1191,6 +1191,10 @@ void AtomScene::_update_shaders() {
 	_check(api->shader_globals(api->instance, RendererCompositorRD::get_singleton()->get_total_time(), shared_values.ptr(), shared_values.size()), "values of shaders");
 }
 
+static bool _is_black(const Color &p_color) {
+	return p_color.r + p_color.g + p_color.b < 0.0001f;
+}
+
 // Converts Godot's StandardMaterial3D and ORMMaterial3D, which exist here only as a generated shader and its
 // parameters, to Atom's StandardPBR. Other shaders are translated.
 void AtomScene::_update_material(RID p_material) {
@@ -1250,6 +1254,8 @@ void AtomScene::_update_material(RID p_material) {
 
 		if (shader->cull_mode == RSE::CULL_MODE_DISABLED) {
 			description.flags |= SPEED_ATOM_MATERIAL_DOUBLE_SIDED;
+		} else if (shader->cull_mode == RSE::CULL_MODE_FRONT) {
+			description.flags |= SPEED_ATOM_MATERIAL_BACK_ONLY;
 		}
 		if (shader->unshaded) {
 			description.flags |= SPEED_ATOM_MATERIAL_UNSHADED;
@@ -1266,7 +1272,10 @@ void AtomScene::_update_material(RID p_material) {
 		const bool standard = has("albedo") && has("texture_albedo") && has("uv1_scale") && (orm || has("texture_metallic"));
 		// Atom's StandardPBR cannot do these. Until the shader is ready, or when Atom cannot use it, the material is shown without them.
 		const bool extended = code.contains("triplanar_texture(") || has("texture_detail_albedo") || has("texture_heightmap") || has("grow") || has("refraction") || has("proximity_fade_distance") ||
-				has("clearcoat") || has("anisotropy_ratio") || has("subsurface_scattering_strength") || has("backlight");
+				has("clearcoat") || has("anisotropy_ratio") || has("subsurface_scattering_strength") || has("backlight") ||
+				has("alpha_hash_scale") || has("distance_fade_min") || has("z_clip_scale") || has("fov_override") || has("msdf_pixel_range") || code.contains("// Albedo Texture Force sRGB: Enabled") ||
+				code.contains("vec2 base_uv2 = UV2;") || code.contains("filter_nearest") || code.contains("repeat_disable") ||
+				(code.contains("emission.rgb + emission_tex") && !_is_black(get("emission")) && RID(get("texture_emission")).is_valid());
 		if (!standard || extended) {
 			SpeedAtomSceneMaterial with_shader = description;
 			if (_update_shader_material(material, entry, with_shader)) {
@@ -1323,8 +1332,11 @@ void AtomScene::_update_material(RID p_material) {
 				description.emission_texture = _get_texture(get("texture_emission"), TEXTURE_COLOR, 1.0, entry.textures);
 				// Atom multiplies the color with the texture. Godot can also add them; with a black color that
 				// leaves the texture alone.
-				if (description.emission_texture != 0 && code.contains("emission.rgb + emission_tex") && emission.r + emission.g + emission.b < 0.0001f) {
+				if (description.emission_texture != 0 && code.contains("emission.rgb + emission_tex") && _is_black(emission)) {
 					emission = Color(1, 1, 1);
+				}
+				if (code.contains("emission.rgb * emission_tex") && RID(get("texture_emission")).is_null()) {
+					emission = Color(0, 0, 0); // The default of the texture is black.
 				}
 				_store_color(emission, float(get("emission_energy")), description.emission);
 			}
@@ -1383,6 +1395,9 @@ void AtomScene::_update_typed_material(const MaterialStorage::Material *p_materi
 	for (const KeyValue<Variant, Variant> &E : r_entry.properties) {
 		const String name = E.key;
 		const Variant &value = E.value;
+		if (name.ends_with("Channel")) {
+			continue; // Belongs to a texture, see below.
+		}
 		texts.push_back(name.utf8());
 		SpeedAtomSceneProperty property = {};
 		property.name = texts[texts.size() - 1].get_data();
@@ -1413,7 +1428,14 @@ void AtomScene::_update_typed_material(const MaterialStorage::Material *p_materi
 				const String map = name.get_slice(".", name.get_slice_count(".") - 1).to_lower();
 				const bool is_color = name.contains("baseColor.") || name.contains("emissive.") || map.begins_with("basecolor");
 				const bool is_normal = name.contains("normal.") || map.begins_with("normal");
-				property.texture = _get_texture(value, is_color ? TEXTURE_COLOR : (is_normal ? TEXTURE_NORMAL : TEXTURE_RAW), 1.0, r_entry.textures);
+				TextureUse use = is_color ? TEXTURE_COLOR : (is_normal ? TEXTURE_NORMAL : TEXTURE_RAW);
+				if (const Variant *channel = r_entry.properties.getptr(name + "Channel")) { // Red when it is not there, which Atom reads by itself.
+					static const char *names[] = { "Green", "Blue", "Alpha", "Gray" };
+					for (uint32_t i = 0; i < std_size(names); i++) {
+						use = *channel == Variant(names[i]) ? TextureUse(TEXTURE_CHANNEL_G + i) : use;
+					}
+				}
+				property.texture = _get_texture(value, use, 1.0, r_entry.textures);
 			} break;
 			default:
 				property.value[0] = value;

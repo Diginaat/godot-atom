@@ -37,7 +37,8 @@
 
     bool NeedsTangentFrame()
     {
-        return ShouldHandleParallax() || o_normal_useTexture || (o_clearCoat_enabled && o_clearCoat_normal_useTexture) || o_detail_normal_useTexture;
+        return ShouldHandleParallax() || o_normal_useTexture || (o_clearCoat_enabled && o_clearCoat_normal_useTexture) || o_detail_normal_useTexture ||
+            o_enableAnisotropy;
     }
     
     // Callback function for ParallaxMapping.azsli

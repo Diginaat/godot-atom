@@ -69,6 +69,7 @@ private:
 
 	Variant _get_value(const String &p_name) const;
 	Ref<Texture2D> _get_texture(const String &p_name) const; // Null when it is switched off.
+	Vector4 _get_channel(const String &p_name) const; // What to multiply the colors of a texture with to get its value.
 	void _queue_update();
 	void _update();
 
@@ -90,6 +91,9 @@ public:
 	static const AtomMaterialProperty *find_property(Type p_type, const StringName &p_name);
 	static Span<AtomMaterialProperty> get_properties(Type p_type);
 	static String get_type_file(Type p_type); // In O3DE, without its extension.
+
+	// Gives the same surface in Atom, as far as its material types can do that. Warns about what they cannot.
+	static Ref<AtomMaterial> create_from(const Ref<BaseMaterial3D> &p_material);
 
 	void set_material_type(Type p_type);
 	Type get_material_type() const { return type; }

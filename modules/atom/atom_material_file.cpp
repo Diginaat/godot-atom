@@ -229,6 +229,8 @@ static bool _from_json(const String &p_file, const AtomMaterialProperty &p_prope
 			r_value = p_value;
 			return choices.has(p_value);
 		}
+		case AtomMaterialProperty::CHANNEL:
+			break; // The files of O3DE do not have these.
 		case AtomMaterialProperty::IMAGE: {
 			const String path = p_value;
 			if (path.is_empty()) {
@@ -449,7 +451,11 @@ Error ResourceFormatSaverAtomMaterial::save(const Ref<Resource> &p_resource, con
 	for (const AtomMaterialProperty &property : AtomMaterial::get_properties(type)) {
 		const StringName name = String(property.name).replace_char('.', '/');
 		const Variant value = material->get(name);
-		if (value != base->get(name)) {
+		if (property.kind == AtomMaterialProperty::CHANNEL) {
+			if (value != Variant(property.default_choice)) {
+				WARN_PRINT(vformat("%s: %s is not saved, as O3DE always uses red. Save the material as a .tres file to keep it.", p_path, property.name));
+			}
+		} else if (value != base->get(name)) {
 			values[property.name] = _to_json(p_path, property, value);
 		}
 	}

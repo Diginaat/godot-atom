@@ -598,6 +598,20 @@ index 3ffd5335ab..7af28424fe 100644
      },
  
      "ProgramSettings":
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/EnhancedPBR.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/EnhancedPBR.azsli
+index 4a6addaceb..a3d0cf4938 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Types/EnhancedPBR.azsli
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Types/EnhancedPBR.azsli
+@@ -37,7 +37,8 @@
+ 
+     bool NeedsTangentFrame()
+     {
+-        return ShouldHandleParallax() || o_normal_useTexture || (o_clearCoat_enabled && o_clearCoat_normal_useTexture) || o_detail_normal_useTexture;
++        return ShouldHandleParallax() || o_normal_useTexture || (o_clearCoat_enabled && o_clearCoat_normal_useTexture) || o_detail_normal_useTexture ||
++            o_enableAnisotropy;
+     }
+     
+     // Callback function for ParallaxMapping.azsli
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Types/HostShader.azsli
 new file mode 100644
 index 0000000000..0013c474ed

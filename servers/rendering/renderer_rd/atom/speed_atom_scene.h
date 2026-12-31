@@ -145,6 +145,8 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_ENHANCED \
     (SPEED_ATOM_MATERIAL_ANISOTROPY | SPEED_ATOM_MATERIAL_SUBSURFACE | SPEED_ATOM_MATERIAL_BACKLIGHT | SPEED_ATOM_MATERIAL_TRANSMITTANCE)
 
+#define SPEED_ATOM_MATERIAL_BACK_ONLY 0x8000u /* only the back of the triangles is visible; not with DOUBLE_SIDED */
+
 /* One of the shaders of Atom's material types HostShader or HostShaderEnhanced, with the code of the host in it. DXIL; the offsets are pairs of a
  * specialization constant and its place in the code. */
 typedef struct SpeedAtomSceneShaderStage {
