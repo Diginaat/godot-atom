@@ -1,0 +1,50 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// The light that is scattered more than once, as if it comes from everywhere: section 5.5 of "A Scalable and Production Ready Sky and
+// Atmosphere Rendering Technique" by Sebastien Hillaire.
+// Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sebastien Hillaire
+
+#define USE_MULTI_SCATTERING 0
+#include <SkyAtmosphereCommon.azsli>
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 texel : SV_DispatchThreadID)
+{
+    const int directionsPerAxis = 8;
+    const float sampleCount = 20.0;
+
+    AtmosphereParameters atmosphere = GetAtmosphereParameters();
+    const float2 texCoord = (float2(texel.xy) + 0.5) / MULTI_SCATTERING_SIZE;
+    const float2 unit = saturate(float2(fromSubUvsToUnit(texCoord.x, MULTI_SCATTERING_SIZE), fromSubUvsToUnit(texCoord.y, MULTI_SCATTERING_SIZE)));
+    const float sunCosAngle = unit.x * 2.0 - 1.0;
+    const float3 sunDir = float3(0.0, sqrt(saturate(1.0 - sunCosAngle * sunCosAngle)), sunCosAngle);
+    const float height = lerp(atmosphere.BottomRadius + PLANET_RADIUS_OFFSET_KM, atmosphere.TopRadius - PLANET_RADIUS_OFFSET_KM, unit.y);
+
+    float3 light = 0.0; // scattered twice
+    float3 again = 0.0; // the part that each next time scatters
+    for (int i = 0; i < directionsPerAxis; ++i)
+    {
+        for (int j = 0; j < directionsPerAxis; ++j)
+        {
+            const float angle = 2.0 * PI * (float(i) + 0.5) / float(directionsPerAxis);
+            const float cosAngle = 1.0 - 2.0 * (float(j) + 0.5) / float(directionsPerAxis);
+            const float sinAngle = sqrt(1.0 - cosAngle * cosAngle);
+            const float3 direction = float3(cos(angle) * sinAngle, sin(angle) * sinAngle, cosAngle);
+            const SingleScatteringResult result = IntegrateScatteredLuminance(
+                float2(0.0, 0.0), float3(0.0, 0.0, height), direction, sunDir, atmosphere, true, sampleCount, -1.0, false, false);
+            light += result.L;
+            again += result.MultiScattering;
+        }
+    }
+    const float directionCount = float(directionsPerAxis * directionsPerAxis);
+    // The integral has the sunlight in it, which the users of this image multiply with.
+    light /= directionCount * max(PassSrg::m_constants.m_luminanceFactor, 0.000001);
+    again /= directionCount;
+    PassSrg::m_multiScatteringLUTOutput[texel.xy] = float4(light / (1.0 - min(again, 0.99)), 1.0);
+}

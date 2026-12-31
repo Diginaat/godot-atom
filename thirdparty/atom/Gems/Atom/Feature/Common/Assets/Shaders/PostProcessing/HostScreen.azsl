@@ -1,0 +1,59 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Writes the image, depth and normals of the opaque objects the way that the shaders of a host expect them, see HostScreen.pass.
+
+#include <scenesrg_all.srgi>
+#include <viewsrg_all.srgi>
+
+#include <Atom/Features/ColorManagement/TransformColor.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
+#include <Atom/RPI/Math.azsli>
+
+ShaderResourceGroup PassSrg : SRG_PerPass
+{
+    Texture2DMS<float4> m_normal;     // RGB10 = EncodeNormalSignedOctahedron(worldNormal)
+    Texture2DMS<float4> m_specularF0; // A8 = Roughness
+    Texture2D<float4>   m_color;      // ACEScg
+    Texture2DMS<float>  m_depth;
+}
+
+struct HostScreen
+{
+    float4 m_color : SV_Target0;
+    float m_depth : SV_Target1;
+    float4 m_normalRoughness : SV_Target2;
+};
+
+VSOutput MainVS(VSInput input)
+{
+    VSOutput OUT;
+    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
+    OUT.m_texCoord = float2(posTex.z, posTex.w);
+    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
+    return OUT;
+}
+
+HostScreen MainPS(VSOutput IN)
+{
+    const int2 pixel = int2(IN.m_position.xy);
+    HostScreen OUT;
+    const float3 color = PassSrg::m_color.Load(int3(pixel, 0)).rgb;
+    OUT.m_color = float4(max(TransformColor(color, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB), 0.0f), 1.0f);
+    OUT.m_depth = PassSrg::m_depth.Load(pixel, 0).r;
+    OUT.m_normalRoughness = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (OUT.m_depth <= 0.0f)
+    {
+        return OUT; // Nothing is there.
+    }
+    const float3 normalWS = DecodeNormalSignedOctahedron(PassSrg::m_normal.Load(pixel, 0).rgb);
+    const float3 normalVS = normalize(mul((float3x3)ViewSrg::m_viewMatrix, normalWS));
+    OUT.m_normalRoughness = float4(normalVS * 0.5f + 0.5f, PassSrg::m_specularF0.Load(pixel, 0).a * 127.0f / 255.0f);
+    return OUT;
+}

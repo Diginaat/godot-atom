@@ -1,0 +1,24 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "SkyViewLUTPassTemplate",
+            "PassClass": "SkyAtmosphereViewPass",
+            "Slots": [
+                { "Name": "Transmittance", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUT" },
+                { "Name": "MultiScattering", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_multiScatteringLUT" },
+                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_skyViewLUTOutput", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
+            ],
+            "PassData": {
+                "$type": "ComputePassData",
+                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyViewLUTCS.shader" },
+                "ThreadCountX": 192,
+                "ThreadCountY": 108,
+                "ThreadCountZ": 1,
+                "BindViewSrg": true
+            }
+        }
+    }
+}

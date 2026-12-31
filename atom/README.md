@@ -108,16 +108,28 @@ textures in shades of gray (`L8`, `LA8`).
 |---|---|
 | `../servers/rendering/renderer_rd/atom/` | The rendering method in Godot |
 | `../servers/rendering/renderer_rd/atom/native/` | Starts Atom and gives it Godot's scene |
-| `../thirdparty/atom/` | Atom, and the parts of O3DE that it uses |
+| `../servers/rendering/renderer_rd/atom/native/builder/` | Prepares Atom's shaders, passes and material types, in the editor |
+| `../thirdparty/atom/` | Atom, and the parts of O3DE that it uses, with the source files of its shaders |
 | `../thirdparty/atom/data.zip` | Atom's prepared shaders, passes and materials |
 | `import_o3de.py` | Takes over another version of O3DE |
 | `pack_data.py` | Makes `data.zip` |
 | `describe_materials.py` | Lists the properties of Atom's material types for `../modules/atom/` |
 | `o3de.patch` | Our changes to O3DE, for commit `c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa` |
-| `o3de-project/` | O3DE project for preparing the shaders |
+| `o3de-project/` | O3DE project for the build that `import_o3de.py` reads |
 
-C++ changes only need a new build of Godot. Changes to Atom's own shaders, passes or material types still need O3DE's asset
-tool: apply `o3de.patch` to O3DE, prepare the assets of `o3de-project` with it, and run `pack_data.py`.
+C++ changes only need a new build of Godot. After a change to Atom's own shaders, passes or material types in
+`../thirdparty/atom/Gems`, the editor prepares them, without O3DE:
+
+```powershell
+bin\godot.windows.editor.x86_64.console.exe --headless --atom-build-data thirdparty\atom <work folder>
+python atom\pack_data.py <work folder>
+scons platform=windows target=editor d3d12=yes
+```
+
+The first time takes about 40 seconds (Ryzen 5 3600), after that only what changed is made again: about 3 seconds for one shader. The result is in `Cache\pc` in the
+work folder, and is the same every time. This uses O3DE's own code for it, so the files are those that O3DE's Asset Processor makes,
+without the parts for Vulkan. Images and lookup tables that Atom needs are not made here; they are taken from the `atom` folder
+next to the program. `bin\atom_tools` holds O3DE's shader compiler, which only this step needs.
 
 Godot is under the MIT license. O3DE is under Apache-2.0 or MIT; the libraries in `thirdparty/atom/libraries` have their own
 licenses.

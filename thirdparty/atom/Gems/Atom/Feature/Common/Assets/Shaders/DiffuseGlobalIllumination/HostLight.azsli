@@ -1,0 +1,177 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+// Indirect light that the host calculated from the previous frame, see HostLightInputs.azsl. The PassSrg needs:
+//   Texture2DArray<float4> m_hostLight;         ambient light, reflection (alpha = the part of the global IBL that it replaces), and
+//                                               the normal and the distance along the view of the surface that they belong to,
+//                                               and in the corner of the last layer the ambient light of the whole image, blurred,
+//                                               with room for two of these next to each other
+//   row_major float4x4     m_hostLightWorldToClip;   of the previous frame
+//   uint                   m_hostLightEnabled;       0: no light, otherwise 1 + the place of the blurred light
+
+#include <Atom/Features/ColorManagement/TransformColor.azsli>
+
+struct HostLightSum
+{
+    float4 m_ambient;    // rgb is multiplied by alpha
+    float4 m_reflection; // rgb is multiplied by alpha
+    float m_weight;
+};
+
+// How well the surface in this pixel of the previous frame matches a surface with this distance along the view, 0 to 1.
+// Returns -1 for a pixel without a surface.
+float GetHostLightMatch(int2 pixel, float viewDistance, float3 normalWS, float distanceFalloff)
+{
+    const float4 surface = PassSrg::m_hostLight.Load(int4(pixel, 2, 0));
+    if (surface.w <= 0.0f)
+    {
+        return -1.0f;
+    }
+    const float3 normal = float3(surface.x, -surface.z, surface.y); // the host has Y up
+    return exp(-abs(surface.w - viewDistance) / viewDistance * distanceFalloff) * pow(saturate(dot(normal, normalWS)), 8.0f);
+}
+
+void AddHostLight(int2 pixel, float weight, inout HostLightSum sum)
+{
+    const float4 ambient = PassSrg::m_hostLight.Load(int4(pixel, 0, 0));
+    const float4 reflection = PassSrg::m_hostLight.Load(int4(pixel, 1, 0));
+    sum.m_ambient += float4(ambient.rgb * ambient.a, ambient.a) * weight;
+    sum.m_reflection += float4(reflection.rgb * reflection.a, reflection.a) * weight;
+    sum.m_weight += weight;
+}
+
+// Adds the light of the four pixels around a position in the previous frame. Returns how well their surfaces match.
+float AddHostLightAt(float4 clip, float3 normalWS, int2 size, float mismatchWeight, inout HostLightSum sum)
+{
+    // What was outside the previous image gets the light at its edge.
+    const float2 center = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) * size - 0.5f;
+    const int2 first = int2(floor(center));
+    const float2 blend = center - first;
+    float match = 0.0f;
+    for (int i = 0; i < 4; ++i)
+    {
+        const int2 offset = int2(i & 1, i >> 1);
+        const int2 pixel = clamp(first + offset, int2(0, 0), size - 1);
+        const float pixelMatch = GetHostLightMatch(pixel, clip.w, normalWS, 40.0f);
+        if (pixelMatch < 0.0f)
+        {
+            continue;
+        }
+        const float2 bilinear = lerp(1.0f - blend, blend, float2(offset));
+        AddHostLight(pixel, (bilinear.x * bilinear.y + 0.001f) * (pixelMatch + mismatchWeight), sum);
+        match += bilinear.x * bilinear.y * pixelMatch;
+    }
+    return match;
+}
+
+// Adds the light of the nearest pixels around a position in the previous frame that show a similar surface.
+void AddHostLightAround(float4 clip, float3 normalWS, int2 size, inout HostLightSum sum)
+{
+    static const float2 Directions[8] = { float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f),
+        float2(0.7f, 0.7f), float2(-0.7f, 0.7f), float2(0.7f, -0.7f), float2(-0.7f, -0.7f) };
+    const float2 center = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) * size;
+    float radius = size.y * 0.008f;
+    for (int ring = 0; ring < 5; ++ring)
+    {
+        float match = 0.0f;
+        for (int i = 0; i < 8; ++i)
+        {
+            const int2 pixel = int2(floor(center + Directions[i] * radius));
+            if (any(pixel < int2(0, 0)) || any(pixel >= size))
+            {
+                continue;
+            }
+            const float pixelMatch = GetHostLightMatch(pixel, clip.w, normalWS, 10.0f);
+            if (pixelMatch > 0.1f)
+            {
+                AddHostLight(pixel, pixelMatch, sum);
+                match += pixelMatch;
+            }
+        }
+        if (match > 0.5f)
+        {
+            return;
+        }
+        radius *= 2.0f;
+    }
+}
+
+// The light around this position on the screen, for a transparent surface, which has no light of its own in the images. The
+// light of what is behind it would show as a double image of that, as it lies at another distance and so moves differently.
+// Returns light that is already multiplied by its alpha.
+float4 SampleHostLightBlurred(float3 positionWS)
+{
+    const int2 Tiles = int2(16, 9); // as in PASS_BLUR of the host
+    if (!PassSrg::m_hostLightEnabled)
+    {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    const float4 clip = mul(PassSrg::m_hostLightWorldToClip, float4(positionWS, 1.0f));
+    const float2 uv = clip.w > 0.0f ? saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) : float2(0.5f, 0.5f);
+    const float2 center = uv * Tiles - 0.5f;
+    const int2 first = int2(floor(center));
+    const float2 blend = center - first;
+    const int2 corner = int2((PassSrg::m_hostLightEnabled - 1) * Tiles.x, 0);
+    float4 light = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 4; ++i)
+    {
+        const int2 offset = int2(i & 1, i >> 1);
+        const float2 bilinear = lerp(1.0f - blend, blend, float2(offset));
+        light += PassSrg::m_hostLight.Load(int4(corner + clamp(first + offset, int2(0, 0), Tiles - 1), 3, 0)) * bilinear.x * bilinear.y;
+    }
+    light.rgb = TransformColor(light.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
+    return light;
+}
+
+// Finds the surface at this position in the previous frame. Returns light that is already multiplied by its alpha.
+void SampleHostLight(float3 positionWS, float3 normalWS, out float4 ambient, out float4 reflection)
+{
+    ambient = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (!PassSrg::m_hostLightEnabled)
+    {
+        return;
+    }
+    const float4 clip = mul(PassSrg::m_hostLightWorldToClip, float4(positionWS, 1.0f));
+    if (clip.w <= 0.0f)
+    {
+        return;
+    }
+    uint width, height, layers;
+    PassSrg::m_hostLight.GetDimensions(width, height, layers);
+    const int2 size = int2(width, height);
+    // Light of another surface is better than none, which would show the sky inside a building.
+    const float MismatchWeight = 0.0001f;
+    const float EnoughMatch = 0.05f;
+    HostLightSum sum = (HostLightSum)0;
+    if (AddHostLightAt(clip, normalWS, size, MismatchWeight, sum) < EnoughMatch)
+    {
+        // Something else was in front of this surface. Its light would stay behind as a ghost of it.
+        HostLightSum other = (HostLightSum)0;
+        // An object that moves along with the camera, like a weapon, was at the same place in the image.
+        const float4 currentClip = mul(ViewSrg::m_viewProjectionMatrix, float4(positionWS, 1.0f));
+        if (currentClip.w <= 0.0f || AddHostLightAt(currentClip, normalWS, size, 0.0f, other) < EnoughMatch)
+        {
+            other = (HostLightSum)0;
+            AddHostLightAround(clip, normalWS, size, other);
+        }
+        if (other.m_weight > 0.0f)
+        {
+            sum = other;
+        }
+    }
+    if (sum.m_weight > 0.0f)
+    {
+        ambient = sum.m_ambient / sum.m_weight;
+        reflection = sum.m_reflection / sum.m_weight;
+        ambient.rgb = TransformColor(ambient.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
+        reflection.rgb = TransformColor(reflection.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
+    }
+}

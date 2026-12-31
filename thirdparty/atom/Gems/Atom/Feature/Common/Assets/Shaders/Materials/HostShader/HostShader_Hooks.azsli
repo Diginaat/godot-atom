@@ -1,0 +1,144 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+// The places where the host puts its own shader code. All matrices and vectors are in the space of the host: Y up, and looking along -Z
+// in view space.
+//
+// The code cannot be compiled here. The host replaces the bodies of HostVertexShader, HostFragmentShader and HostLightShader and the members of
+// HostVaryings in the HLSL that azslc makes of this file, so the names in this file have to stay the same.
+
+// What the vertex shader passes on to the fragment shader, besides the usual vertex data.
+struct HostVaryings
+{
+    float4 placeholder : HOST0;
+};
+
+struct HostVertex
+{
+    float3 position;            // in the space of the object
+    float3 normal;
+    float4 tangent;             // w is the direction of the bitangent
+    float2 uv;
+    float2 uv2;
+    float4 color;
+    float4 instanceCustom;
+    uint vertexId;
+    uint instanceId;
+    uint instanceData;          // the value of the host for this object
+    float time;
+    float4x4 model;
+    float4x4 view;
+    float4x4 projection;
+    float4x4 inverseView;
+    // Results in world space.
+    float3 worldPosition;
+    float3 worldNormal;
+    float4 worldTangent;
+    float4 clipPosition;
+    bool hasClipPosition;       // otherwise it follows from worldPosition
+};
+
+struct HostFragment
+{
+    float3 worldPosition;
+    float3 worldNormal;
+    float4 worldTangent;
+    float2 uv;
+    float2 uv2;
+    float4 color;
+    float4 fragCoord;
+    bool isFrontFace;
+    uint instanceData;          // the value of the host for this object
+    float time;
+    float4x4 model;
+    float4x4 view;
+    float4x4 projection;
+    float4x4 inverseView;
+    // Results. The colors are linear sRGB, the normal is in world space.
+    float3 albedo;
+    float3 emission;
+    float3 normal;
+    float metallic;
+    float roughness;
+    float specular;
+    float ambientOcclusion;
+    float alpha;
+    float depth;                // only used by passes that write their own depth
+    float3 tangent;             // the direction of the scratches, in world space
+    float anisotropy;           // -1..1
+    float clearCoat;
+    float clearCoatRoughness;   // perceptually linear
+    float3 backlight;           // the part of the light from behind that shines through a thin surface
+    float4 transmittance;       // the color of light that travels through the object, and how much
+    float transmittanceDepth;   // in meters
+    float transmittanceBias;    // also lights sides that are not turned away from the light
+    float3 scatterDistance;     // in millimeters. 0 = no light scatters below the surface
+    float scatterQuality;       // 0..1
+};
+
+// HostFragment::depth of this pixel, for the pixel shader of the pass.
+static float s_hostDepth;
+
+// The sum of the lights that the host has calculated for this pixel.
+static float3 s_hostDiffuse;
+static float3 s_hostSpecular;
+
+// One light on the surface that HostFragmentShader has prepared.
+struct HostLight
+{
+    float3 direction;           // to the light, in world space
+    float3 color;               // linear sRGB
+    float attenuation;          // by the distance, the cone and the shadow
+    bool isDirectional;
+    // Results in linear sRGB. They start with those of the previous lights.
+    float3 diffuse;             // still without the color of the surface
+    float3 specular;
+    bool isDone;                // false when the host has no light function, so that Atom does it
+};
+
+// Only keeps every resource that the code of the host may use visible to both stages.
+float4 UseHostResources(uint buffer, float2 uv)
+{
+    float4 result = asfloat(Bindless::GetByteAddressBuffer(buffer).Load4(0));
+    result += asfloat(Bindless::GetByteAddressBuffer(SceneSrg::m_hostGlobals).Load4(0));
+    result += SceneSrg::m_hostTime.xyxy;
+    const Texture2D<float4> image = Bindless::GetTexture2D(buffer);
+    result += Bindless::GetTextureCube(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
+    result += Bindless::GetHostTextureArray(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
+    result += Bindless::GetHostTexture3D(buffer).SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv.xyx, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestClamp, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearClamp, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapClamp, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapClamp, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapAnisotropicClamp, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapAnisotropicClamp, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestRepeat, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearRepeat, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapRepeat, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapRepeat, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerNearestMipmapAnisotropicRepeat, uv, 0);
+    result += image.SampleLevel(SceneSrg::m_hostSamplerLinearMipmapAnisotropicRepeat, uv, 0);
+    return result;
+}
+
+void HostVertexShader(inout HostVertex v, inout HostVaryings varyings, uint buffer)
+{
+    v.worldPosition = UseHostResources(buffer, v.uv).xyz;
+}
+
+void HostFragmentShader(inout HostFragment f, HostVaryings varyings, uint buffer)
+{
+    f.albedo = UseHostResources(buffer, f.uv).xyz;
+}
+
+void HostLightShader(inout HostLight light)
+{
+    light.isDone = false;
+}

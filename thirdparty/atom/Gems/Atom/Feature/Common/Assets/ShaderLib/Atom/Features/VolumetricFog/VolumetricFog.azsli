@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+// The grid of the volumetric fog. It is that of Godot, see volumetric_fog_process.glsl there.
+// Grid coordinates go from 0 to 1: x and y as on the screen, z from the camera to the end of the fog.
+// View space has Y up and looks along -Z.
+
+#include <viewsrg_all.srgi>
+
+// Match VolumetricFogShape in VolumetricFogFeatureProcessorInterface.h
+#define VOLUMETRIC_FOG_SHAPE_ELLIPSOID 0
+#define VOLUMETRIC_FOG_SHAPE_CONE 1
+#define VOLUMETRIC_FOG_SHAPE_CYLINDER 2
+#define VOLUMETRIC_FOG_SHAPE_BOX 3
+#define VOLUMETRIC_FOG_SHAPE_WORLD 4
+
+float VolumetricFogDepth(float gridZ)
+{
+    return ViewSrg::m_volumetricFog.m_length * pow(max(gridZ, 0.0), ViewSrg::m_volumetricFog.m_detailSpread);
+}
+
+float3 VolumetricFogGridToView(float3 grid)
+{
+    const float depth = VolumetricFogDepth(grid.z);
+    const float2 halfSize = lerp(ViewSrg::m_volumetricFog.m_halfSizeNear, ViewSrg::m_volumetricFog.m_halfSizeFar,
+        depth / ViewSrg::m_volumetricFog.m_length);
+    return float3((grid.x * 2.0 - 1.0) * halfSize.x, (1.0 - grid.y * 2.0) * halfSize.y, -depth);
+}
+
+// Positions behind the camera get a z of 0.
+float3 VolumetricFogViewToGrid(float3 viewPosition)
+{
+    const float relativeDepth = -viewPosition.z / ViewSrg::m_volumetricFog.m_length;
+    const float2 halfSize = max(lerp(ViewSrg::m_volumetricFog.m_halfSizeNear, ViewSrg::m_volumetricFog.m_halfSizeFar, relativeDepth), 1.0e-6);
+    return float3(viewPosition.x / halfSize.x * 0.5 + 0.5, 0.5 - viewPosition.y / halfSize.y * 0.5,
+        pow(max(relativeDepth, 0.0), 1.0 / ViewSrg::m_volumetricFog.m_detailSpread));
+}
+
+// The light that the fog adds in front of a surface (rgb), and the part of the light of the surface that gets through (a).
+float4 SampleVolumetricFog(Texture3D<float4> fogMap, SamplerState linearSampler, float2 screenUv, float viewDepth)
+{
+    const float relativeDepth = saturate(viewDepth / ViewSrg::m_volumetricFog.m_length);
+    const float gridZ = pow(relativeDepth, 1.0 / ViewSrg::m_volumetricFog.m_detailSpread);
+    return fogMap.SampleLevel(linearSampler, float3(screenUv, gridZ), 0.0);
+}

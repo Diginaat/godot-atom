@@ -1,0 +1,133 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+#include <viewsrg_all.srgi>
+#include <Atom/Features/ColorManagement/TransformColor.azsli>
+
+// Atom has Z up and the host Y up.
+float4x4 WorldToHost(float4x4 m)
+{
+    return float4x4(m[0], m[2], -m[1], m[3]);
+}
+
+float3 WorldToHost(float3 v)
+{
+    return float3(v.x, v.z, -v.y);
+}
+
+float3 HostToWorld(float3 v)
+{
+    return float3(v.x, -v.z, v.y);
+}
+
+float4x4 GetHostViewMatrix()
+{
+    const float4x4 m = transpose(ViewSrg::m_viewMatrix);
+    return transpose(float4x4(m[0], m[2], -m[1], m[3]));
+}
+
+HostVertex GetHostVertex(VsInput IN, VsSystemValues SV)
+{
+    HostVertex v = (HostVertex)0;
+    v.position = IN.position;
+    v.normal = IN.normal;
+    v.tangent = IN.tangent;
+    v.uv = IN.uv0;
+    v.uv2 = o_uv1_isBound ? IN.m_optional_uv1 : float2(0, 0);
+    v.color = o_color0_isBound ? IN.m_optional_color0 : float4(1, 1, 1, 1);
+    v.vertexId = IN.vertexId;
+    v.instanceId = SV.m_instanceId;
+#if defined(PIPELINE_HAS_HOST_COPIES)
+    if(IsHostCopy())
+    {
+        v.color *= SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 3);
+        v.instanceCustom = SceneSrg::GetHostCopyTexel(GetHostCopy(SV), 7);
+    }
+    v.instanceData = GetHostInstanceData(SV);
+#endif
+    v.time = SceneSrg::m_hostTime.x;
+    v.model = WorldToHost(GetObjectToWorldMatrix(SV));
+    v.view = GetHostViewMatrix();
+    v.projection = ViewSrg::m_projectionMatrix;
+    v.inverseView = WorldToHost(ViewSrg::m_viewMatrixInverse);
+    return v;
+}
+
+VsOutput EvaluateVertexGeometry_HostShader(VsInput IN, VsSystemValues SV, const MaterialParameters params)
+{
+    HostVertex v = GetHostVertex(IN, SV);
+    HostVaryings varyings = (HostVaryings)0;
+    HostVertexShader(v, varyings, params.m_hostBuffer);
+
+    VsOutput output;
+    output.worldPosition = HostToWorld(v.worldPosition);
+    output.position = v.hasClipPosition ? v.clipPosition : mul(GetViewProjectionMatrix(SV), float4(output.worldPosition, 1.0));
+    output.localPosition = v.position;
+    output.normal = HostToWorld(v.worldNormal);
+    output.tangent = float4(HostToWorld(v.worldTangent.xyz), v.worldTangent.w);
+    output.uvs[0] = v.uv;
+    output.uvs[1] = v.uv2;
+    output.color0 = v.color;
+    output.varyings = varyings;
+#if MATERIAL_USES_VERTEX_PREV_POSITION
+    HostVertex prev = GetHostVertex(IN, SV);
+    if(o_prevPosition_isBound)
+    {
+        prev.position = IN.m_optional_prevPosition;
+    }
+    prev.time = SceneSrg::m_hostTime.y;
+    prev.model = WorldToHost(GetObjectToWorldMatrixPrev(SV));
+    HostVertexShader(prev, varyings, params.m_hostBuffer);
+    output.worldPosPrev = HostToWorld(prev.worldPosition);
+#endif
+    return output;
+}
+
+#if MATERIALPIPELINE_SHADER_HAS_PIXEL_STAGE || MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
+
+PixelGeometryData EvaluatePixelGeometry_HostShader(VsOutput IN, VsSystemValues SV, bool isFrontFace, const MaterialParameters params)
+{
+    PixelGeometryData geoData = (PixelGeometryData)0;
+    geoData.positionWS = IN.worldPosition;
+    geoData.vertexNormal = real3(normalize(IN.normal)) * (isFrontFace ? 1.0 : -1.0);
+    geoData.uvs = IN.uvs;
+    geoData.isFrontFace = isFrontFace;
+    return geoData;
+}
+
+// Runs the code of the host, which discards the pixels that it does not want.
+HostFragment EvaluateHostFragment(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
+{
+    HostFragment f = (HostFragment)0;
+    f.worldPosition = WorldToHost(IN.worldPosition);
+    f.worldNormal = WorldToHost(float3(geoData.vertexNormal));
+    f.worldTangent = float4(WorldToHost(IN.tangent.xyz), IN.tangent.w);
+    f.uv = IN.uvs[0];
+    f.uv2 = IN.uvs[1];
+    f.color = IN.color0;
+    f.fragCoord = IN.position;
+    f.isFrontFace = geoData.isFrontFace;
+    f.time = SceneSrg::m_hostTime.x;
+    f.model = WorldToHost(GetObjectToWorldMatrix(SV));
+    f.view = GetHostViewMatrix();
+    f.projection = ViewSrg::m_projectionMatrix;
+    f.inverseView = WorldToHost(ViewSrg::m_viewMatrixInverse);
+    f.normal = f.worldNormal;
+    f.tangent = f.worldTangent.xyz;
+    f.depth = IN.position.z;
+#if defined(PIPELINE_HAS_HOST_COPIES)
+    f.instanceData = GetHostInstanceData(SV);
+#endif
+    HostFragmentShader(f, IN.varyings, params.m_hostBuffer);
+    s_hostDepth = f.depth;
+    return f;
+}
+
+#endif

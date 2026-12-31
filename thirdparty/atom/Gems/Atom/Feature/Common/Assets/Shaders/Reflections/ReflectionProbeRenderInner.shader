@@ -1,0 +1,66 @@
+{ 
+    "Source" : "ReflectionProbeRenderInner.azsl",
+
+    "RasterState" :
+    {
+        "CullMode" : "Front"
+    },
+
+    "DepthStencilState" : 
+    {
+        "Depth" : 
+        {
+            "Enable" : false
+        },
+        "Stencil" :
+        {
+            "Enable" : true,
+            "ReadMask" : "0x1F",
+            "WriteMask" : "0x00",
+            "BackFace" :
+            {
+                "Func" : "LessEqual",
+                "DepthFailOp" : "Keep",
+                "FailOp" : "Keep",
+                "PassOp" : "Keep"
+            }
+        }
+    },
+
+    "GlobalTargetBlendState" : {
+        "Enable" : true,
+        "BlendSource" : "AlphaSource",
+        "BlendDest" : "AlphaSourceInverse",
+        "BlendOp" : "Add",
+        "BlendAlphaSource" : "One",
+        "BlendAlphaDest" : "AlphaSourceInverse",
+        "BlendAlphaOp" : "Add"
+    },
+
+    "DrawList" : "reflectionproberenderinner",
+
+    "ProgramSettings":
+    {
+        "EntryPoints":
+        [
+            {
+                "name": "MainVS",
+                "type": "Vertex"
+            },
+            {
+                "name": "MainPS",
+                "type": "Fragment"
+            }
+        ]
+    },
+
+    "Supervariants":
+    [
+        {
+            "Name": "NoMSAA",
+            "AddBuildArguments": {
+                "azslc": ["--no-ms"]
+            }
+        }
+    ]
+}

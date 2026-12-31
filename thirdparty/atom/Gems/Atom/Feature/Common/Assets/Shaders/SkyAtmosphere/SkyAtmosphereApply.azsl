@@ -1,0 +1,40 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Draws the haze of the atmosphere over opaque objects, from the last part of SkyRayMarching.azsl of the gem SkyAtmosphere. The sky
+// already has its atmosphere. The blending is: result + image * alpha.
+// Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sebastien Hillaire
+
+#include <viewsrg_all.srgi>
+#include <Atom/Features/SrgSemantics.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
+#include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
+#include <Atom/Features/ColorManagement/TransformColor.azsli>
+#include <SkyAtmosphereCommon.azsli>
+
+PSOutput MainPS(VSOutput IN)
+{
+    PSOutput OUT;
+    OUT.m_color = float4(0.0, 0.0, 0.0, 1.0);
+    const float depth = PassSrg::m_depth.Load(int3(IN.m_position.xy, 0)).r;
+    if (depth <= 0.0) // The depth is reversed.
+    {
+        return OUT;
+    }
+    const float2 ndc = float2(IN.m_texCoord.x, 1.0 - IN.m_texCoord.y) * 2.0 - 1.0;
+    const float4 position = mul(ViewSrg::m_viewProjectionInverseMatrix, float4(ndc, depth, 1.0));
+    const float distanceKm = length(position.xyz / position.w - ViewSrg::m_worldPosition) * 0.001 * PassSrg::m_constants.m_aerialDepthFactor;
+
+    // The first slice is the average over half of its depth, so it fades out towards the camera.
+    float slice = AerialPerspectiveDepthToSlice(distanceKm);
+    const float weight = saturate(slice * 2.0) * PassSrg::m_constants.m_aerialStrength;
+    slice = max(slice, 0.5);
+    const float4 haze = weight * PassSrg::m_skyVolumeLUT.SampleLevel(PassSrg::LinearSampler, float3(IN.m_texCoord, sqrt(slice / SKY_VOLUME_SLICE_COUNT)), 0);
+    OUT.m_color = float4(TransformColor(haze.rgb * PassSrg::m_constants.m_aerialEnergy, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg), 1.0 - haze.a);
+    return OUT;
+}

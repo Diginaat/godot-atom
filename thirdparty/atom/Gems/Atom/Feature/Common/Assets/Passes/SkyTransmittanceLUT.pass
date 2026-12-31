@@ -1,0 +1,28 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "SkyTransmittanceLUTPassTemplate",
+            "PassClass": "SkyAtmosphereLutPass",
+            "Slots": [
+                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUTOutput", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
+            ],
+            "ImageAttachments": [
+                { "Name": "Result", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "Size": { "Width": 256, "Height": 64, "Depth": 1 }, "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
+            ],
+            "Connections": [
+                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
+            ],
+            "PassData": {
+                "$type": "ComputePassData",
+                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyTransmittanceLUTCS.shader" },
+                "ThreadCountX": 256,
+                "ThreadCountY": 64,
+                "ThreadCountZ": 1,
+                "BindViewSrg": true
+            }
+        }
+    }
+}

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/CommonFiles/CommonTypes.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/CommonFiles/Preprocessor.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/AzslShaderBuilderSystemComponent.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderAssetBuilder.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderBuilderUtility.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/AzslCompiler.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderVariantAssetBuilder.cpp"
+#include "../Gems/Atom/Asset/Shader/Code/Source/Editor/PrecompiledShaderBuilder.cpp"

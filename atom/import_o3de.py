@@ -37,10 +37,84 @@ PROJECTS = [
     "mimalloc",
     "xxhash",
 ]
+# Prepare shaders, passes and material types. Only in the editor.
+BUILDER_PROJECTS = [
+    "AssetBuilderSDK",
+    "Atom_RHI.Edit",
+    "Atom_RHI_DX12.Builders.Static",
+    "Atom_RPI.Edit",
+    "Atom_RPI.Builders.Private.Object",
+    "AtomShader.Static",
+    "Atom_Feature_Common.Editor",
+    "mcpp",
+]
+# The program that translates Atom's shading language to HLSL. Has its own include folders.
+COMPILER_PROJECTS = ["Azslc", "ShaderCompiler", "ShaderCompiler.Grammar", "antlr4", "jsoncpp"]
+# A copy of the headers of ANTLR that the O3DE build makes. The originals are used.
+SKIPPED_DIRECTORY = r"\3rdParty\antlr4\Include"
+# The source files of Atom's shaders, passes and material types, for `--atom-build-data`. Also in native/builder.
+ASSET_FOLDERS = [
+    "Gems/Atom/Feature/Common/Assets",
+    "Gems/Atom/RPI/Assets",
+    "Gems/Atom/RHI/Assets",
+    "Gems/AtomLyIntegration/EditorModeFeedback/Assets",
+    "Gems/AtomLyIntegration/AtomViewportDisplayIcons/Assets",
+    "Gems/AtomLyIntegration/AtomBridge/Assets",
+    "Gems/AtomLyIntegration/ImguiAtom/Assets",
+    # Read by the shader builder itself.
+    "Gems/Atom/Asset/Shader/Assets/Config",
+    "Gems/Atom/Asset/Shader/Code/AZSL/Platform/Windows/DX12",
+    "Gems/Terrain/Assets/Shaders/Terrain",
+]
+ASSET_EXTENSIONS = {
+    ".attimage",
+    ".azasset",
+    ".azsl",
+    ".azsli",
+    ".h",
+    ".hlsl",
+    ".hlsli",
+    ".json",
+    ".lua",
+    ".material",
+    ".materialpipeline",
+    ".materialtype",
+    ".pass",
+    ".settings",
+    ".shader",
+    ".shadervariantlist",
+    ".srgi",
+    ".template",
+}
+# Example content and files of O3DE's editors.
+SKIPPED_ASSETS = {
+    "assets",
+    "colorgrading",
+    "editor",
+    "envhdri",
+    "icons",
+    "levelassets",
+    "lightingpresets",
+    "materialcanvas",
+    "materialeditor",
+    "models",
+    "objects",
+    "passcanvas",
+    "prefabs",
+    "test",
+    "ui",
+}
 # Libraries that Godot already has, in the versions of Godot.
 GODOT_LIBRARIES = ["zlib", "zstd", "meshoptimizer", "d3d12-memory-allocator", "directx-headers"]
 # Not needed to draw: O3DE's own application, networking and script debugging.
 SKIPPED = re.compile(r"\\AzFramework\\(Application\\Application|AzFrameworkModule|Script\\ScriptRemoteDebugging)")
+# Meshes come from Godot, and the rest belongs to O3DE's editor.
+SKIPPED_BUILDERS = re.compile(
+    r"\\RPI\.Builders\\(BuilderComponent|Model\\)|\\RPI\.Edit\\Common\\ColorUtils"
+    r"|\\Feature\\Common\\Code\\Source\\(Utils\\Editor|EditorCommon|CommonModule|Material\\MaterialConverter)"
+)
+# Not included when ATOM_WITHOUT_ASSET_PROCESSOR is defined.
+SKIPPED_HEADERS = {"assetdatabaseconnection.h", "filedialog.h", "platformaddressedassetcatalog.h"}
 # Atom's debug windows refer to it. O3DE builds it together with FreeType, which is not needed.
 IMGUI = ["imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp"]
 MSBUILD = "{http://schemas.microsoft.com/developer/msbuild/2003}"
@@ -65,20 +139,23 @@ def main():
     files = []
     groups = {}  # Files that O3DE compiles together, which is much faster.
     include_dirs = []
-    for name in PROJECTS:
+    compiler_include_dirs = []
+    for name in PROJECTS + BUILDER_PROJECTS + COMPILER_PROJECTS:
+        project_include_dirs = compiler_include_dirs if name in COMPILER_PROJECTS else include_dirs
         path = projects.get(name)
         if not path:
             sys.exit(f"The O3DE build has no project {name}.")
         tree = ElementTree.parse(path)
+        skipped = SKIPPED_BUILDERS if name in BUILDER_PROJECTS else SKIPPED
         for item in tree.iter(MSBUILD + "ClCompile"):
             file = item.get("Include")
-            if file and "\\Unity\\unity_" not in file and not file.endswith("cmake_pch.cxx") and not SKIPPED.search(file):
+            if file and "\\Unity\\unity_" not in file and not file.endswith("cmake_pch.cxx") and not skipped.search(file):
                 files.append((name, os.path.normpath(os.path.join(os.path.dirname(path), file))))
             elif file and "\\Unity\\unity_" in file:
                 with open(file, encoding="utf-8") as unity:
                     members = [os.path.normpath(member) for member in re.findall(r'#include "([^"]+)"', unity.read())]
                 number = re.search(r"unity_(\d+)_", file)[1]
-                groups[f"{name}_{number}"] = (name, [member for member in members if not SKIPPED.search(member)])
+                groups[f"{name}_{number}"] = (name, [member for member in members if not skipped.search(member)])
         for group in tree.iter(MSBUILD + "ItemDefinitionGroup"):
             if "release" not in group.get("Condition", ""):
                 continue
@@ -89,8 +166,10 @@ def main():
             )
             for directory in directories:
                 directory = os.path.normpath(directory)
-                if os.path.isabs(directory) and "AzNetworking" not in directory and directory not in include_dirs:
-                    include_dirs.append(directory)
+                if directory.endswith(SKIPPED_DIRECTORY):
+                    continue
+                if os.path.isabs(directory) and "AzNetworking" not in directory and directory not in project_include_dirs:
+                    project_include_dirs.append(directory)
 
     dependencies = next(file.split("\\mimalloc-src\\")[0] for name, file in files if name == "mimalloc")
     files += [("imgui", os.path.join(dependencies, "imgui-src", name)) for name in IMGUI]
@@ -128,8 +207,10 @@ def main():
             text = file.read()
         for quote, name in INCLUDE.findall(text):
             name = name.decode().replace("/", "\\")
+            if os.path.basename(name).lower() in SKIPPED_HEADERS:
+                continue
             candidates = [os.path.dirname(path)] if quote == b'"' else []
-            for directory in candidates + include_dirs:
+            for directory in candidates + include_dirs + compiler_include_dirs:
                 candidate = os.path.normpath(os.path.join(directory, name))
                 if os.path.isfile(candidate):
                     if not is_shared(candidate) and candidate.lower() not in copied:
@@ -152,6 +233,18 @@ def main():
         os.makedirs(os.path.dirname(destination), exist_ok=True)
         shutil.copyfile(path, destination)
         size += os.path.getsize(path)
+    for folder in ASSET_FOLDERS:
+        base = os.path.normpath(os.path.join(source, folder))
+        for root, folders, names in os.walk(base):
+            if root == base:
+                folders[:] = [name for name in folders if name.lower() not in SKIPPED_ASSETS]
+            for name in names:
+                if os.path.splitext(name)[1].lower() in ASSET_EXTENSIONS:
+                    path = os.path.join(root, name)
+                    destination = os.path.join(target, os.path.relpath(path, source))
+                    os.makedirs(os.path.dirname(destination), exist_ok=True)
+                    shutil.copyfile(path, destination)
+                    size += os.path.getsize(path)
     for entry in os.scandir(os.path.join(target, "libraries")):
         shutil.copyfile(os.path.join(source, "Code", "3rdParty", entry.name, "LICENSE.txt"), os.path.join(entry.path, "LICENSE.txt"))
     for name in ("LICENSE.txt", "LICENSE_APACHE2.TXT", "LICENSE_MIT.TXT"):
@@ -175,12 +268,13 @@ def main():
     with open(os.path.join(target, "sources.txt"), "w", newline="\n") as file:
         file.writelines(f"{name} {path}\n" for name, path in sources)
     used = {relative.replace("\\", "/") for _, relative in copied.values()}
-    with open(os.path.join(target, "includes.txt"), "w", newline="\n") as file:
-        for directory in include_dirs:
-            relative = target_path(os.path.realpath(directory) + "\\x")
-            relative = relative and os.path.normpath(relative[:-2]).replace("\\", "/")
-            if relative and any(path.startswith(relative + "/") for path in used):
-                file.write(relative + "\n")
+    for list_name, directories in (("includes.txt", include_dirs), ("compiler_includes.txt", compiler_include_dirs)):
+        with open(os.path.join(target, list_name), "w", newline="\n") as file:
+            for directory in directories:
+                relative = target_path(os.path.realpath(directory) + "\\x")
+                relative = relative and os.path.normpath(relative[:-2]).replace("\\", "/")
+                if relative and any(path.startswith(relative + "/") for path in used):
+                    file.write(relative + "\n")
     print(f"{len(sources)} compiled files for {len(files)} source files, {len(copied)} files in total, {size / 1e6:.1f} MB")
     print("Not found (normal for system headers):")
     print(" ".join(sorted(name.replace("\\", "/") for name in missing)))

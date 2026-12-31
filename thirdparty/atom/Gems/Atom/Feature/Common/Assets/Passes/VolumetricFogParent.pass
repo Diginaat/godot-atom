@@ -1,0 +1,60 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "VolumetricFogParentTemplate",
+            "PassClass": "ParentPass",
+            "Slots": [
+                { "Name": "DirectionalShadowmap", "SlotType": "Input" },
+                { "Name": "DirectionalESM", "SlotType": "Input" },
+                { "Name": "ProjectedShadowmap", "SlotType": "Input" },
+                { "Name": "ProjectedESM", "SlotType": "Input" },
+                { "Name": "FogMap", "SlotType": "Output" }
+            ],
+            "Connections": [
+                { "LocalSlot": "FogMap", "AttachmentRef": { "Pass": "VolumetricFogIntegratePass", "Attachment": "Output" } }
+            ],
+            "PassRequests": [
+                {
+                    "Name": "VolumetricFogDensityPass",
+                    "TemplateName": "VolumetricFogDensityPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "DirectionalShadowmap", "AttachmentRef": { "Pass": "Parent", "Attachment": "DirectionalShadowmap" } },
+                        { "LocalSlot": "DirectionalESM", "AttachmentRef": { "Pass": "Parent", "Attachment": "DirectionalESM" } },
+                        { "LocalSlot": "ProjectedShadowmap", "AttachmentRef": { "Pass": "Parent", "Attachment": "ProjectedShadowmap" } },
+                        { "LocalSlot": "ProjectedESM", "AttachmentRef": { "Pass": "Parent", "Attachment": "ProjectedESM" } }
+                    ]
+                },
+                {
+                    "Name": "VolumetricFogFilterXPass",
+                    "TemplateName": "VolumetricFogFilterPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "Input", "AttachmentRef": { "Pass": "VolumetricFogDensityPass", "Attachment": "Output" } }
+                    ]
+                },
+                {
+                    "Name": "VolumetricFogFilterYPass",
+                    "TemplateName": "VolumetricFogFilterPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "Input", "AttachmentRef": { "Pass": "VolumetricFogFilterXPass", "Attachment": "Output" } }
+                    ],
+                    "PassData": {
+                        "$type": "ComputePassData",
+                        "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogFilterCS.shader" },
+                        "BindViewSrg": true,
+                        "ShaderDataMappings": { "UintMappings": [ { "Name": "m_isVertical", "Value": 1 } ] }
+                    }
+                },
+                {
+                    "Name": "VolumetricFogIntegratePass",
+                    "TemplateName": "VolumetricFogIntegratePassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "Input", "AttachmentRef": { "Pass": "VolumetricFogFilterYPass", "Attachment": "Output" } }
+                    ]
+                }
+            ]
+        }
+    }
+}

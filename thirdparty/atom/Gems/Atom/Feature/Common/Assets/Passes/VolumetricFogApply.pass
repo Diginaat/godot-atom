@@ -1,0 +1,21 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "VolumetricFogApplyPassTemplate",
+            "PassClass": "VolumetricFogApplyPass",
+            "Slots": [
+                { "Name": "FogMap", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_fogMap" },
+                { "Name": "Depth", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_depth", "ImageViewDesc": { "AspectFlags": [ "Depth" ] } },
+                { "Name": "InputOutput", "SlotType": "InputOutput", "ScopeAttachmentUsage": "RenderTarget", "LoadStoreAction": { "LoadAction": "Load", "StoreAction": "Store" } }
+            ],
+            "PassData": {
+                "$type": "FullscreenTrianglePassData",
+                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogApply.shader" },
+                "BindViewSrg": true
+            }
+        }
+    }
+}

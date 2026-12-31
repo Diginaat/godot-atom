@@ -132,7 +132,11 @@ namespace AZ
                     shaderCollection = &GetMaterialPipelinePayload(materialPipelineName).m_shaderCollection;
                 }
 
-                AZ::Name finalShaderTag = !shaderTag.IsEmpty() ? shaderTag : AZ::Name{AZ::Uuid::CreateRandom().ToFixedString()};
+                // Only has to be unique in this collection. Not random, so that the same material type gives the same file.
+                AZ::Name finalShaderTag = !shaderTag.IsEmpty()
+                    ? shaderTag
+                    : AZ::Name{ AZStd::string::format("%s_%zu", shaderAsset.GetId().ToString<AZStd::string>().c_str(),
+                                                      shaderCollection->m_shaderItems.size()) };
 
                 shaderCollection->m_shaderItems.push_back(
                     ShaderCollection::Item{ shaderAsset, finalShaderTag, drawItemType, shaderVariantId });

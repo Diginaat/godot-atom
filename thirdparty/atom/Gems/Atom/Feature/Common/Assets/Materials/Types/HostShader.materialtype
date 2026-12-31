@@ -1,0 +1,86 @@
+{
+    "description": "Material type for shaders of the host, which replaces the code in HostShader_Hooks.azsli.",
+    "version": 1,
+    "propertyLayout": {
+        "propertyGroups": [
+            {
+                "name": "host",
+                "displayName": "Host",
+                "description": "The values that belong to the shader of the host.",
+                "properties": [
+                    {
+                        "name": "buffer",
+                        "displayName": "Buffer",
+                        "description": "Bindless index of the buffer with the values and textures of the material.",
+                        "type": "UInt",
+                        "defaultValue": 0,
+                        "connection": {
+                            "type": "ShaderInput",
+                            "name": "m_hostBuffer"
+                        }
+                    }
+                ]
+            },
+            {
+                "name": "opacity",
+                "displayName": "Opacity",
+                "description": "How the surface covers what is behind it.",
+                "properties": [
+                    {
+                        "name": "mode",
+                        "displayName": "Opacity Mode",
+                        "description": "Cutout is for shaders that discard pixels.",
+                        "type": "Enum",
+                        "enumValues": [ "Opaque", "Cutout", "Blended", "TintedTransparent" ],
+                        "defaultValue": "Opaque",
+                        "connection": {
+                            "type": "ShaderOption",
+                            "name": "o_opacity_mode"
+                        }
+                    }
+                ],
+                "functors": [
+                    {
+                        "type": "Lua",
+                        "args": {
+                            "file": "Materials/Types/StandardPBR_HandleOpacityMode.lua"
+                        }
+                    }
+                ]
+            },
+            {
+                "name": "features",
+                "displayName": "Features",
+                "description": "What the shader of the host uses of Atom's lighting.",
+                "properties": [
+                    {
+                        "name": "clearCoat",
+                        "displayName": "Clear Coat",
+                        "description": "A layer of lacquer on the surface.",
+                        "type": "Bool",
+                        "defaultValue": false,
+                        "connection": {
+                            "type": "ShaderOption",
+                            "name": "o_clearCoat_feature_enabled"
+                        }
+                    }
+                ]
+            },
+            {
+                "$import": "MaterialInputs/GeneralCommonPropertyGroup.json"
+            },
+            {
+                "$import": "MaterialInputs/SilhouetteBlockerPropertyGroup.json"
+            }
+        ]
+    },
+    "lightingModel": "Standard",
+    "materialShaderDefines": "HostShader_Defines.azsli",
+    "materialShaderCode": "HostShader.azsli",
+    "functors": [
+    ],
+    "uvNameMap": {
+        "UV0": "Tiled",
+        "UV1": "Unwrapped"
+    }
+}

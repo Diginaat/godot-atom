@@ -1,0 +1,26 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "VolumetricFogIntegratePassTemplate",
+            "PassClass": "VolumetricFogIntegratePass",
+            "Slots": [
+                { "Name": "Input", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_input" },
+                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_output" }
+            ],
+            "ImageAttachments": [
+                { "Name": "Result", "Lifetime": "Transient", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
+            ],
+            "Connections": [
+                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
+            ],
+            "PassData": {
+                "$type": "ComputePassData",
+                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogIntegrateCS.shader" },
+                "BindViewSrg": true
+            }
+        }
+    }
+}

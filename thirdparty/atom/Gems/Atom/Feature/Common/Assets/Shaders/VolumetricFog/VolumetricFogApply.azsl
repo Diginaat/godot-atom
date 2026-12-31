@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Draws the volumetric fog over the opaque objects and the sky. The blending is: result + image * alpha.
+
+#include <Atom/Features/SrgSemantics.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
+#include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
+#include <scenesrg_all.srgi>
+#include <viewsrg_all.srgi>
+#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
+
+ShaderResourceGroup PassSrg : SRG_PerPass
+{
+    Texture3D<float4> m_fogMap;
+    Texture2D<float> m_depth;
+
+    Sampler LinearSampler
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+}
+
+PSOutput MainPS(VSOutput IN)
+{
+    PSOutput OUT;
+    const float depth = PassSrg::m_depth.Load(int3(IN.m_position.xy, 0)).r;
+    const bool isSky = depth <= 0.0; // The depth is reversed.
+
+    // The length of a view ray along the view axis; the sky is behind all fog.
+    float viewDepth = ViewSrg::m_volumetricFog.m_length;
+    if (!isSky)
+    {
+        const float4 viewPosition = mul(ViewSrg::m_projectionMatrixInverse, float4(0.0, 0.0, depth, 1.0));
+        viewDepth = abs(viewPosition.z / viewPosition.w);
+    }
+    const float4 fog = SampleVolumetricFog(PassSrg::m_fogMap, PassSrg::LinearSampler, IN.m_texCoord, viewDepth);
+    const float amount = isSky ? ViewSrg::m_volumetricFog.m_skyAffect : 1.0;
+    OUT.m_color = float4(fog.rgb * amount, lerp(1.0, fog.a, amount));
+    return OUT;
+}

@@ -1,0 +1,5 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Builders/Common/AnyAssetBuilder.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Builders/Material/MaterialBuilder.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Builders/Material/MaterialBuilderUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Builders/Material/MaterialPipelineScriptRunner.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Builders/Material/MaterialTypeBuilder.cpp"

@@ -1,0 +1,72 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Keeps the pixels whose samples show different surfaces, to mark them in the stencil buffer. The forward pass shades a triangle
+// once per pixel, so the samples of all other pixels are the same.
+
+#include <Atom/Features/SrgSemantics.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertexUtil.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertexInfo.azsli>
+
+ShaderResourceGroup PassSrg : SRG_PerPass
+{
+    Texture2DMS<float4> m_normal;     // RGB10 = Normal (Encoded), A2 = Flags
+    Texture2DMS<float4> m_specularF0; // RGB8 = SpecularF0, A8 = Roughness
+    Texture2DMS<float4> m_albedo;     // RGB8 = Albedo, A = specularOcclusion
+    Texture2D<float>    m_linearDepth;
+}
+
+VSOutput MainVS(VSInput input)
+{
+    VSOutput OUT;
+    const float4 posTex = GetVertexPositionAndTexCoords(input.m_vertexID);
+    OUT.m_texCoord = float2(posTex.z, posTex.w);
+    OUT.m_position = float4(posTex.x, posTex.y, 0.0, 1.0);
+    return OUT;
+}
+
+// How far the depths on both sides are from one plane, compared to the depth. The inverse depth of a plane is linear on screen.
+float GetDepthStep(int2 pixel, int2 offset, int2 last, float inverseDepth)
+{
+    const float a = PassSrg::m_linearDepth.Load(int3(clamp(pixel - offset, int2(0, 0), last), 0));
+    const float b = PassSrg::m_linearDepth.Load(int3(clamp(pixel + offset, int2(0, 0), last), 0));
+    return abs(rcp(max(abs(a), 1e-4f)) + rcp(max(abs(b), 1e-4f)) - 2.0f * inverseDepth) / inverseDepth;
+}
+
+void MainPS(VSOutput IN)
+{
+    const int2 pixel = int2(IN.m_position.xy);
+    uint width, height, samples;
+    PassSrg::m_normal.GetDimensions(width, height, samples);
+    const float4 normal = PassSrg::m_normal.Load(pixel, 0);
+    const float4 specularF0 = PassSrg::m_specularF0.Load(pixel, 0);
+    const float4 albedo = PassSrg::m_albedo.Load(pixel, 0);
+    // About one step of the formats.
+    const float normalTolerance = 1.5f / 1023.0f;
+    const float colorTolerance = 1.5f / 255.0f;
+    bool edge = false;
+    for (uint i = 1; i < samples && !edge; ++i)
+    {
+        edge = any(abs(PassSrg::m_normal.Load(pixel, i) - normal) > normalTolerance) ||
+            any(abs(PassSrg::m_specularF0.Load(pixel, i) - specularF0) > colorTolerance) ||
+            any(abs(PassSrg::m_albedo.Load(pixel, i) - albedo) > colorTolerance);
+    }
+    if (!edge)
+    {
+        // Two surfaces that look the same can still get different light.
+        const float tolerance = 0.02f;
+        const int2 last = int2(width, height) - 1;
+        const float inverseDepth = rcp(max(abs(PassSrg::m_linearDepth.Load(int3(pixel, 0))), 1e-4f));
+        edge = GetDepthStep(pixel, int2(1, 0), last, inverseDepth) > tolerance ||
+            GetDepthStep(pixel, int2(0, 1), last, inverseDepth) > tolerance;
+    }
+    if (!edge)
+    {
+        discard;
+    }
+}

@@ -1,0 +1,30 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "SkyVolumeLUTPassTemplate",
+            "PassClass": "SkyAtmosphereLutPass",
+            "Slots": [
+                { "Name": "Transmittance", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_transmittanceLUT" },
+                { "Name": "MultiScattering", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_multiScatteringLUT" },
+                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_skyVolumeLUTOutput" }
+            ],
+            "ImageAttachments": [
+                { "Name": "Result", "Lifetime": "Transient", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "Size": { "Width": 32, "Height": 32, "Depth": 32 }, "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
+            ],
+            "Connections": [
+                { "LocalSlot": "Output", "AttachmentRef": { "Pass": "This", "Attachment": "Result" } }
+            ],
+            "PassData": {
+                "$type": "ComputePassData",
+                "ShaderAsset": { "FilePath": "Shaders/SkyAtmosphere/SkyVolumeLUTCS.shader" },
+                "ThreadCountX": 32,
+                "ThreadCountY": 32,
+                "ThreadCountZ": 32,
+                "BindViewSrg": true
+            }
+        }
+    }
+}

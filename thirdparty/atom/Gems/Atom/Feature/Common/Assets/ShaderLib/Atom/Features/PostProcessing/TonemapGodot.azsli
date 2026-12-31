@@ -1,0 +1,151 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// The tone mapping curves, adjustments and dithering of the Godot Engine, for a maximum output value of 1.
+// Ported from servers/rendering/renderer_rd/shaders/effects/tonemap.glsl:
+//   Copyright (c) 2014-present Godot Engine contributors. Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+//   MIT License
+// The constants must match those with which Godot calculates the curve parameters (environment_get_tonemap_parameters).
+
+#pragma once
+
+// These match Godot's EnvironmentToneMapper.
+#define GODOT_TONEMAP_LINEAR 0
+#define GODOT_TONEMAP_REINHARD 1
+#define GODOT_TONEMAP_FILMIC 2
+#define GODOT_TONEMAP_ACES 3
+#define GODOT_TONEMAP_AGX 4
+// Not a curve of Godot: the ACES transforms of DisplayMapper.azsl, followed by the adjustments of Godot.
+#define GODOT_TONEMAP_ATOM_ACES 5
+// Not a curve of Godot either: TonemapPiecewise.azsli.
+#define GODOT_TONEMAP_PIECEWISE 6
+
+float3 GodotTonemapReinhard(float3 color, float whiteSquared)
+{
+    return color * (1.0 + color / whiteSquared) / (1.0 + color);
+}
+
+float3 GodotTonemapFilmic(float3 color, float whiteTonemapped)
+{
+    const float exposureBias = 2.0;
+    const float A = 0.22 * exposureBias * exposureBias;
+    const float B = 0.30 * exposureBias;
+    const float C = 0.10;
+    const float D = 0.20;
+    const float E = 0.01;
+    const float F = 0.30;
+    return (((color * (A * color + C * B) + D * E) / (color * (A * color + B) + D * F)) - E / F) / whiteTonemapped;
+}
+
+// Adapted by Godot from https://github.com/TheRealMJP/BakingLab/blob/master/BakingLab/ACES.hlsl (MIT License).
+float3 GodotTonemapAces(float3 color, float whiteTonemapped)
+{
+    const float exposureBias = 1.8;
+    const float A = 0.0245786;
+    const float B = 0.000090537;
+    const float C = 0.983729;
+    const float D = 0.432951;
+    const float E = 0.238081;
+    const float3x3 rgbToRrt = float3x3(
+        0.59719, 0.35458, 0.04823,
+        0.07600, 0.90834, 0.01566,
+        0.02840, 0.13383, 0.83777);
+    const float3x3 odtToRgb = float3x3(
+        1.60475, -0.53108, -0.07367,
+        -0.10208, 1.10813, -0.00605,
+        -0.00327, -0.07276, 1.07602);
+
+    color = mul(rgbToRrt, color * exposureBias);
+    color = (color * (color + A) - B) / (color * (C * color + D) + E);
+    return mul(odtToRgb, color) / whiteTonemapped;
+}
+
+// https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/
+// parameters: contrast, toe a, slope, w. The color must not be negative.
+float3 GodotAllenwpCurve(float3 color, float4 parameters)
+{
+    const float crossoverPoint = 0.18;
+    const float shoulderMax = 1.0 - crossoverPoint;
+
+    float3 shoulder = color - crossoverPoint;
+    const float3 slope = parameters.z * shoulder;
+    shoulder = slope * (1.0 + shoulder / parameters.w) / (1.0 + slope / shoulderMax) + crossoverPoint;
+
+    float3 toe = pow(color, parameters.x);
+    toe = toe / (toe + parameters.y);
+
+    return lerp(toe, shoulder, step(crossoverPoint, color));
+}
+
+// Godot's approximation of the AgX of Blender, by EaryChow: https://github.com/EaryChow/AgX_LUT_Gen
+float3 GodotTonemapAgx(float3 color, float4 parameters)
+{
+    // The rows are the columns of Godot's matrices, hence the order of the multiplications.
+    const float3x3 rec709ToRec2020AgxInset = float3x3(
+        0.544814746488245, 0.140416948464053, 0.0888104196149096,
+        0.373787398372697, 0.754137554567394, 0.178871756420858,
+        0.0813978551390581, 0.105445496968552, 0.732317823964232);
+    const float3x3 agxOutsetRec2020ToRec709 = float3x3(
+        1.96488741169489, -0.299313364904742, -0.164352742528393,
+        -0.855988495690215, 1.32639796461980, -0.238183969428088,
+        -0.108898916004672, -0.0270845997150571, 1.40253671195648);
+
+    color = mul(color, rec709ToRec2020AgxInset);
+    color = min(GodotAllenwpCurve(color, parameters), 1.0);
+    return mul(color, agxOutsetRec2020ToRec709);
+}
+
+// color is linear with the primaries of sRGB, before and after.
+float3 GodotTonemap(float3 color, uint curve, float4 parameters)
+{
+    if (curve == GODOT_TONEMAP_LINEAR)
+    {
+        return color;
+    }
+    color = max(color, 0.0);
+    switch (curve)
+    {
+        case GODOT_TONEMAP_REINHARD:
+            return GodotTonemapReinhard(color, parameters.x);
+        case GODOT_TONEMAP_FILMIC:
+            return GodotTonemapFilmic(color, parameters.x);
+        case GODOT_TONEMAP_ACES:
+            return GodotTonemapAces(color, parameters.x);
+        default:
+            return GodotTonemapAgx(color, parameters);
+    }
+}
+
+float3 GodotLinearToSrgb(float3 color)
+{
+    const float3 low = 12.92 * color;
+    const float3 high = 1.055 * pow(max(color, 0.0031308), 1.0 / 2.4) - 0.055; // max avoids NaN for negative colors
+    return lerp(low, high, step(0.0031308, color));
+}
+
+float3 GodotSrgbToLinear(float3 color)
+{
+    const float3 low = color / 12.92;
+    const float3 high = pow((max(color, 0.0) + 0.055) / 1.055, 2.4); // max avoids NaN for negative colors
+    return lerp(low, high, step(0.04045, color));
+}
+
+// Contrast and saturation of an sRGB encoded color. Brightness applies to the linear one.
+float3 GodotAdjust(float3 color, float contrast, float saturation)
+{
+    color = lerp(0.5, color, contrast);
+    return lerp(dot(color, 1.0 / 3.0), color, saturation);
+}
+
+// Noise of one step of an 8 bit color, against banding.
+// https://alex.vlachos.com/graphics/Alex_Vlachos_Advanced_VR_Rendering_GDC2015.pdf
+float3 GodotDither(float2 pixel)
+{
+    const float3 dither = frac(dot(float2(171.0, 231.0), pixel) / float3(103.0, 71.0, 97.0));
+    return (dither - 0.5) / 255.0;
+}

@@ -35,3 +35,12 @@ Gems/Atom/Feature/Common/Code/3rdParty/ACES
 libraries/tiff/Include
 Gems/Atom/Feature/Common/Assets/ShaderLib
 libraries/lua
+Code/Tools/AssetProcessor/AssetBuilderSDK
+Code/Framework/AzToolsFramework
+Code/Framework/AzToolsFramework/AzToolsFramework
+Gems/Atom/RPI/Code/Source/RPI.Builders
+Code/Tools
+Gems/Atom/Asset/Shader/Code/Source
+Gems/Atom/Asset/Shader/Code/Source/Platform/Windows
+Gems/Atom/Asset/Shader/Code/Source/Editor
+libraries/mcpp/include

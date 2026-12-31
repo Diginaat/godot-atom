@@ -1,0 +1,657 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "MainPipeline",
+            "PassClass": "ParentPass",
+            "Slots": [
+                {
+                    "Name": "PipelineOutput",
+                    "SlotType": "InputOutput"
+                }
+            ],
+            "PassData": {
+                "$type": "PassData",
+                "PipelineGlobalConnections": [
+                    {
+                        "GlobalName": "PipelineOutput",
+                        "Slot": "PipelineOutput"
+                    }
+                ]
+            },
+            "PassRequests": [
+                {
+                    "Name": "MeshGpuCullingPass",
+                    "TemplateName": "MeshGpuCullingPassTemplate"
+                },
+                {
+                    "Name": "MorphTargetPass",
+                    "TemplateName": "MorphTargetPassTemplate"
+                },
+                {
+                    "Name": "SkinningPass",
+                    "TemplateName": "SkinningPassTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "SkinnedMeshOutputStream",
+                            "AttachmentRef": {
+                                "Pass": "MorphTargetPass",
+                                "Attachment": "MorphTargetDeltaOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "RayTracingAccelerationStructurePass",
+                    "TemplateName": "RayTracingAccelerationStructurePassTemplate"
+                },
+                {
+                    "Name": "DepthPrePass",
+                    "TemplateName": "DepthParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "SkinnedMeshes",
+                            "AttachmentRef": {
+                                "Pass": "SkinningPass",
+                                "Attachment": "SkinnedMeshOutputStream"
+                            }
+                        },
+                        {
+                            "LocalSlot": "PipelineOutput",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "DepthExportPass",
+                    "TemplateName": "DepthExportTemplate",
+                    "Enabled": false, // until a host shares the depth
+                    "Connections": [
+                        {
+                            "LocalSlot": "Input",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "MotionVectorPass",
+                    "TemplateName": "MotionVectorParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "SkinnedMeshes",
+                            "AttachmentRef": {
+                                "Pass": "SkinningPass",
+                                "Attachment": "SkinnedMeshOutputStream"
+                            }
+                        },
+                        {
+                            "LocalSlot": "Depth",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        },
+                        {
+                            "LocalSlot": "PipelineOutput",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "LightCullingPass",
+                    "TemplateName": "LightCullingParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "SkinnedMeshes",
+                            "AttachmentRef": {
+                                "Pass": "SkinningPass",
+                                "Attachment": "SkinnedMeshOutputStream"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthMSAA",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthMSAA"
+                            }
+                        },
+                        {
+                            "LocalSlot": "PipelineOutput",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "Shadows",
+                    "TemplateName": "ShadowParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "SkinnedMeshes",
+                            "AttachmentRef": {
+                                "Pass": "SkinningPass",
+                                "Attachment": "SkinnedMeshOutputStream"
+                            }
+                        },
+                        {
+                            "LocalSlot": "PipelineOutput",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "Depth",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthMSAA" 
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "OpaquePass",
+                    "TemplateName": "OpaqueParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "DirectionalShadowmap",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "DirectionalShadowmap"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DirectionalESM",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "DirectionalESM"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ProjectedShadowmap",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "ProjectedShadowmap"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ProjectedESM",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "ProjectedESM"
+                            }
+                        },
+                        {
+                            "LocalSlot": "TileLightData",
+                            "AttachmentRef": {
+                                "Pass": "LightCullingPass",
+                                "Attachment": "TileLightData"
+                            }
+                        },
+                        {
+                            "LocalSlot": "LightListRemapped",
+                            "AttachmentRef": {
+                                "Pass": "LightCullingPass",
+                                "Attachment": "LightListRemapped"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthLinear",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthLinear"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthStencil",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthMSAA"
+                            }
+                        },
+                        {
+                            "LocalSlot": "PipelineOutput",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "VolumetricFogPass",
+                    "TemplateName": "VolumetricFogParentTemplate",
+                    "Connections": [
+                        { "LocalSlot": "DirectionalShadowmap", "AttachmentRef": { "Pass": "Shadows", "Attachment": "DirectionalShadowmap" } },
+                        { "LocalSlot": "DirectionalESM", "AttachmentRef": { "Pass": "Shadows", "Attachment": "DirectionalESM" } },
+                        { "LocalSlot": "ProjectedShadowmap", "AttachmentRef": { "Pass": "Shadows", "Attachment": "ProjectedShadowmap" } },
+                        { "LocalSlot": "ProjectedESM", "AttachmentRef": { "Pass": "Shadows", "Attachment": "ProjectedESM" } }
+                    ]
+                },
+                {
+                    "Name": "SkyAtmospherePass",
+                    "TemplateName": "SkyAtmosphereParentTemplate"
+                },
+                {
+                    "Name": "SkyAtmosphereApplyPass",
+                    "TemplateName": "SkyAtmosphereApplyPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "SkyVolume", "AttachmentRef": { "Pass": "SkyAtmospherePass", "Attachment": "SkyVolume" } },
+                        { "LocalSlot": "Depth", "AttachmentRef": { "Pass": "DepthPrePass", "Attachment": "Depth" } },
+                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "OpaquePass", "Attachment": "Output" } }
+                    ]
+                },
+                {
+                    "Name": "DeferredFogPass",
+                    "TemplateName": "DeferredFogPassTemplate",
+                    "Enabled": false,
+                    "Connections": [
+                        {
+                            "LocalSlot": "InputLinearDepth",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthLinear"
+                            }
+                        },
+                        {
+                            "LocalSlot": "InputDepthStencil",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        },
+                        {
+                            "LocalSlot": "RenderTargetInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "SkyAtmosphereApplyPass",
+                                "Attachment": "InputOutput"
+                            }
+                        }
+                    ],
+                    "PassData": {
+                        "$type": "FullscreenTrianglePassData",
+                        "ShaderAsset": {
+                            "FilePath": "Shaders/ScreenSpace/DeferredFog.shader"
+                        },
+                        "BindViewSrg": true
+                    }
+                },
+                {
+                    "Name": "VolumetricFogApplyPass",
+                    "TemplateName": "VolumetricFogApplyPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "FogMap", "AttachmentRef": { "Pass": "VolumetricFogPass", "Attachment": "FogMap" } },
+                        { "LocalSlot": "Depth", "AttachmentRef": { "Pass": "DepthPrePass", "Attachment": "Depth" } },
+                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "DeferredFogPass", "Attachment": "RenderTargetInputOutput" } }
+                    ]
+                },
+                {
+                    "Name": "HostScreenPass",
+                    "TemplateName": "HostScreenTemplate",
+                    "Enabled": false, // until a shader of a host reads the screen
+                    "Connections": [
+                        {
+                            "LocalSlot": "NormalInput",
+                            "AttachmentRef": {
+                                "Pass": "OpaquePass",
+                                "Attachment": "Normal"
+                            }
+                        },
+                        {
+                            "LocalSlot": "SpecularF0Input",
+                            "AttachmentRef": {
+                                "Pass": "OpaquePass",
+                                "Attachment": "SpecularF0"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ColorInput",
+                            "AttachmentRef": {
+                                "Pass": "VolumetricFogApplyPass",
+                                "Attachment": "InputOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthInput",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthMSAA"
+                            }
+                        },
+                        {
+                            "LocalSlot": "LinearDepthInput",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthLinear"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "HostScreenMipsPass",
+                    "TemplateName": "DownsampleMipChainTemplate",
+                    "Enabled": false, // until a shader of a host reads the screen
+                    "Connections": [
+                        {
+                            "LocalSlot": "MipChainInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "HostScreenPass",
+                                "Attachment": "ScreenColor"
+                            }
+                        }
+                    ],
+                    "PassData": {
+                        "$type": "DownsampleMipChainPassData",
+                        "ShaderAsset": {
+                            "FilePath": "Shaders/PostProcessing/HostScreenMipCS.shader"
+                        }
+                    }
+                },
+                {
+                    "Name": "HostEffectExportBeforeTransparent",
+                    "TemplateName": "HostEffectExportBeforeTransparentTemplate",
+                    "Enabled": false, // until a host has an effect for this moment
+                    "Connections": [
+                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
+                    ]
+                },
+                {
+                    "Name": "HostEffectImportBeforeTransparent",
+                    "TemplateName": "HostEffectImportTemplate",
+                    "Enabled": false, // until a host has an effect for this moment
+                    "Connections": [
+                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "HostEffectExportBeforeTransparent", "Attachment": "ColorOutput" } },
+                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
+                    ]
+                },
+                {
+                    "Name": "HostAlphaOpaquePass",
+                    "TemplateName": "HostAlphaOpaqueTemplate",
+                    "Enabled": false, // until a host wants an image with a transparent background
+                    "Connections": [
+                        { "LocalSlot": "DepthInput", "AttachmentRef": { "Pass": "DepthPrePass", "Attachment": "DepthMSAA" } },
+                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "VolumetricFogApplyPass", "Attachment": "InputOutput" } }
+                    ]
+                },
+                {
+                    "Name": "TransparentPass",
+                    "TemplateName": "TransparentParentTemplate",
+                    "Connections": [
+                        { "LocalSlot": "VolumetricFogMap", "AttachmentRef": { "Pass": "VolumetricFogPass", "Attachment": "FogMap" } },
+                        {
+                            "LocalSlot": "DirectionalShadowmap",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "DirectionalShadowmap"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DirectionalESM",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "DirectionalESM"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ProjectedShadowmap",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "ProjectedShadowmap"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ProjectedESM",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "ProjectedESM"
+                            }
+                        },
+                        {
+                            "LocalSlot": "TileLightData",
+                            "AttachmentRef": {
+                                "Pass": "LightCullingPass",
+                                "Attachment": "TileLightData"
+                            }
+                        },
+                        {
+                            "LocalSlot": "LightListRemapped",
+                            "AttachmentRef": {
+                                "Pass": "LightCullingPass",
+                                "Attachment": "LightListRemapped"
+                            }
+                        },
+                        {
+                            "LocalSlot": "InputLinearDepth",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "DepthLinear"
+                            }
+                        },
+                        {
+                            "LocalSlot": "HostScreenColor",
+                            "AttachmentRef": {
+                                "Pass": "HostScreenPass",
+                                "Attachment": "ScreenColor"
+                            }
+                        },
+                        {
+                            "LocalSlot": "HostScreenDepth",
+                            "AttachmentRef": {
+                                "Pass": "HostScreenPass",
+                                "Attachment": "ScreenDepth"
+                            }
+                        },
+                        {
+                            "LocalSlot": "HostScreenNormalRoughness",
+                            "AttachmentRef": {
+                                "Pass": "HostScreenPass",
+                                "Attachment": "ScreenNormalRoughness"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthStencil",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        },
+                        {
+                            "LocalSlot": "InputOutput",
+                            "AttachmentRef": {
+                                "Pass": "VolumetricFogApplyPass",
+                                "Attachment": "InputOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "HostEffectExportAfterTransparent",
+                    "TemplateName": "HostEffectExportAfterTransparentTemplate",
+                    "Enabled": false, // until a host has an effect for this moment
+                    "Connections": [
+                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "TransparentPass", "Attachment": "InputOutput" } }
+                    ]
+                },
+                {
+                    "Name": "HostEffectImportAfterTransparent",
+                    "TemplateName": "HostEffectImportTemplate",
+                    "Enabled": false, // until a host has an effect for this moment
+                    "Connections": [
+                        { "LocalSlot": "ColorInput", "AttachmentRef": { "Pass": "HostEffectExportAfterTransparent", "Attachment": "ColorOutput" } },
+                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "TransparentPass", "Attachment": "InputOutput" } }
+                    ]
+                },
+                {
+                    "Name": "ReflectionCopyFrameBufferPass",
+                    "TemplateName": "ReflectionCopyFrameBufferPassTemplate",
+                    "Enabled": false,
+                    "Connections": [
+                        {
+                            "LocalSlot": "Input",
+                            "AttachmentRef": {
+                                "Pass": "TransparentPass",
+                                "Attachment": "InputOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "PostProcessPass",
+                    "TemplateName": "PostProcessParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "LightingInput",
+                            "AttachmentRef": {
+                                "Pass": "TransparentPass",
+                                "Attachment": "InputOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "Depth",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        },
+                        {
+                            "LocalSlot": "MotionVectors",
+                            "AttachmentRef": {
+                                "Pass": "MotionVectorPass",
+                                "Attachment": "MotionVectorOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "PipelineOutput",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "AuxGeomPass",
+                    "TemplateName": "AuxGeomPassTemplate",
+                    "Enabled": true,
+                    "Connections": [
+                        {
+                            "LocalSlot": "ColorInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "PostProcessPass",
+                                "Attachment": "Output"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        }
+                    ],
+                    "PassData": {
+                        "$type": "RasterPassData",
+                        "DrawListTag": "auxgeom",
+                        "BindViewSrg": true
+                    }
+                },
+                {
+                    "Name": "DebugOverlayPass",
+                    "TemplateName": "DebugOverlayParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "TileLightData",
+                            "AttachmentRef": {
+                                "Pass": "LightCullingPass",
+                                "Attachment": "TileLightData"
+                            }
+                        },
+                        {
+                            "LocalSlot": "RawLightingInput",
+                            "AttachmentRef": {
+                                "Pass": "PostProcessPass",
+                                "Attachment": "RawLightingOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "LuminanceMipChainInput",
+                            "AttachmentRef": {
+                                "Pass": "PostProcessPass",
+                                "Attachment": "LuminanceMipChainOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "InputOutput",
+                            "AttachmentRef": {
+                                "Pass": "AuxGeomPass",
+                                "Attachment": "ColorInputOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "UIPass",
+                    "TemplateName": "UIParentTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "InputOutput",
+                            "AttachmentRef": {
+                                "Pass": "DebugOverlayPass",
+                                "Attachment": "InputOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "CopyToSwapChain",
+                    "TemplateName": "FullscreenCopyTemplate",
+                    "Connections": [
+                        {
+                            "LocalSlot": "Input",
+                            "AttachmentRef": {
+                                "Pass": "UIPass",
+                                "Attachment": "InputOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "Output",
+                            "AttachmentRef": {
+                                "Pass": "PipelineGlobal",
+                                "Attachment": "PipelineOutput"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "Name": "HostAlphaApplyPass",
+                    "TemplateName": "HostAlphaApplyTemplate",
+                    "Enabled": false, // until a host wants an image with a transparent background
+                    "Connections": [
+                        { "LocalSlot": "AlphaInput", "AttachmentRef": { "Pass": "PostProcessPass", "Attachment": "HostAlpha" } },
+                        { "LocalSlot": "InputOutput", "AttachmentRef": { "Pass": "PipelineGlobal", "Attachment": "PipelineOutput" } }
+                    ]
+                }
+            ]
+        }
+    }
+}

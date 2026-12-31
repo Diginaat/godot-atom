@@ -64,17 +64,57 @@ if env["platform"] == "windows" and env["d3d12"] and env.msvc and env["arch"] ==
     env_mimalloc.Append(
         CPPDEFINES=[("MI_OPT_SIMD", "1"), ("MI_SKIP_COLLECT_ON_EXIT", "1"), ("MI_PROFILE", "0")]
     )
+    # Prepare shaders, see native/builder.
+    builder_projects = [
+        "AssetBuilderSDK",
+        "Atom_RHI.Edit",
+        "Atom_RHI_DX12.Builders.Static",
+        "Atom_RPI.Edit",
+        "Atom_RPI.Builders.Private.Object",
+        "AtomShader.Static",
+        "Atom_Feature_Common.Editor",
+        "mcpp",
+    ]
+    env_builder = env_atom.Clone()
+    env_builder.Append(CPPDEFINES=["ATOM_WITHOUT_ASSET_PROCESSOR", ("MCPP_LIB", "1")])
+    env_mcpp = env_builder.Clone()
+    # O3DE's compiler from AZSL to HLSL, a program of its own that the builders start.
+    compiler_projects = ["Azslc", "ShaderCompiler", "ShaderCompiler.Grammar", "antlr4", "jsoncpp"]
+    compiler_obj = []
+    env_compiler = env_atom.Clone()
+    with open(File(thirdparty_dir + "compiler_includes.txt").abspath) as file:
+        env_compiler.Prepend(CPPPATH=[thirdparty_dir + line.strip() for line in file])
+    env_compiler["CPPDEFINES"] = [define for define in env_compiler["CPPDEFINES"] if "_HAS_EXCEPTIONS" not in str(define)]
+    env_compiler.Append(CPPDEFINES=["ANTLR4CPP_STATIC"], CCFLAGS=["/EHsc"])
+    env_compiler["LIBS"] = []
+    env_compiler["LINKFLAGS"] = ["/nologo", "/SUBSYSTEM:CONSOLE"]
+    env_builder.Append(CXXFLAGS=["/FI" + File("native/builder/atom_builder_trace.h").abspath])
     atom_obj = []
     with open(File(thirdparty_dir + "sources.txt").abspath) as file:
         for line in file:
             project, source = line.strip().split(" ", 1)
-            env_source = {"lua": env_lua, "mimalloc": env_mimalloc}.get(project, env_atom)
+            env_source = {"lua": env_lua, "mimalloc": env_mimalloc, "mcpp": env_mcpp}.get(project, env_atom)
+            if project in compiler_projects:
+                if env.editor_build:
+                    env_compiler.add_source_files(compiler_obj, thirdparty_dir + source)
+                continue
+            if project in builder_projects:
+                if not env.editor_build:
+                    continue
+                if project != "mcpp":
+                    env_source = env_builder
             if source.endswith("AVX2.cpp"):
                 env_source = env_avx2
             env_source.add_source_files(atom_obj, thirdparty_dir + source)
     env_native = env_atom.Clone()
     env_native.Append(CCFLAGS=["/EHsc"])  # Catches C++ exceptions, such as a lack of memory.
     env_native.add_source_files(atom_obj, "native/*.cpp")
+    if env.editor_build:
+        env_native_builder = env_builder.Clone()
+        env_native_builder.Append(CCFLAGS=["/EHsc"])
+        env_native_builder.add_source_files(atom_obj, "native/builder/*.cpp")
+        env_compiler.add_source_files(compiler_obj, "native/azslc/*.cpp")
+        env_compiler.add_program("#bin/atom_tools/azslc", compiler_obj, PROGSUFFIX=".exe")
     atom_lib = env_atom.add_library("atom", atom_obj)
     env.Prepend(LIBS=[atom_lib])
     env.Append(LINKFLAGS=["d3d12.lib", "version.lib"])  # Libraries of Windows.

@@ -1,0 +1,159 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "HostScreenTemplate",
+            "PassClass": "FullScreenTriangle",
+            "Slots": [
+                {
+                    "Name": "NormalInput",
+                    "SlotType": "Input",
+                    "ScopeAttachmentUsage": "Shader"
+                },
+                {
+                    "Name": "SpecularF0Input",
+                    "SlotType": "Input",
+                    "ScopeAttachmentUsage": "Shader"
+                },
+                {
+                    "Name": "ColorInput",
+                    "SlotType": "Input",
+                    "ScopeAttachmentUsage": "Shader"
+                },
+                {
+                    "Name": "DepthInput",
+                    "SlotType": "Input",
+                    "ScopeAttachmentUsage": "Shader",
+                    "ImageViewDesc": {
+                        "AspectFlags": [
+                            "Depth"
+                        ]
+                    }
+                },
+                // Only stands in for the outputs while this pass is disabled. The transparent pass reads it anyway.
+                {
+                    "Name": "LinearDepthInput",
+                    "SlotType": "Input",
+                    "ScopeAttachmentUsage": "Shader",
+                    "ShaderInputName": "NoBind"
+                },
+                {
+                    "Name": "ScreenColor",
+                    "SlotType": "Output",
+                    "ScopeAttachmentUsage": "RenderTarget",
+                    "ImageViewDesc": {
+                        "MipSliceMin": 0,
+                        "MipSliceMax": 0
+                    },
+                    "LoadStoreAction": {
+                        "LoadAction": "DontCare"
+                    }
+                },
+                {
+                    "Name": "ScreenDepth",
+                    "SlotType": "Output",
+                    "ScopeAttachmentUsage": "RenderTarget",
+                    "LoadStoreAction": {
+                        "LoadAction": "DontCare"
+                    }
+                },
+                {
+                    "Name": "ScreenNormalRoughness",
+                    "SlotType": "Output",
+                    "ScopeAttachmentUsage": "RenderTarget",
+                    "LoadStoreAction": {
+                        "LoadAction": "DontCare"
+                    }
+                }
+            ],
+            "ImageAttachments": [
+                {
+                    "Name": "ScreenColorImage",
+                    "SizeSource": {
+                        "Source": {
+                            "Pass": "This",
+                            "Attachment": "ColorInput"
+                        }
+                    },
+                    "ImageDescriptor": {
+                        "Format": "R16G16B16A16_FLOAT",
+                        "SharedQueueMask": "Graphics"
+                    },
+                    "GenerateFullMipChain": true
+                },
+                {
+                    "Name": "ScreenDepthImage",
+                    "SizeSource": {
+                        "Source": {
+                            "Pass": "This",
+                            "Attachment": "ColorInput"
+                        }
+                    },
+                    "ImageDescriptor": {
+                        "Format": "R32_FLOAT",
+                        "SharedQueueMask": "Graphics"
+                    }
+                },
+                {
+                    "Name": "ScreenNormalRoughnessImage",
+                    "SizeSource": {
+                        "Source": {
+                            "Pass": "This",
+                            "Attachment": "ColorInput"
+                        }
+                    },
+                    "ImageDescriptor": {
+                        "Format": "R8G8B8A8_UNORM",
+                        "SharedQueueMask": "Graphics"
+                    }
+                }
+            ],
+            "Connections": [
+                {
+                    "LocalSlot": "ScreenColor",
+                    "AttachmentRef": {
+                        "Pass": "This",
+                        "Attachment": "ScreenColorImage"
+                    }
+                },
+                {
+                    "LocalSlot": "ScreenDepth",
+                    "AttachmentRef": {
+                        "Pass": "This",
+                        "Attachment": "ScreenDepthImage"
+                    }
+                },
+                {
+                    "LocalSlot": "ScreenNormalRoughness",
+                    "AttachmentRef": {
+                        "Pass": "This",
+                        "Attachment": "ScreenNormalRoughnessImage"
+                    }
+                }
+            ],
+            "FallbackConnections": [
+                {
+                    "Input": "LinearDepthInput",
+                    "Output": "ScreenColor"
+                },
+                {
+                    "Input": "LinearDepthInput",
+                    "Output": "ScreenDepth"
+                },
+                {
+                    "Input": "LinearDepthInput",
+                    "Output": "ScreenNormalRoughness"
+                }
+            ],
+            "PassData": {
+                "$type": "FullscreenTrianglePassData",
+                "ShaderAsset": {
+                    "FilePath": "Shaders/PostProcessing/HostScreen.shader"
+                },
+                "BindViewSrg": true
+            }
+        }
+    }
+}

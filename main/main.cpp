@@ -80,6 +80,7 @@
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/renderer_rd/atom/atom_bridge.h"
+#include "servers/rendering/renderer_rd/atom/atom_data_builder.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
@@ -3945,6 +3946,9 @@ Error Main::setup2(bool p_show_boot_logo) {
 	// for the C# docs generation in the bindings.
 	List<String> cmdline_args = OS::get_singleton()->get_cmdline_args();
 	BindingsGenerator::handle_cmdline_args(cmdline_args);
+#endif
+#ifdef TOOLS_ENABLED
+	AtomDataBuilder::handle_cmdline_args(OS::get_singleton()->get_cmdline_args());
 #endif
 
 #ifdef DEBUG_ENABLED

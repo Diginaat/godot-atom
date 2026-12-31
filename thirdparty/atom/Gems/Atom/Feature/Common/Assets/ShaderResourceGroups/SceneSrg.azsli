@@ -1,0 +1,263 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#ifndef AZ_COLLECTING_PARTIAL_SRGS
+#error Do not include this file directly. Include the main .srgi file instead.
+#endif
+
+#include <Atom/Feature/Common/Assets/ShaderResourceGroups/SkyBox/SceneSrg.azsli>
+#include <Atom/Feature/Common/Assets/ShaderResourceGroups/CoreLights/SceneSrg.azsli>
+#include <Atom/Feature/Common/Assets/ShaderResourceGroups/PostProcessing/SceneSrg.azsli>
+#include <Atom/Feature/Common/Assets/ShaderResourceGroups/MeshInfo/SceneSrg.azsli>
+#include <Atom/Feature/Common/Assets/ShaderResourceGroups/FallbackPBRMaterial/SceneSrg.azsli>
+
+partial ShaderResourceGroup SceneSrg
+{
+
+    struct ObjectToWorld
+    {
+        row_major float3x4 m_transform;
+    };
+    
+    struct NormalToWorld
+    {
+        row_major float3x4 m_transform;
+    };
+
+    StructuredBuffer<ObjectToWorld> m_objectToWorldBuffer;
+    StructuredBuffer<NormalToWorld> m_objectToWorldInverseTransposeBuffer;
+    StructuredBuffer<ObjectToWorld> m_objectToWorldHistoryBuffer;
+
+    // Copies of meshes that the host places on the GPU, see MeshFeatureProcessorInterface::SetHostCopies. Every copy has 8 texels:
+    // the rows of its transform to the space of the object, its color, the same rows for the previous frame, and what is
+    // added to (xy) and first multiplied with (zw) its texture coordinates.
+    Texture2D<float4> m_hostCopies;
+
+    // For the shaders of the host, see HostShader.materialtype: its clock in seconds for this (x) and the previous frame (y), and the
+    // bindless index of the buffer with the values that all these shaders share.
+    float2 m_hostTime;
+    uint m_hostGlobals;
+    
+    TextureCube m_specularEnvMap;
+    TextureCube m_diffuseEnvMap;
+    float4 m_iblOrientation;
+    float m_iblExposure;
+    
+    // --- Debugging ---
+
+    bool m_debuggingEnabled;
+
+    // Material debug overrides...
+    float3 m_debugOverrideBaseColor;
+    float m_debugOverrideRoughness;
+    float m_debugOverrideMetallic;
+
+    // Specifies a lighting direction and intensity for debug purposes 
+    float3 m_debugLightingDirection;
+    float3 m_debugLightingIntensity;
+
+    float m_customDebugFloat01;
+    float m_customDebugFloat02;
+    float m_customDebugFloat03;
+    float m_customDebugFloat04;
+
+    // --- Samplers ---
+
+    // Everything that the shaders of the host can ask for.
+    Sampler m_hostSamplerNearestClamp
+    {
+        MinFilter = Point;
+        MagFilter = Point;
+        MipFilter = Point;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+        MaxLOD = 0.0;
+    };
+    Sampler m_hostSamplerLinearClamp
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Point;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+        MaxLOD = 0.0;
+    };
+    Sampler m_hostSamplerNearestMipmapClamp
+    {
+        MinFilter = Point;
+        MagFilter = Point;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+    Sampler m_hostSamplerLinearMipmapClamp
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+    Sampler m_hostSamplerNearestMipmapAnisotropicClamp
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+        MaxAnisotropy = 4;
+    };
+    Sampler m_hostSamplerLinearMipmapAnisotropicClamp
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+        MaxAnisotropy = 4;
+    };
+    Sampler m_hostSamplerNearestRepeat
+    {
+        MinFilter = Point;
+        MagFilter = Point;
+        MipFilter = Point;
+        AddressU = Wrap;
+        AddressV = Wrap;
+        AddressW = Wrap;
+        MaxLOD = 0.0;
+    };
+    Sampler m_hostSamplerLinearRepeat
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Point;
+        AddressU = Wrap;
+        AddressV = Wrap;
+        AddressW = Wrap;
+        MaxLOD = 0.0;
+    };
+    Sampler m_hostSamplerNearestMipmapRepeat
+    {
+        MinFilter = Point;
+        MagFilter = Point;
+        MipFilter = Linear;
+        AddressU = Wrap;
+        AddressV = Wrap;
+        AddressW = Wrap;
+    };
+    Sampler m_hostSamplerLinearMipmapRepeat
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Wrap;
+        AddressV = Wrap;
+        AddressW = Wrap;
+    };
+    Sampler m_hostSamplerNearestMipmapAnisotropicRepeat
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Wrap;
+        AddressV = Wrap;
+        AddressW = Wrap;
+        MaxAnisotropy = 4;
+    };
+    Sampler m_hostSamplerLinearMipmapAnisotropicRepeat
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Wrap;
+        AddressV = Wrap;
+        AddressW = Wrap;
+        MaxAnisotropy = 4;
+    };
+
+    Sampler m_samplerEnv
+    {
+        AddressU = Wrap;
+        AddressV = Wrap;
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+    };
+    
+    // --- Functions ---
+
+    float4x4 GetObjectToWorldMatrix(uint objectId)
+    {
+        return float4x4(
+            m_objectToWorldBuffer[objectId].m_transform[0],
+            m_objectToWorldBuffer[objectId].m_transform[1],
+            m_objectToWorldBuffer[objectId].m_transform[2],
+            float4(0, 0, 0, 1));
+    }
+    
+    // Used for transforming normals, handles non-uniform scale correctly.
+    float3x3 GetObjectToWorldInverseTransposeMatrix(uint objectId)
+    {
+        return float3x3(
+            m_objectToWorldInverseTransposeBuffer[objectId].m_transform[0].xyz,
+            m_objectToWorldInverseTransposeBuffer[objectId].m_transform[1].xyz,
+            m_objectToWorldInverseTransposeBuffer[objectId].m_transform[2].xyz
+        );
+    }
+    
+    // The value that the host has given to an object, see TransformServiceFeatureProcessorInterface::SetHostInstanceDataForId.
+    uint GetHostInstanceData(uint objectId)
+    {
+        return uint(m_objectToWorldInverseTransposeBuffer[objectId].m_transform[0].w);
+    }
+
+    float4x4 GetObjectToWorldMatrixPrev(uint objectId)
+    {
+        return float4x4(
+            m_objectToWorldHistoryBuffer[objectId].m_transform[0],
+            m_objectToWorldHistoryBuffer[objectId].m_transform[1],
+            m_objectToWorldHistoryBuffer[objectId].m_transform[2],
+            float4(0, 0, 0, 1));
+    }
+
+    float4 GetHostCopyTexel(uint copy, uint texel)
+    {
+        // The image is 2048 texels wide.
+        const uint index = copy * 8 + texel;
+        return m_hostCopies.Load(int3(index & 2047, index >> 11, 0));
+    }
+
+    float4x4 GetHostCopyMatrix(uint copy)
+    {
+        return float4x4(GetHostCopyTexel(copy, 0), GetHostCopyTexel(copy, 1), GetHostCopyTexel(copy, 2), float4(0, 0, 0, 1));
+    }
+
+    float4x4 GetHostCopyMatrixPrev(uint copy)
+    {
+        return float4x4(GetHostCopyTexel(copy, 4), GetHostCopyTexel(copy, 5), GetHostCopyTexel(copy, 6), float4(0, 0, 0, 1));
+    }
+
+    // The inverse transpose with another scale, so the result has to be normalized.
+    float3x3 GetHostCopyNormalMatrix(uint copy)
+    {
+        const float3 x = GetHostCopyTexel(copy, 0).xyz;
+        const float3 y = GetHostCopyTexel(copy, 1).xyz;
+        const float3 z = GetHostCopyTexel(copy, 2).xyz;
+        const float3x3 cofactors = float3x3(cross(y, z), cross(z, x), cross(x, y));
+        const float size = max(length(cofactors[0]), max(length(cofactors[1]), length(cofactors[2])));
+        return cofactors * ((dot(x, cofactors[0]) < 0.0 ? -1.0 : 1.0) / max(size, 1e-30));
+    }
+}
+
+

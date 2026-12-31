@@ -1,0 +1,46 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#include <Atom/RPI/Math.azsli>
+
+enum class ReflectionScreenSpaceRayTracingResult
+{
+    NoRayTracing,
+    Hit,
+    Miss
+};
+
+enum class ReflectionScreenSpaceRayTracingHitResult
+{
+    None,
+    OnScreen,
+    OffScreen,
+    Obstructed
+};
+
+// The mip of a cubemap for the roughness that the forward pass wrote. Surfaces have a roughness of at least 0.024, see
+// MinRoughnessLinear in MaterialUtils.azsli. Without the offset a perfect mirror would show 12% of the blurry second mip.
+float GetReflectionMip(float roughness)
+{
+    const float minRoughness = 0.024f;
+    const float roughestMip = 5.0f; // the same as GetRoughnessMip
+    return saturate((roughness - minRoughness) / (1.0f - minRoughness)) * roughestMip;
+}
+
+float4 ReconstructWorldPositionFromDepth(float2 screenCoords, float depth, uint2 dimensions, uint sampleIndex)
+{
+    float2 UV = saturate(screenCoords / dimensions);
+
+    float x = UV.x * 2.0f - 1.0f;
+    float y = (1.0f - UV.y) * 2.0f - 1.0f;
+    float4 projectedPos = float4(x, y, depth, 1.0f);
+    float4 positionVS = mul(ViewSrg::m_projectionMatrixInverse, projectedPos);
+    positionVS /= positionVS.w;
+    float4 positionWS = mul(ViewSrg::m_viewMatrixInverse, positionVS);
+    return positionWS;
+}

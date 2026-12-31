@@ -1,0 +1,17 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "MeshGpuCullingPassTemplate",
+            "PassClass": "MeshGpuCullingPass",
+            "PassData": {
+                "$type": "ComputePassData",
+                "ShaderAsset": {
+                    "FilePath": "Shaders/MeshInstancing/MeshGpuCullingCS.shader"
+                }
+            }
+        }
+    }
+}

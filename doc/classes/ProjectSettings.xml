@@ -2932,6 +2932,57 @@
 		<member name="rendering/anti_aliasing/screen_space_roughness_limiter/limit" type="float" setter="" getter="" default="0.18">
 			[b]Note:[/b] This property is only read when the project starts. To control the screen-space roughness limiter at runtime, call [method RenderingServer.screen_space_roughness_limiter_set_active] instead.
 		</member>
+		<member name="rendering/atom/default_ambient_occlusion" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], Atom adds ambient occlusion with its own settings when the [Environment] does not use SSAO, as part of Atom's own look. If [code]false[/code], only environments with [member Environment.ssao_enabled] get it.
+		</member>
+		<member name="rendering/atom/default_material" type="String" setter="" getter="" default="&quot;&quot;">
+			The material of [member rendering/atom/model] for parts without a material of their own, as a path inside Atom's prepared data. Only meant for tests of Atom itself.
+		</member>
+		<member name="rendering/atom/indirect_light_on_compute_queue" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the light from the surroundings (PXTGI) is calculated on a compute queue of the graphics card, at the same time as Atom's next frame. This is faster on most graphics cards. If [code]false[/code], it is calculated after each frame, which can help to find out whether a problem has to do with it.
+		</member>
+		<member name="rendering/atom/look" type="int" setter="" getter="" default="0">
+			The look of the image. [b]Atom[/b] uses Atom's own colors, glow and strength of ambient occlusion, which gives more contrast. [b]Forward+[/b] uses the tonemappers and glow of Godot with all settings of the [Environment], for projects that were made for Forward+.
+		</member>
+		<member name="rendering/atom/material_map" type="String" setter="" getter="" default="&quot;&quot;">
+			A file that tells which material belongs to which part of [member rendering/atom/model]. Only meant for tests of Atom itself.
+		</member>
+		<member name="rendering/atom/model" type="String" setter="" getter="" default="&quot;&quot;">
+			A model of O3DE that Atom draws instead of the 3D scene, as a path inside Atom's prepared data. Only meant for tests of Atom itself.
+		</member>
+		<member name="rendering/atom/piecewise_shoulder_angle" type="float" setter="" getter="" default="0.632">
+			How much of the bend towards white is kept at the end of the curve. Higher values keep more differences between very bright colors. Only used if [member rendering/atom/tonemapper] is [b]Piecewise[/b].
+		</member>
+		<member name="rendering/atom/piecewise_shoulder_length" type="float" setter="" getter="" default="0.923">
+			The part of the range above the middle of the curve that bends towards white. With [code]0.0[/code], bright colors are cut off without a bend. Only used if [member rendering/atom/tonemapper] is [b]Piecewise[/b].
+		</member>
+		<member name="rendering/atom/piecewise_shoulder_strength" type="float" setter="" getter="" default="4.0">
+			How far the bend towards white reaches, in stops above the straight part of the curve. Higher values keep details in brighter areas, and make them darker. Only used if [member rendering/atom/tonemapper] is [b]Piecewise[/b].
+		</member>
+		<member name="rendering/atom/piecewise_toe_length" type="float" setter="" getter="" default="0.766">
+			The part of the dark colors that bends towards black. Only used if [member rendering/atom/tonemapper] is [b]Piecewise[/b].
+		</member>
+		<member name="rendering/atom/piecewise_toe_strength" type="float" setter="" getter="" default="0.385">
+			How strongly dark colors bend towards black. Higher values give darker shadows with more contrast. Only used if [member rendering/atom/tonemapper] is [b]Piecewise[/b].
+		</member>
+		<member name="rendering/atom/render_in_editor" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], Atom also draws the 3D editor. If [code]false[/code], the editor uses Forward+, and only the running project uses Atom.
+		</member>
+		<member name="rendering/atom/render_thread" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], Atom prepares its frame on a thread of its own, while Godot does the rest of its work. Views with a [CompositorEffect] do not use it. If [code]false[/code], everything happens on one thread, which is slower, but can help to find out whether a problem has to do with it.
+		</member>
+		<member name="rendering/atom/sky_size" type="int" setter="" getter="" default="1024">
+			The size of the images in which Atom keeps the sky, in pixels for each of the 6 sides. Higher values make the sky sharper, and cost more video memory and time when the sky changes.
+		</member>
+		<member name="rendering/atom/sun_direction" type="Vector3" setter="" getter="" default="Vector3(-0.35, -0.56, 0.75)">
+			The direction from which the sun shines on [member rendering/atom/model]. Only meant for tests of Atom itself.
+		</member>
+		<member name="rendering/atom/sun_illuminance" type="float" setter="" getter="" default="12.0">
+			The strength of the sun on [member rendering/atom/model]. Only meant for tests of Atom itself.
+		</member>
+		<member name="rendering/atom/tonemapper" type="int" setter="" getter="" default="0">
+			How [member rendering/atom/look] [b]Atom[/b] fits the brightness of the scene to that of a screen. [b]Piecewise[/b] is an adjustable curve that is close to ACES, see the settings that start with [code]piecewise_[/code]. [b]ACES[/b] is Atom's original.
+		</member>
 		<member name="rendering/camera/depth_of_field/depth_of_field_bokeh_quality" type="int" setter="" getter="" default="1">
 			Sets the quality of the depth of field effect. Higher quality takes more samples, which is slower but looks smoother.
 		</member>

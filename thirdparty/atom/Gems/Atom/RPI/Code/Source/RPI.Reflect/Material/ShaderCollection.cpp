@@ -322,7 +322,10 @@ namespace AZ
             {
                 return;
             }
+            // The new reference comes from an event, which does not know how this one has to be loaded.
+            const Data::AssetLoadBehavior loadBehavior = m_shaderAsset.GetAutoLoadBehavior();
             m_shaderAsset = newShaderAsset;
+            m_shaderAsset.SetAutoLoadBehavior(loadBehavior);
             [[maybe_unused]] bool success = InitializeShaderOptionGroup();
             AZ_Assert(success, "Failed to InitializeShaderOptionGroup using shaderAsset with uuid=%s and hint=%s"
                 , newShaderAsset.GetId().ToFixedString().c_str(), newShaderAsset.GetHint().c_str());

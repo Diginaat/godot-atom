@@ -1,0 +1,530 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Calculates for every cell of the grid how much light it sends to the camera (rgb, per meter) and how dense it is (a).
+// The formulas are those of volumetric_fog.glsl and volumetric_fog_process.glsl of Godot, with the lights and shadows of Atom.
+
+#define ENABLE_SHADOWS 1
+#define USING_COMPUTE_SHADER_DIRECTIONAL_LIGHT 1
+
+#include <Atom/Features/SrgSemantics.azsli>
+#include <scenesrg_all.srgi>
+#include <viewsrg_all.srgi>
+#include <Atom/RPI/Math.azsli>
+#include <Atom/Features/MatrixUtility.azsli>
+#include <Atom/Features/PBR/LightingUtils.azsli>
+#include <Atom/Features/Shadow/NormalOffsetShadows.azsli>
+#include <Atom/Features/Shadow/BicubicPcfFilters.azsli>
+#include <Atom/Features/Shadow/Shadow.azsli>
+
+ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback // for the options of the shadow filters, which are not used here
+{
+    Texture2DArray<float> m_directionalLightShadowmap;
+    Texture2DArray<float> m_directionalLightExponentialShadowmap;
+    Texture2DArray<float> m_projectedShadowmaps;
+    Texture2DArray<float> m_projectedExponentialShadowmap;
+    Texture3D<float4> m_history;
+    RWTexture3D<float4> m_output;
+
+    uint m_hasHistory;
+
+    Sampler LinearSampler
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+
+    Sampler PointSampler
+    {
+        MinFilter = Point;
+        MagFilter = Point;
+        MipFilter = Point;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+}
+
+#include <Atom/Features/Shadow/DirectionalLightShadowCalculator.azsli>
+#include <Atom/Features/Shadow/ProjectedShadow.azsli>
+#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
+
+#define GROUP_SIZE_X 8
+#define GROUP_SIZE_Y 8
+#define GROUP_SIZE_Z 4
+#define GROUP_THREADS (GROUP_SIZE_X * GROUP_SIZE_Y * GROUP_SIZE_Z)
+
+// What can reach the cells of a thread group: an index with one of these types in the highest bits
+#define ITEM_POINT_LIGHT 0u
+#define ITEM_DISK_LIGHT 1u
+#define ITEM_QUAD_LIGHT 2u
+#define ITEM_VOLUME 3u
+#define ITEM_TYPE_SHIFT 30u
+#define ITEM_INDEX_MASK 0x3FFFFFFFu
+#define MAX_ITEMS 256u
+
+groupshared uint g_items[MAX_ITEMS];
+groupshared uint g_itemCount;
+
+static const float MinDensity = 0.00005;        // below this the fog does not reflect any light
+static const float MinFogEnergy = 0.001;
+static const float MinLightDistance2 = 0.01;    // keeps the cell that contains a lamp from becoming extremely bright
+
+static const uint JitterCount = 16;
+static const float3 Jitter[JitterCount] =
+{
+    float3(0.5, 0.33333333, 0.2),
+    float3(0.25, 0.66666667, 0.4),
+    float3(0.75, 0.11111111, 0.6),
+    float3(0.125, 0.44444444, 0.8),
+    float3(0.625, 0.77777778, 0.04),
+    float3(0.375, 0.22222222, 0.24),
+    float3(0.875, 0.55555556, 0.44),
+    float3(0.0625, 0.88888889, 0.64),
+    float3(0.5625, 0.03703704, 0.84),
+    float3(0.3125, 0.37037037, 0.08),
+    float3(0.8125, 0.7037037, 0.28),
+    float3(0.1875, 0.14814815, 0.48),
+    float3(0.6875, 0.48148148, 0.68),
+    float3(0.4375, 0.81481481, 0.88),
+    float3(0.9375, 0.25925926, 0.12),
+    float3(0.03125, 0.59259259, 0.32)
+};
+
+float3 TransformPoint(float4 rows[3], float3 position)
+{
+    const float4 homogeneous = float4(position, 1.0);
+    return float3(dot(rows[0], homogeneous), dot(rows[1], homogeneous), dot(rows[2], homogeneous));
+}
+
+// How much light goes on in a direction with this cosine to its old one
+float HenyeyGreenstein(float cosTheta, float g)
+{
+    const float isotropic = 0.0795774715459; // 1 / (4 * PI)
+    return isotropic * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1.0e-4), 1.5);
+}
+
+// --- Lists of a thread group ---
+
+void AddItem(uint type, uint index)
+{
+    uint place;
+    InterlockedAdd(g_itemCount, 1, place);
+    if (place < MAX_ITEMS)
+    {
+        g_items[place] = (type << ITEM_TYPE_SHIFT) | index;
+    }
+}
+
+bool SphereTouchesBox(float3 worldCenter, float radius2, float3 boxMin, float3 boxMax)
+{
+    const float3 center = mul(ViewSrg::m_viewMatrix, float4(worldCenter, 1.0)).xyz;
+    const float3 toBox = max(max(boxMin - center, center - boxMax), 0.0);
+    return dot(toBox, toBox) < radius2;
+}
+
+void GetGroupBounds(uint3 groupId, out float3 boxMin, out float3 boxMax)
+{
+    const float3 groupSize = float3(GROUP_SIZE_X, GROUP_SIZE_Y, GROUP_SIZE_Z) / float3(ViewSrg::m_volumetricFog.m_gridSize);
+    boxMin = float3(1.0e30, 1.0e30, 1.0e30);
+    boxMax = -boxMin;
+    for (uint corner = 0; corner < 8; ++corner)
+    {
+        const float3 offset = float3(corner & 1, (corner >> 1) & 1, corner >> 2);
+        const float3 position = VolumetricFogGridToView((float3(groupId) + offset) * groupSize);
+        boxMin = min(boxMin, position);
+        boxMax = max(boxMax, position);
+    }
+}
+
+// Every thread tests a part of the lights and volumes.
+void FindItems(uint thread, uint3 groupId)
+{
+    float3 boxMin;
+    float3 boxMax;
+    GetGroupBounds(groupId, boxMin, boxMax);
+
+    uint index;
+    for (index = thread; index < ViewSrg::m_pointLightCount; index += GROUP_THREADS)
+    {
+        const PointLight light = ViewSrg::m_pointLights[index];
+        if (light.m_affectsGIFactor > MinFogEnergy && SphereTouchesBox(light.m_position, rcp(light.m_invAttenuationRadiusSquared), boxMin, boxMax))
+        {
+            AddItem(ITEM_POINT_LIGHT, index);
+        }
+    }
+    for (index = thread; index < ViewSrg::m_diskLightCount; index += GROUP_THREADS)
+    {
+        const DiskLight light = ViewSrg::m_diskLights[index];
+        if (light.m_affectsGIFactor > MinFogEnergy && SphereTouchesBox(light.m_position, rcp(light.m_invAttenuationRadiusSquared), boxMin, boxMax))
+        {
+            AddItem(ITEM_DISK_LIGHT, index);
+        }
+    }
+    for (index = thread; index < ViewSrg::m_quadLightCount; index += GROUP_THREADS)
+    {
+        const QuadLight light = ViewSrg::m_quadLights[index];
+        if (light.m_affectsGIFactor > MinFogEnergy && SphereTouchesBox(light.m_position, rcp(light.m_invAttenuationRadiusSquared), boxMin, boxMax))
+        {
+            AddItem(ITEM_QUAD_LIGHT, index);
+        }
+    }
+    for (index = thread; index < ViewSrg::m_fogVolumeCount; index += GROUP_THREADS)
+    {
+        const ViewSrg::FogVolume volume = ViewSrg::m_fogVolumes[index];
+        if (volume.m_shape == VOLUMETRIC_FOG_SHAPE_WORLD || SphereTouchesBox(volume.m_center, volume.m_radius * volume.m_radius, boxMin, boxMax))
+        {
+            AddItem(ITEM_VOLUME, index);
+        }
+    }
+}
+
+// --- Fog volumes ---
+
+// The distance to the surface of the volume, negative inside. See https://iquilezles.org/articles/distfunctions
+float GetVolumeDistance(uint shape, float3 position, float3 halfSize)
+{
+    switch (shape)
+    {
+    case VOLUMETRIC_FOG_SHAPE_ELLIPSOID:
+        {
+            const float k0 = length(position / halfSize);
+            const float k1 = length(position / (halfSize * halfSize));
+            return k0 * (k0 - 1.0) / max(k1, 1.0e-6);
+        }
+    case VOLUMETRIC_FOG_SHAPE_CONE:
+        {
+            const float2 slope = normalize(float2(1.0 / max(0.001, min(halfSize.x, halfSize.z) * 0.5), 1.0 / max(0.001, halfSize.y)));
+            return max(dot(slope, float2(length(position.xz), position.y - halfSize.y)), -halfSize.y - position.y);
+        }
+    case VOLUMETRIC_FOG_SHAPE_CYLINDER:
+        {
+            const float2 d = abs(float2(length(position.xz), position.y)) - float2(min(halfSize.x, halfSize.z), halfSize.y);
+            return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
+        }
+    case VOLUMETRIC_FOG_SHAPE_BOX:
+        {
+            const float3 q = abs(position) - halfSize;
+            return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+        }
+    default:
+        return -1.0; // everywhere
+    }
+}
+
+void AddVolume(uint index, float3 worldPosition, inout float density, inout float3 scattering, inout float3 emission)
+{
+    const ViewSrg::FogVolume volume = ViewSrg::m_fogVolumes[index];
+    const float distance = GetVolumeDistance(volume.m_shape, TransformPoint(volume.m_worldToLocal, worldPosition), volume.m_size * 0.5);
+    const float coverage = 1.0 - smoothstep(-0.1, 0.0, distance);
+    if (coverage <= 0.0)
+    {
+        return;
+    }
+    // FogMaterial
+    float amount = volume.m_density * saturate(exp2(-volume.m_heightFalloff * (worldPosition.z - volume.m_center.z)));
+    // Without a shape Godot uses the size of the grid here.
+    const float3 size = volume.m_shape == VOLUMETRIC_FOG_SHAPE_WORLD ? 2.0 * float3(ViewSrg::m_volumetricFog.m_gridSize) : volume.m_size;
+    const float smallestSize = min(min(size.x, size.y), size.z);
+    amount *= pow(saturate(-2.0 * distance / smallestSize), volume.m_edgeFade);
+    amount *= coverage;
+
+    density += amount;
+    scattering += saturate(volume.m_albedo * saturate(amount));
+    emission += clamp(volume.m_emission * saturate(amount), 0.0, 4.0);
+}
+
+// --- Shadows. One comparison is enough: the jitter and the history blur the result. ---
+
+float GetSunVisibility(uint shadowIndex, float3 position)
+{
+    DirectionalShadowCalculator shadow;
+    shadow.SetLightIndex(shadowIndex);
+    shadow.SetWorldPos(position);
+    shadow.SetWorldNormal(real3(0.0, 0.0, 0.0));
+    shadow.SetReceiverShadowPlaneBiasEnable(false);
+    shadow.ComputeShadowCoords();
+    if (shadow.m_maxCascade < 0)
+    {
+        return 1.0;
+    }
+    float visibility = 1.0;
+    const int lastCascade = min(shadow.m_maxCascade, shadow.m_cascadeCount - 1);
+    for (int cascade = shadow.m_minCascade; cascade <= lastCascade; ++cascade)
+    {
+        const float3 coord = shadow.m_shadowCoords[cascade];
+        visibility = min(visibility, PassSrg::m_directionalLightShadowmap.SampleCmpLevelZero(SceneSrg::m_hwPcfSampler, float3(coord.xy, cascade), coord.z));
+    }
+    return visibility;
+}
+
+float GetProjectedVisibility(uint shadowIndex, float3 position)
+{
+    if (shadowIndex == 0xFFFF)
+    {
+        return 1.0;
+    }
+    const uint size = ViewSrg::m_projectedFilterParams[shadowIndex].m_shadowmapSize;
+    if (size <= 1)
+    {
+        return 1.0;
+    }
+    ProjectedShadow shadow;
+    shadow.m_viewPosition = ViewSrg::m_worldPosition;
+    shadow.m_lightDirection = float3(0.0, 0.0, 0.0);
+    shadow.m_shadowIndex = shadowIndex;
+    shadow.m_worldPosition = position;
+    shadow.m_normalVector = float3(0.0, 0.0, 0.0);
+    shadow.SetShadowPosition();
+
+    // The other shadow maps of the atlas are beside this one.
+    const float margin = 0.5 / float(size);
+    const float2 coord = clamp(shadow.m_shadowPosition.xy, margin, 1.0 - margin);
+    const float3 atlasPosition = shadow.GetAtlasPosition(coord);
+    return PassSrg::m_projectedShadowmaps.SampleCmpLevelZero(SceneSrg::m_hwPcfSampler,
+        float3(atlasPosition.xy * ViewSrg::m_invShadowmapAtlasSize, atlasPosition.z), shadow.m_shadowPosition.z - shadow.m_bias);
+}
+
+uint GetPointShadowIndex(PointLight light, float3 position)
+{
+    const float3 toPosition = position - light.m_position;
+    const float3 size = abs(toPosition);
+    uint face;
+    if (size.x >= size.y && size.x >= size.z)
+    {
+        face = toPosition.x < 0.0 ? 0 : 1;
+    }
+    else if (size.y >= size.z)
+    {
+        face = toPosition.y < 0.0 ? 2 : 3;
+    }
+    else
+    {
+        face = toPosition.z < 0.0 ? 4 : 5;
+    }
+    return (light.m_shadowIndices[face >> 1] >> ((face & 1) * 16)) & 0xFFFF;
+}
+
+// --- Lights. The falloff is that of Atom's lights, see PointLight.azsli, DiskLight.azsli and QuadLight.azsli. ---
+
+float GetRadiusAttenuation(float distance2, float invRadius2)
+{
+    const float falloff = distance2 * invRadius2;
+    const float attenuation = saturate(1.0 - falloff * falloff);
+    return attenuation * attenuation;
+}
+
+float3 GetPointLight(uint index, float3 position, float3 viewDirection)
+{
+    const PointLight light = ViewSrg::m_pointLights[index];
+    const float3 toLight = light.m_position - position;
+    const float distance2 = dot(toLight, toLight);
+    const float attenuation = GetRadiusAttenuation(distance2, light.m_invAttenuationRadiusSquared) / max(distance2, MinLightDistance2);
+    if (attenuation <= 0.0)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    const float phase = HenyeyGreenstein(dot(toLight * rsqrt(max(distance2, 1.0e-6)), viewDirection), ViewSrg::m_volumetricFog.m_anisotropy);
+    return light.m_rgbIntensityCandelas * (attenuation * phase * light.m_affectsGIFactor * GetProjectedVisibility(GetPointShadowIndex(light, position), position));
+}
+
+float3 GetDiskLight(uint index, float3 position, float3 viewDirection)
+{
+    const DiskLight light = ViewSrg::m_diskLights[index];
+    const float3 toLight = light.m_position - position;
+    const float distance2 = dot(toLight, toLight);
+    const float3 lightDirection = toLight * rsqrt(max(distance2, 1.0e-6));
+    const float cosine = dot(lightDirection, -light.m_direction);
+    float attenuation = GetRadiusAttenuation(distance2, light.m_invAttenuationRadiusSquared) / max(distance2, MinLightDistance2) * cosine;
+    if (attenuation <= 0.0)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    const float distanceToPlane = max(dot(toLight, -light.m_direction), 1.0e-3);
+    attenuation /= light.m_diskRadius / distanceToPlane + 1.0;
+    if (light.m_flags & DiskLightFlag::UseConeAngle)
+    {
+        const float3 toConeTip = light.m_position - light.m_bulbPositionOffset * light.m_direction - position;
+        const float coneCosine = dot(normalize(toConeTip), -light.m_direction);
+        attenuation *= smoothstep(light.m_cosOuterConeAngle, max(light.m_cosInnerConeAngle, light.m_cosOuterConeAngle + 1.0e-4), coneCosine);
+        if (attenuation <= 0.0)
+        {
+            return float3(0.0, 0.0, 0.0);
+        }
+    }
+    const float phase = HenyeyGreenstein(dot(lightDirection, viewDirection), ViewSrg::m_volumetricFog.m_anisotropy);
+    return light.m_rgbIntensityCandelas * (attenuation * phase * light.m_affectsGIFactor * GetProjectedVisibility(light.m_shadowIndex, position));
+}
+
+float3 GetQuadLight(uint index, float3 position, float3 viewDirection)
+{
+    const QuadLight light = ViewSrg::m_quadLights[index];
+    const float3 toLight = light.m_position - position;
+    const float3 direction = cross(light.m_leftDir, light.m_upDir);
+    float distanceToPlane = dot(toLight, -direction);
+    if (light.m_flags & QuadLightFlag::EmitsBothDirections)
+    {
+        distanceToPlane = abs(distanceToPlane);
+    }
+    const float attenuation = GetRadiusAttenuation(dot(toLight, toLight), light.m_invAttenuationRadiusSquared);
+    if (distanceToPlane <= 0.0 || attenuation <= 0.0)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    // The solid angle of the quad seen from the closest point on it. It is limited to the half sphere that a quad can fill.
+    const float2 halfSize = float2(light.m_halfWidth, light.m_halfHeight);
+    const float2 onPlane = float2(dot(-toLight, light.m_leftDir), dot(-toLight, light.m_upDir));
+    const float2 closest = clamp(onPlane, -halfSize, halfSize);
+    const float3 toClosest = toLight + closest.x * light.m_leftDir + closest.y * light.m_upDir;
+    const float distance2 = max(dot(toClosest, toClosest), 1.0e-6);
+    const float area = 4.0 * halfSize.x * halfSize.y;
+    const float cosine = distanceToPlane * rsqrt(distance2);
+    const float solidAngle = TWO_PI * area * cosine / (TWO_PI * distance2 + area);
+
+    const float phase = HenyeyGreenstein(dot(toClosest * rsqrt(distance2), viewDirection), ViewSrg::m_volumetricFog.m_anisotropy);
+    return light.m_rgbIntensityNits * (solidAngle * attenuation * phase * light.m_affectsGIFactor);
+}
+
+float3 GetSunLight(float3 position, float3 viewDirection)
+{
+    float3 result = float3(0.0, 0.0, 0.0);
+    for (uint index = 0; index < SceneSrg::m_directionalLightCount; ++index)
+    {
+        const DirectionalLight light = SceneSrg::m_directionalLights[index];
+        if (light.m_affectsGIFactor <= MinFogEnergy)
+        {
+            continue;
+        }
+        const float visibility = index == ViewSrg::m_shadowIndexDirectionalLight ? GetSunVisibility(index, position) : 1.0;
+        const float phase = HenyeyGreenstein(dot(viewDirection, -light.m_direction), ViewSrg::m_volumetricFog.m_anisotropy);
+        result += light.m_rgbIntensityLux * (phase * light.m_affectsGIFactor * visibility);
+    }
+    return result;
+}
+
+float3 GetSkyLight(float3 direction, float mip)
+{
+    return SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv,
+        GetCubemapCoords(MultiplyVectorQuaternion(direction, SceneSrg::m_iblOrientation)), mip).rgb;
+}
+
+float3 GetAmbientLight(float density, float3 viewDirection)
+{
+    if (ViewSrg::m_volumetricFog.m_ambientInject <= 0.0)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    float3 light = ViewSrg::m_volumetricFog.m_ambientColor;
+    if (ViewSrg::m_volumetricFog.m_skyContribution > 0.0)
+    {
+        // Denser fog gets a more blurred sky. The roughness of a mip is quadratic in Godot and linear in Atom.
+        const float lastGodotMip = 7.0;
+        const float roughestMip = 5.0;
+        const float level = saturate((2.0 + density * (lastGodotMip - 2.0)) / lastGodotMip);
+        const float mip = level * level * roughestMip;
+        const float g = ViewSrg::m_volumetricFog.m_anisotropy;
+        const float3 fromAbove = GetSkyLight(float3(0.0, 0.0, 1.0), mip);
+        const float3 fromBehind = GetSkyLight(g < 0.0 ? -viewDirection : viewDirection, mip);
+        light = lerp(light, lerp(fromAbove, fromBehind, abs(g)), ViewSrg::m_volumetricFog.m_skyContribution);
+    }
+    return light * ViewSrg::m_volumetricFog.m_ambientInject;
+}
+
+[numthreads(GROUP_SIZE_X, GROUP_SIZE_Y, GROUP_SIZE_Z)]
+void MainCS(uint3 groupId : SV_GroupID, uint3 cell : SV_DispatchThreadID, uint thread : SV_GroupIndex)
+{
+    if (thread == 0)
+    {
+        g_itemCount = 0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    FindItems(thread, groupId);
+    GroupMemoryBarrierWithGroupSync();
+
+    const ViewSrg::VolumetricFogData fog = ViewSrg::m_volumetricFog;
+    if (any(cell >= fog.m_gridSize))
+    {
+        return;
+    }
+    const float3 cellSize = rcp(float3(fog.m_gridSize));
+    float3 viewPosition = VolumetricFogGridToView((float3(cell) + 0.5) * cellSize);
+
+    // Cells that were visible in the last frame keep a part of their value, and calculate the rest at another place each time.
+    float4 history = float4(0.0, 0.0, 0.0, 0.0);
+    float historyAmount = 0.0;
+    if (PassSrg::m_hasHistory && fog.m_temporalBlend > 0.0)
+    {
+        const float3 lastGrid = VolumetricFogViewToGrid(TransformPoint(fog.m_toPreviousView, viewPosition));
+        if (all(lastGrid > 0.0) && all(lastGrid < 1.0))
+        {
+            history = PassSrg::m_history.SampleLevel(PassSrg::LinearSampler, lastGrid, 0.0);
+            historyAmount = fog.m_temporalBlend;
+            viewPosition = VolumetricFogGridToView((float3(cell) + Jitter[fog.m_frame % JitterCount]) * cellSize);
+        }
+    }
+
+    const float3 position = mul(ViewSrg::m_viewMatrixInverse, float4(viewPosition, 1.0)).xyz;
+    const float3 viewDirection = normalize(position - ViewSrg::m_worldPosition);
+    const uint itemCount = min(g_itemCount, MAX_ITEMS);
+
+    float volumeDensity = 0.0;
+    float3 volumeScattering = float3(0.0, 0.0, 0.0);
+    float3 volumeEmission = float3(0.0, 0.0, 0.0);
+    uint i;
+    for (i = 0; i < itemCount; ++i)
+    {
+        if ((g_items[i] >> ITEM_TYPE_SHIFT) == ITEM_VOLUME)
+        {
+            AddVolume(g_items[i] & ITEM_INDEX_MASK, position, volumeDensity, volumeScattering, volumeEmission);
+        }
+    }
+    const float density = max(fog.m_density + volumeDensity, 0.0);
+    const float3 scattering = saturate(volumeScattering) + fog.m_scattering * fog.m_density;
+    const float3 emission = min(volumeEmission, 4.0) + fog.m_emission * fog.m_density;
+
+    float3 light = float3(0.0, 0.0, 0.0);
+    if (density > MinDensity)
+    {
+        light = GetSunLight(position, viewDirection) + GetAmbientLight(density, viewDirection);
+        for (i = 0; i < itemCount; ++i)
+        {
+            const uint index = g_items[i] & ITEM_INDEX_MASK;
+            switch (g_items[i] >> ITEM_TYPE_SHIFT)
+            {
+            case ITEM_POINT_LIGHT:
+                light += GetPointLight(index, position, viewDirection);
+                break;
+            case ITEM_DISK_LIGHT:
+                light += GetDiskLight(index, position, viewDirection);
+                break;
+            case ITEM_QUAD_LIGHT:
+                light += GetQuadLight(index, position, viewDirection);
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    float4 result = float4(light * scattering + emission, density);
+    const bool isHistoryValid = all(isfinite(history));
+    if (!all(isfinite(result)))
+    {
+        result = isHistoryValid ? history : float4(0.0, 0.0, 0.0, 0.0);
+    }
+    else if (isHistoryValid)
+    {
+        result = lerp(result, history, historyAmount);
+    }
+    const float maxHalf = 65504.0;
+    PassSrg::m_output[cell] = clamp(result, 0.0, maxHalf);
+}

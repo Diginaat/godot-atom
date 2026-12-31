@@ -1,0 +1,170 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Finds the objects that a view can see and the lod of each, and adds them to the indirect draw calls of their instance groups.
+// Selects the same objects and lods as the culling on the CPU, see CullingScene and AddLodDataToView. Only its test of the bounds
+// is less precise, so it can draw objects just outside of the view. The structs match those in MeshGpuCulling.h.
+
+#include <Atom/Features/SrgSemantics.azsli>
+
+#define MAX_LODS 10
+#define MAX_GROUPS 40
+#define NO_MODEL 0xffffffffu
+#define HIDDEN_FLAG 0x80000000u
+#define ARGUMENTS_STRIDE 5
+#define LOD_SPECIFIC 2
+#define LOD_GEOMETRIC_ERROR 3
+
+struct ObjectData
+{
+    float3 m_center; // of the bounding box, in world space
+    uint m_model;
+    float3 m_halfExtents;
+    uint m_flags; // the usages of the views that do not show this object, and HIDDEN_FLAG
+    float m_lodRadius;
+    float m_errorScale;
+    uint m_layers;
+    uint m_padding;
+};
+
+struct LodData
+{
+    float m_error;
+    float m_minCoverage;
+    float m_maxCoverage;
+    uint m_firstGroup;
+    uint m_groupCount;
+};
+
+struct ModelData
+{
+    uint m_lodType;
+    uint m_lodOverride;
+    uint m_lodCount;
+    float m_minCoverage;
+    LodData m_lods[MAX_LODS];
+    uint m_groups[MAX_GROUPS];
+};
+
+ShaderResourceGroup CullingSrg : SRG_PerDraw
+{
+    StructuredBuffer<ObjectData> m_objects;
+    StructuredBuffer<ModelData> m_models;
+    StructuredBuffer<uint> m_groupStarts;
+    RWStructuredBuffer<uint> m_instances;
+    RWStructuredBuffer<uint> m_arguments;
+
+    float4 m_planes[6];
+    float4 m_excludePlanes[6];
+    float3 m_cameraPosition;
+    float m_yScale;
+    float m_allowedError; // at a distance of 1
+    uint m_objectCount;
+    uint m_viewUsage;
+    uint m_visibleLayers;
+    uint m_isPerspective;
+    uint m_hasExcludeFrustum;
+}
+
+bool IsVisible(ObjectData item)
+{
+    if (item.m_model == NO_MODEL || (item.m_flags & (CullingSrg::m_viewUsage | HIDDEN_FLAG)) != 0 ||
+        (item.m_layers & CullingSrg::m_visibleLayers) == 0)
+    {
+        return false;
+    }
+    const float radius = length(item.m_halfExtents);
+    bool isExcluded = CullingSrg::m_hasExcludeFrustum != 0;
+    for (uint i = 0; i < 6; ++i)
+    {
+        const float4 plane = CullingSrg::m_planes[i];
+        if (dot(plane.xyz, item.m_center) + plane.w < -dot(abs(plane.xyz), item.m_halfExtents))
+        {
+            return false;
+        }
+        const float4 excludePlane = CullingSrg::m_excludePlanes[i];
+        isExcluded = isExcluded && dot(excludePlane.xyz, item.m_center) + excludePlane.w >= radius;
+    }
+    return !isExcluded;
+}
+
+void AddLod(ModelData model, uint lod, uint objectId)
+{
+    const uint first = model.m_lods[lod].m_firstGroup;
+    for (uint i = 0; i < model.m_lods[lod].m_groupCount; ++i)
+    {
+        const uint group = model.m_groups[first + i];
+        uint instance;
+        InterlockedAdd(CullingSrg::m_arguments[group * ARGUMENTS_STRIDE + 1], 1, instance);
+        CullingSrg::m_instances[CullingSrg::m_groupStarts[group] + instance] = objectId;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void MainCS(uint3 threadId : SV_DispatchThreadID)
+{
+    const uint objectId = threadId.x;
+    if (objectId >= CullingSrg::m_objectCount)
+    {
+        return;
+    }
+    const ObjectData item = CullingSrg::m_objects[objectId];
+    if (!IsVisible(item))
+    {
+        return;
+    }
+
+    const ModelData model = CullingSrg::m_models[item.m_model];
+    if (model.m_lodType == LOD_SPECIFIC)
+    {
+        if (model.m_lodOverride < model.m_lodCount)
+        {
+            AddLod(model, model.m_lodOverride, objectId);
+        }
+        return;
+    }
+
+    float coverage = CullingSrg::m_yScale * item.m_lodRadius;
+    if (CullingSrg::m_isPerspective != 0)
+    {
+        coverage /= max(distance(CullingSrg::m_cameraPosition, item.m_center), 0.000001);
+    }
+    coverage = min(coverage, 1.0);
+
+    if (model.m_lodType == LOD_GEOMETRIC_ERROR)
+    {
+        if (coverage < model.m_minCoverage)
+        {
+            return;
+        }
+        float allowedError = CullingSrg::m_allowedError;
+        if (CullingSrg::m_isPerspective != 0)
+        {
+            allowedError *= length(max(abs(CullingSrg::m_cameraPosition - item.m_center) - item.m_halfExtents, 0.0));
+        }
+        uint selected = 0;
+        for (uint next = 1; next < model.m_lodCount && item.m_errorScale > 0.0; ++next)
+        {
+            if (model.m_lods[next].m_error * item.m_errorScale > allowedError)
+            {
+                break;
+            }
+            selected = next;
+        }
+        AddLod(model, selected, objectId);
+        return;
+    }
+
+    for (uint lod = 0; lod < model.m_lodCount; ++lod)
+    {
+        if (coverage >= model.m_lods[lod].m_minCoverage && coverage <= model.m_lods[lod].m_maxCoverage)
+        {
+            AddLod(model, lod, objectId);
+        }
+    }
+}

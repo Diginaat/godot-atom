@@ -305,6 +305,72 @@ index e101dea0da..6649ab7e96 100644
  
          friend class OctreeScene;
      };
+diff --git a/Code/Tools/AssetProcessor/AssetBuilderSDK/AssetBuilderSDK/AssetBuilderSDK.cpp b/Code/Tools/AssetProcessor/AssetBuilderSDK/AssetBuilderSDK/AssetBuilderSDK.cpp
+index 0d0ffb7bc3..14f538b6e5 100644
+--- a/Code/Tools/AssetProcessor/AssetBuilderSDK/AssetBuilderSDK/AssetBuilderSDK.cpp
++++ b/Code/Tools/AssetProcessor/AssetBuilderSDK/AssetBuilderSDK/AssetBuilderSDK.cpp
+@@ -22,7 +22,9 @@
+ #include <AzCore/Serialization/Json/JsonUtils.h>
+ #include <AzCore/Slice/SliceAsset.h> // For slice asset sub ids
+ #include <AzCore/RTTI/BehaviorContext.h>
++#if !defined(ATOM_WITHOUT_ASSET_PROCESSOR)
+ #include <AzToolsFramework/AssetDatabase/AssetDatabaseConnection.h>
++#endif
+ //////////////////////////////////////////////////////////////////////////
+ 
+ namespace AssetBuilderSDK
+@@ -632,10 +634,12 @@ namespace AssetBuilderSDK
+ 
+     }
+ 
++#if !defined(ATOM_WITHOUT_ASSET_PROCESSOR)
+     bool IsProductOutputFlagSet(const AzToolsFramework::AssetDatabase::ProductDatabaseEntry& product, ProductOutputFlags flag)
+     {
+         return (static_cast<AssetBuilderSDK::ProductOutputFlags>(product.m_flags.to_ullong()) & flag) == flag;
+     }
++#endif
+ 
+     ProductPathDependency::ProductPathDependency(AZStd::string_view dependencyPath, ProductPathDependencyType dependencyType)
+         : m_dependencyPath(dependencyPath),
+diff --git a/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderBuilderUtility.cpp b/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderBuilderUtility.cpp
+index 9be4bbad7a..719473e272 100644
+--- a/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderBuilderUtility.cpp
++++ b/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderBuilderUtility.cpp
+@@ -12,7 +12,9 @@
+ #include <AzFramework/Asset/AssetSystemBus.h>
+ 
+ #include <AzToolsFramework/API/EditorAssetSystemAPI.h>
++#if !defined(ATOM_WITHOUT_ASSET_PROCESSOR)
+ #include <AzToolsFramework/AssetCatalog/PlatformAddressedAssetCatalog.h>
++#endif
+ 
+ #include <AzCore/Asset/AssetManager.h>
+ 
+@@ -528,7 +530,12 @@ namespace AZ
+                 Data::AssetCatalogRequestBus::BroadcastResult(assetPath, &Data::AssetCatalogRequests::GetAssetPathById, assetId);
+ 
+                 // get the root:
++#if defined(ATOM_WITHOUT_ASSET_PROCESSOR)
++                AZ_UNUSED(platformId); // There is one platform.
++                AZStd::string assetRoot = IO::FileIOBase::GetInstance()->GetAlias("@products@");
++#else
+                 AZStd::string assetRoot = AzToolsFramework::PlatformAddressedAssetCatalog::GetAssetRootForPlatform(platformId);
++#endif
+                 // join
+                 AZStd::string assetFullPath;
+                 AzFramework::StringFunc::Path::Join(assetRoot.c_str(), assetPath.c_str(), assetFullPath);
+diff --git a/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderPlatformInterfaceRequest.h b/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderPlatformInterfaceRequest.h
+index 3bb5eedeac..e6fe94b1bd 100644
+--- a/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderPlatformInterfaceRequest.h
++++ b/Gems/Atom/Asset/Shader/Code/Source/Editor/ShaderPlatformInterfaceRequest.h
+@@ -42,6 +42,7 @@ namespace AZ
+ 
+         public:
+             static const AZ::EBusHandlerPolicy HandlerPolicy = AZ::EBusHandlerPolicy::Single;
++            using MutexType = AZStd::recursive_mutex; // Godot builds several shaders at once in one process.
+         };
+ 
+         /// EBus for requesting the ShaderPlatformInterfaces for a platform.
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material b/Gems/Atom/Feature/Common/Assets/Materials/HostShader.material
 new file mode 100644
 index 0000000000..b8f0e26eb0
@@ -16975,6 +17041,18 @@ index f2a6436d84..d8bfa3e97b 100644
          const DeviceDrawPacket* GetDeviceDrawPacket(int deviceIndex) const
          {
              AZ_Error(
+diff --git a/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp b/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp
+index 27651dc0eb..a3fc187f6e 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp
+@@ -308,6 +308,7 @@ namespace AZ::RHI
+             else
+             {
+                 pumpOuputStreams();
++                AZStd::this_thread::sleep_for(AZStd::chrono::milliseconds(1)); // Leaves the processor to the compiler.
+             }
+         }
+ 
 diff --git a/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp b/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp
 index 69418c9657..0185c2efd6 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI.Reflect/ImageDescriptor.cpp
@@ -18094,6 +18172,43 @@ index b2ed564f88..0f9ffcb072 100644
          private:
  
              // Shader variants will use this draw list when they don't specify one.
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Edit/Common/AssetUtils.cpp b/Gems/Atom/RPI/Code/Source/RPI.Edit/Common/AssetUtils.cpp
+index 2b872e4fc9..9a01360977 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Edit/Common/AssetUtils.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Edit/Common/AssetUtils.cpp
+@@ -13,7 +13,9 @@
+ #include <AzCore/std/string/regex.h>
+ #include <AzCore/Utils/Utils.h>
+ #include <AzFramework/StringFunc/StringFunc.h>
++#if !defined(ATOM_WITHOUT_ASSET_PROCESSOR)
+ #include <AzQtComponents/Components/Widgets/FileDialog.h>
++#endif
+ #include <AzToolsFramework/API/EditorAssetSystemAPI.h>
+ 
+ namespace AZ
+@@ -171,7 +173,9 @@ namespace AZ
+                 filename = AZStd::regex_replace(filename, AZStd::regex{"\\.+$"}, ""); // Don't allow dots at the end, that could mess up extensions
+                 
+                 // These rules should be compatible with those in FileDialog::GetSaveFileName, though the replacement rules here may be a bit more strict than the FileDialog validation.
++#if !defined(ATOM_WITHOUT_ASSET_PROCESSOR)
+                 AZ_Assert(AzQtComponents::FileDialog::IsValidFileName(filename.c_str()), "The rules of AssetUtils::SanitizeFileName() must be compatible with AzQtComponents::FileDialog.");
++#endif
+ 
+                 return filename;
+             }
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialTypeSourceData.cpp b/Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialTypeSourceData.cpp
+index 4490c6496b..7e8f1037bb 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialTypeSourceData.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialTypeSourceData.cpp
+@@ -949,6 +949,8 @@ namespace AZ
+                 if (shaderAssetResult)
+                 {
+                     auto shaderAsset = shaderAssetResult.GetValue();
++                    // Otherwise depends on whether something else has loaded the shader before.
++                    shaderAsset.SetAutoLoadBehavior(Data::AssetLoadBehavior::PreLoad);
+ 
+                     ShaderOptionGroup options = shaderAsset->GetDefaultShaderOptions();
+                     for (auto& iter : shaderRef.m_shaderOptionValues)
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
 index 6393f30eb8..ee4888013f 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Culling.cpp
@@ -18909,8 +19024,25 @@ index fe5ca72abb..a17f3966af 100644
  
                  // Build other matrices dependent on the view to clip matrices
                  Matrix4x4 offsetWorldToClipMatrix = offsetViewToClipMatrix * m_worldToViewMatrix;
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialTypeAssetCreator.cpp b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialTypeAssetCreator.cpp
+index 94c3f4d2be..bf1bc15eed 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialTypeAssetCreator.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/MaterialTypeAssetCreator.cpp
+@@ -132,7 +132,11 @@ namespace AZ
+                     shaderCollection = &GetMaterialPipelinePayload(materialPipelineName).m_shaderCollection;
+                 }
+ 
+-                AZ::Name finalShaderTag = !shaderTag.IsEmpty() ? shaderTag : AZ::Name{AZ::Uuid::CreateRandom().ToFixedString()};
++                // Only has to be unique in this collection. Not random, so that the same material type gives the same file.
++                AZ::Name finalShaderTag = !shaderTag.IsEmpty()
++                    ? shaderTag
++                    : AZ::Name{ AZStd::string::format("%s_%zu", shaderAsset.GetId().ToString<AZStd::string>().c_str(),
++                                                      shaderCollection->m_shaderItems.size()) };
+ 
+                 shaderCollection->m_shaderItems.push_back(
+                     ShaderCollection::Item{ shaderAsset, finalShaderTag, drawItemType, shaderVariantId });
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
-index 2d8d507fa8..c6b221bfec 100644
+index 2d8d507fa8..6e04ba2ec2 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Material/ShaderCollection.cpp
 @@ -296,6 +296,14 @@ namespace AZ
@@ -18928,6 +19060,17 @@ index 2d8d507fa8..c6b221bfec 100644
          bool ShaderCollection::Item::InitializeShaderOptionGroup()
          {
              if (!m_shaderAsset.IsReady())
+@@ -314,7 +322,10 @@ namespace AZ
+             {
+                 return;
+             }
++            // The new reference comes from an event, which does not know how this one has to be loaded.
++            const Data::AssetLoadBehavior loadBehavior = m_shaderAsset.GetAutoLoadBehavior();
+             m_shaderAsset = newShaderAsset;
++            m_shaderAsset.SetAutoLoadBehavior(loadBehavior);
+             [[maybe_unused]] bool success = InitializeShaderOptionGroup();
+             AZ_Assert(success, "Failed to InitializeShaderOptionGroup using shaderAsset with uuid=%s and hint=%s"
+                 , newShaderAsset.GetId().ToFixedString().c_str(), newShaderAsset.GetHint().c_str());
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp b/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp
 index 2c7d7b11e9..d72974f431 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Reflect/Shader/ShaderAssetCreator.cpp

@@ -1,0 +1,117 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+#ifndef VsSystemValues
+#error "VsSystemValues needs to be declared"
+#endif
+
+// DrawSrg, ObjectSrg, ViewSrg and SceneSrg need to be defined fully before this file 
+
+#ifndef PIPELINE_HAS_PASS_SRG
+// assume we have a pass-srg by default
+#define PIPELINE_HAS_PASS_SRG 1
+#endif
+
+#include <Atom/Features/GoboTexture.azsli>
+#include <Atom/Features/LightingChannels.azsli>
+#include <Atom/Features/StreamTangentBitmask.azsli>
+#include <Atom/Features/SampleBrdfMap.azsli>
+
+option bool o_meshInstancingIsEnabled = false;
+rootconstant uint m_rootConstantInstanceDataOffset;
+
+// With this bit in the root constant the other bits are the first of the copies in SceneSrg::m_hostCopies, which are drawn as the
+// instances of one object.
+#define PIPELINE_HAS_HOST_COPIES 1
+#define HOST_COPIES_BIT (1u << 31)
+
+bool IsHostCopy()
+{
+    return o_meshInstancingIsEnabled && (m_rootConstantInstanceDataOffset & HOST_COPIES_BIT) != 0;
+}
+
+uint GetHostCopy(VsSystemValues SV)
+{
+    return (m_rootConstantInstanceDataOffset & ~HOST_COPIES_BIT) + SV.m_instanceId;
+}
+
+float4x4 GetObjectToWorldMatrix(VsSystemValues SV)
+{
+    if(IsHostCopy())
+    {
+        return mul(SceneSrg::GetObjectToWorldMatrix(ObjectSrg::m_objectId), SceneSrg::GetHostCopyMatrix(GetHostCopy(SV)));
+    }
+    if(o_meshInstancingIsEnabled)
+    {
+        return SceneSrg::GetObjectToWorldMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+    }
+    else
+    {
+        return SceneSrg::GetObjectToWorldMatrix(ObjectSrg::m_objectId);
+    }
+}
+
+float3x3 GetObjectToWorldMatrixInverseTranspose(VsSystemValues SV)
+{
+    if(IsHostCopy())
+    {
+        return mul(SceneSrg::GetObjectToWorldInverseTransposeMatrix(ObjectSrg::m_objectId), SceneSrg::GetHostCopyNormalMatrix(GetHostCopy(SV)));
+    }
+    if(o_meshInstancingIsEnabled)
+    {
+        return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+    }
+    else
+    {
+        return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ObjectSrg::m_objectId);
+    }
+}
+
+uint GetHostInstanceData(VsSystemValues SV)
+{
+    if(o_meshInstancingIsEnabled && !IsHostCopy())
+    {
+        return SceneSrg::GetHostInstanceData(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+    }
+    else
+    {
+        return SceneSrg::GetHostInstanceData(ObjectSrg::m_objectId);
+    }
+}
+
+float4x4 GetViewProjectionMatrix(VsSystemValues SV)
+{
+    return ViewSrg::m_viewProjectionMatrix;
+}
+
+#if MATERIALPIPELINE_USES_PREV_VERTEX_POSITION
+float4x4 GetObjectToWorldMatrixPrev(VsSystemValues SV)
+{
+    if(IsHostCopy())
+    {
+        return mul(SceneSrg::GetObjectToWorldMatrixPrev(ObjectSrg::m_objectId), SceneSrg::GetHostCopyMatrixPrev(GetHostCopy(SV)));
+    }
+    if(o_meshInstancingIsEnabled)
+    {
+        return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+    }
+    else
+    {
+        return SceneSrg::GetObjectToWorldMatrixPrev(ObjectSrg::m_objectId);
+    }
+}
+
+float4x4 GetViewProjectionPrevMatrix(VsSystemValues SV)
+{
+    return ViewSrg::m_viewProjectionPrevMatrix;
+}
+#endif // MATERIALPIPELINE_USES_PREV_VERTEX_POSITION
+
+

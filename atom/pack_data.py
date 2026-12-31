@@ -2,7 +2,7 @@
 """Packs the prepared files that Atom reads while running into thirdparty/atom/data.zip.
 
 Only needed after a change to Atom's shaders, passes or materials; building Godot unpacks the archive next to the program.
-Usage: python atom/pack_data.py <Cache/pc folder made by O3DE's asset tool> <folder with O3DE's dxc.exe>
+Usage: python atom/pack_data.py <work folder of `godot --headless --atom-build-data thirdparty/atom <work folder>`>
 """
 
 import os
@@ -56,17 +56,19 @@ HOST_SHADERS = re.compile(r"hostshader(enhanced)?_\w+_dx12\.hlsl$")
 SKIPPED_NAMES = re.compile(r"_(vulkan|null)_\d+\.azshadervariant$")
 
 
-def without_home(data):
-    """Shaders contain the full path of their source. Replaces the user's folder; the formats need the same length."""
-    home = os.path.expanduser("~").replace("\\", "/").encode()
-    pattern = rb"[/\\]+".join(re.escape(part) for part in home.split(b"/"))
-    return re.sub(pattern, lambda match: b"C:/".ljust(len(match[0]), b"_"), data, flags=re.IGNORECASE)
+def without_folders(data):
+    """Shaders contain the full path of their source. Replaces the folders of this computer; the formats need the same length."""
+    for folder in (os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "~"):
+        folder = os.path.normpath(os.path.expanduser(folder)).replace("\\", "/").encode()
+        pattern = rb"[/\\]+".join(re.escape(part) for part in folder.split(b"/"))
+        data = re.sub(pattern, lambda match: b"C:/".ljust(len(match[0]), b"_"), data, flags=re.IGNORECASE)
+    return data
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 2:
         sys.exit(__doc__)
-    source = os.path.normpath(sys.argv[1])
+    source = os.path.normpath(os.path.join(sys.argv[1], "Cache", "pc"))
     target = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "thirdparty", "atom", "data.zip"))
     files = ["assetcatalog.xml"]
     for root, folders, names in os.walk(source):
@@ -82,7 +84,7 @@ def main():
     files = [(file, os.path.join(source, file)) for file in files]
     types = os.path.join(source, "materials", "types")
     files += [("hostshader/" + name, os.path.join(types, name)) for name in sorted(os.listdir(types)) if HOST_SHADERS.search(name)]
-    files += [("compiler/" + name, os.path.join(sys.argv[2], name)) for name in COMPILER]
+    files += [("compiler/" + name, os.path.join(source, "compiler", name)) for name in COMPILER]
     licenses = os.path.join(os.path.dirname(os.path.abspath(__file__)), "compiler_license")
     files += [("compiler/" + name, os.path.join(licenses, name)) for name in sorted(os.listdir(licenses))]
     size = 0
@@ -95,7 +97,7 @@ def main():
             with open(path, "rb") as data:
                 # A program is signed, so it has to stay as it is.
                 content = data.read()
-                archive.writestr(info, content if file.startswith("compiler/") else without_home(content))
+                archive.writestr(info, content if file.startswith("compiler/") else without_folders(content))
     print(f"{len(files)} files, {size / 1e6:.1f} MB, packed {os.path.getsize(target) / 1e6:.1f} MB")
 
 

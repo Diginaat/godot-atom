@@ -1,0 +1,32 @@
+#pragma once
+
+#define DECAL_OF_HOST 0xFFFFFFFE
+#define DECAL_NO_TEXTURE 0xFFFFFFFF
+
+struct Decal
+{
+    float3 m_position;
+    float m_opacity;
+    float4 m_quaternion;
+    float3 m_halfSize;
+    float m_angleAttenuation;
+    float m_normalMapOpacity;
+    uint m_sortKeyPacked;
+    uint m_textureArrayIndex;
+    uint m_textureIndex;
+    float3 m_decalColor;
+    float m_decalColorFactor;
+    float m_maxDrawDistance;
+    // Only for decals of the host, those with DECAL_OF_HOST as the texture array. Bindless indices, or DECAL_NO_TEXTURE.
+    uint m_hostAlbedoTexture;
+    uint m_hostNormalTexture;
+    uint m_hostOrmTexture;      // ambient occlusion, roughness, metallic
+    uint m_hostEmissionTexture;
+    float m_hostUpperFade;      // exponents of the fade towards the top and bottom of the box
+    float m_hostLowerFade;
+    float m_hostNormalFade;
+    float m_hostEmission;
+    float m_hostAlbedoMix;
+    uint m_hostLayers;          // lighting channels of the objects that it is shown on
+    [[pad_to(16)]]
+};

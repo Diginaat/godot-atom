@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+// Adds up the fog from the camera to every cell: the light that arrives (rgb), and the part of the light from behind that gets
+// through (a).
+
+#include <Atom/Features/SrgSemantics.azsli>
+#include <viewsrg_all.srgi>
+#include <Atom/Features/VolumetricFog/VolumetricFog.azsli>
+
+ShaderResourceGroup PassSrg : SRG_PerPass
+{
+    Texture3D<float4> m_input;
+    RWTexture3D<float4> m_output;
+}
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 column : SV_DispatchThreadID)
+{
+    const uint3 gridSize = ViewSrg::m_volumetricFog.m_gridSize;
+    if (any(column.xy >= gridSize.xy))
+    {
+        return;
+    }
+    const float maxHalf = 65504.0;
+    float4 sum = float4(0.0, 0.0, 0.0, 1.0);
+    float lastDepth = 0.0;
+    for (uint z = 0; z < gridSize.z; ++z)
+    {
+        const uint3 cell = uint3(column.xy, z);
+        const float4 fog = PassSrg::m_input.Load(int4(cell, 0));
+        const float depth = VolumetricFogDepth((float(z) + 0.5) / float(gridSize.z));
+        const float transmittance = exp(-(depth - lastDepth) * fog.a); // Beer's law
+        sum.rgb += fog.rgb * ((1.0 - transmittance) / max(fog.a, 0.00001)) * sum.a;
+        sum.a *= transmittance;
+        lastDepth = depth;
+        PassSrg::m_output[cell] = clamp(sum, 0.0, maxHalf);
+    }
+}

@@ -1,0 +1,11 @@
+Code/Tools/ShaderCompiler/Source
+Code/Framework/AzCore
+Code/Framework/AzCore/Platform/Windows
+Code/Framework/AzCore/Platform/Common
+libraries/cityhash/Include
+libraries/lua/Include
+libraries/rapidjson/Include
+libraries/rapidxml/Include
+libraries/cli11/Include
+libraries/jsoncpp/Include
+libraries/antlr4/runtime/Cpp/runtime/src

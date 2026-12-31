@@ -1,0 +1,8 @@
+#include "../Code/Tools/ShaderCompiler/Source/AzslcSymbolAggregator.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcSymbolTable.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcSymbolTranslation.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcUnboundedArraysValidator.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/Emitters/CommonVulkanPlatformEmitter.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/Emitters/DirectX12PlatformEmitter.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/Emitters/MetalPlatformEmitter.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/Emitters/VulkanPlatformEmitter.cpp"

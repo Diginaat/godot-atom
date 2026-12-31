@@ -1,0 +1,29 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "VolumetricFogDensityPassTemplate",
+            "PassClass": "VolumetricFogDensityPass",
+            "Slots": [
+                { "Name": "DirectionalShadowmap", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_directionalLightShadowmap", "ImageViewDesc": { "IsArray": 1 } },
+                { "Name": "DirectionalESM", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_directionalLightExponentialShadowmap", "ImageViewDesc": { "IsArray": 1 } },
+                { "Name": "ProjectedShadowmap", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_projectedShadowmaps", "ImageViewDesc": { "IsArray": 1 } },
+                { "Name": "ProjectedESM", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_projectedExponentialShadowmap", "ImageViewDesc": { "IsArray": 1 } },
+                { "Name": "History", "SlotType": "Input", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_history" },
+                { "Name": "Output", "SlotType": "Output", "ScopeAttachmentUsage": "Shader", "ShaderInputName": "m_output" }
+            ],
+            // Written in turns, so that the other one still has the last frame. The pass connects them.
+            "ImageAttachments": [
+                { "Name": "Fog1", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } },
+                { "Name": "Fog2", "Lifetime": "Imported", "ImageDescriptor": { "Format": "R16G16B16A16_FLOAT", "BindFlags": "ShaderReadWrite", "SharedQueueMask": "Graphics" } }
+            ],
+            "PassData": {
+                "$type": "ComputePassData",
+                "ShaderAsset": { "FilePath": "Shaders/VolumetricFog/VolumetricFogDensityCS.shader" },
+                "BindViewSrg": true
+            }
+        }
+    }
+}

@@ -15,7 +15,7 @@ namespace AZ::IO
 
 // Starts Atom inside Godot: O3DE's base application with only the parts that drawing needs. Nothing is read from an O3DE
 // installation or project; the settings are part of the program.
-class AtomApplication final
+class AtomApplication
     : public AZ::ComponentApplication
     , private AzFramework::ApplicationRequests::Bus::Handler
     , private AZ::Debug::TraceMessageBus::Handler
@@ -31,13 +31,15 @@ public:
     bool Start();
     void Stop();
 
-private:
-    explicit AtomApplication(const std::string& settings);
-
+protected:
     void CreateStaticModules(AZStd::vector<AZ::Module*>& outModules) override;
     AZ::ComponentTypeList GetRequiredSystemComponents() const override;
     void RegisterCoreComponents() override;
     void Reflect(AZ::ReflectContext* context) override;
+
+private:
+    explicit AtomApplication(const std::string& settings);
+
     void SetSettingsRegistrySpecializations(AZ::SettingsRegistryInterface::Specializations& specializations) override;
     void QueryApplicationType(AZ::ApplicationTypeQuery& appType) const override;
 

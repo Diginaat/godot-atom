@@ -1,0 +1,88 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+// The fog of Godot's Environment, see fog_process in its scene_forward_clustered.glsl. Colors are in ACEScg.
+
+#include <scenesrg_all.srgi>
+#include <viewsrg_all.srgi>
+#include <Atom/RPI/Math.azsli>
+#include <Atom/Features/PBR/LightingUtils.azsli>
+
+#define GODOT_FOG_OFF 0
+#define GODOT_FOG_DEPTH 1
+#define GODOT_FOG_EXPONENTIAL 2
+
+struct GodotFogParameters
+{
+    float3 m_color;
+    uint m_mode;
+    float m_startDistance;
+    float m_endDistance;
+    float m_density;
+    float m_depthCurve;
+    float m_height;
+    float m_heightDensity;
+    float m_sunScatter;
+    float m_aerialPerspective;
+};
+
+// The glow around the suns
+float3 GetGodotFogSunLight(float3 direction, float sunScatter)
+{
+    float3 light = float3(0.0, 0.0, 0.0);
+    if (sunScatter > 0.001)
+    {
+        for (uint index = 0; index < SceneSrg::m_directionalLightCount; ++index)
+        {
+            const DirectionalLight sun = SceneSrg::m_directionalLights[index];
+            light += sun.m_rgbIntensityLux * (pow(saturate(dot(direction, -sun.m_direction)), 8.0) * sunScatter);
+        }
+    }
+    return light;
+}
+
+// The color of the fog in front of a position (rgb) and how much it covers (a)
+float4 GetGodotFog(GodotFogParameters fog, float3 position)
+{
+    const float3 toSurface = position - ViewSrg::m_worldPosition;
+    const float distance = length(toSurface);
+    const float3 direction = toSurface / max(distance, EPSILON);
+
+    float3 color = fog.m_color;
+    if (fog.m_aerialPerspective > 0.0)
+    {
+        // Godot blurs the sky more nearby: its roughness goes from (1/7)^2 at the far plane to 1 at the near plane.
+        const float viewDepth = abs(mul(ViewSrg::m_viewMatrix, float4(position, 1.0)).z);
+        // With reversed depth Atom's near and far are swapped.
+        const float nearPlane = min(ViewSrg::GetNearZ(), ViewSrg::GetFarZ());
+        const float farPlane = max(ViewSrg::GetNearZ(), ViewSrg::GetFarZ());
+        const float relativeDepth = (viewDepth - nearPlane) / (farPlane - nearPlane);
+        const float level = lerp(1.0 / 7.0, 1.0, saturate(1.0 - relativeDepth));
+        const float roughestMip = 5.0;
+        const float3 skyColor = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv,
+            GetCubemapCoords(MultiplyVectorQuaternion(direction, SceneSrg::m_iblOrientation)), level * level * roughestMip).rgb;
+        color = lerp(color, skyColor, fog.m_aerialPerspective);
+    }
+
+    float amount;
+    if (fog.m_mode == GODOT_FOG_DEPTH)
+    {
+        amount = pow(smoothstep(fog.m_startDistance, fog.m_endDistance, distance), fog.m_depthCurve) * fog.m_density;
+    }
+    else
+    {
+        amount = 1.0 - exp(min(0.0, -distance * fog.m_density));
+    }
+    if (abs(fog.m_heightDensity) >= 0.0001)
+    {
+        amount = max(amount, 1.0 - exp(min(0.0, (position.z - fog.m_height) * fog.m_heightDensity)));
+    }
+    return float4(color + GetGodotFogSunLight(direction, fog.m_sunScatter), saturate(amount));
+}

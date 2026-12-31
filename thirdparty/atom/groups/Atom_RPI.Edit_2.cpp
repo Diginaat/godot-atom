@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/ResourcePool/ResourcePoolSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Shader/ShaderSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Shader/ShaderVariantListSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Shader/ShaderVariantAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Shader/ShaderVariantTreeAssetCreator.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Common/AssetUtils.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Common/AssetAliasesSourceData.cpp"

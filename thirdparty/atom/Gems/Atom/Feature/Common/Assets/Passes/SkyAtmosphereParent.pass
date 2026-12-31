@@ -1,0 +1,46 @@
+{
+    "Type": "JsonSerialization",
+    "Version": 1,
+    "ClassName": "PassAsset",
+    "ClassData": {
+        "PassTemplate": {
+            "Name": "SkyAtmosphereParentTemplate",
+            "PassClass": "ParentPass",
+            "Slots": [
+                { "Name": "SkyVolume", "SlotType": "Output" }
+            ],
+            "Connections": [
+                { "LocalSlot": "SkyVolume", "AttachmentRef": { "Pass": "SkyVolumeLUTPass", "Attachment": "Output" } }
+            ],
+            "PassRequests": [
+                {
+                    "Name": "SkyTransmittanceLUTPass",
+                    "TemplateName": "SkyTransmittanceLUTPassTemplate"
+                },
+                {
+                    "Name": "SkyMultiScatteringLUTPass",
+                    "TemplateName": "SkyMultiScatteringLUTPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "Transmittance", "AttachmentRef": { "Pass": "SkyTransmittanceLUTPass", "Attachment": "Output" } }
+                    ]
+                },
+                {
+                    "Name": "SkyViewLUTPass",
+                    "TemplateName": "SkyViewLUTPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "Transmittance", "AttachmentRef": { "Pass": "SkyTransmittanceLUTPass", "Attachment": "Output" } },
+                        { "LocalSlot": "MultiScattering", "AttachmentRef": { "Pass": "SkyMultiScatteringLUTPass", "Attachment": "Output" } }
+                    ]
+                },
+                {
+                    "Name": "SkyVolumeLUTPass",
+                    "TemplateName": "SkyVolumeLUTPassTemplate",
+                    "Connections": [
+                        { "LocalSlot": "Transmittance", "AttachmentRef": { "Pass": "SkyTransmittanceLUTPass", "Attachment": "Output" } },
+                        { "LocalSlot": "MultiScattering", "AttachmentRef": { "Pass": "SkyMultiScatteringLUTPass", "Attachment": "Output" } }
+                    ]
+                }
+            ]
+        }
+    }
+}

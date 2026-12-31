@@ -1,0 +1,76 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+ // Based on https://github.com/sebh/UnrealEngineSkyAtmosphere by Sébastien Hillaire
+
+#include <viewsrg_all.srgi>
+#include <SkyAtmosphereCommon.azsli>
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 texel : SV_DispatchThreadID)
+{
+    const float2 size = float2(192.0, 108.0); // also in the functions for the coordinates
+    if (any(float2(texel.xy) >= size))
+    {
+        return;
+    }
+    const float2 texCoord = (float2(texel.xy) + 0.5) / size;
+    AtmosphereParameters Atmosphere = GetAtmosphereParameters();
+
+    const float worldScale = 0.001;
+    float3 worldPosKm = ViewSrg::m_worldPosition * worldScale - Atmosphere.PlanetOrigin;
+
+    float viewHeight = length(worldPosKm);
+    float3 upVector = worldPosKm / viewHeight;
+
+    // prevent the camera from going below the surface or getting too close - 
+    // we do not current support drawing from under the surface
+    if (viewHeight < Atmosphere.BottomRadius + SKY_MINIMUM_GROUND_OFFSET_KM)
+    {
+        viewHeight = Atmosphere.BottomRadius + SKY_MINIMUM_GROUND_OFFSET_KM;
+        worldPosKm = upVector * viewHeight;
+    }
+
+    float viewZenithCosAngle;
+    float lightViewCosAngle;
+    UvToSkyViewLutParams(Atmosphere, viewZenithCosAngle, lightViewCosAngle, viewHeight, texCoord);
+
+    float sunZenithCosAngle = dot(upVector, PassSrg::m_constants.m_sunDirection);
+    float3 sunDir = float3(0.0, 0.0, sunZenithCosAngle);
+    const float epsilon = 0.0001;
+    if((sunZenithCosAngle < 1.0 - epsilon) && (sunZenithCosAngle > -1.0 + epsilon))
+    {
+        sunDir = normalize(float3(sqrt(1.0 - sunZenithCosAngle * sunZenithCosAngle), 0.0, sunZenithCosAngle));
+    }
+
+    worldPosKm = float3(0.0, 0.0, viewHeight);
+
+    float viewZenithSinAngle = sqrt(1.0 - viewZenithCosAngle * viewZenithCosAngle);
+    const float3 worldDir = float3(
+        viewZenithSinAngle * lightViewCosAngle,
+        viewZenithSinAngle * sqrt(1.0 - lightViewCosAngle * lightViewCosAngle),
+        viewZenithCosAngle);
+
+    float distanceToAtmosphere = 1.0;
+    if (!MoveToAtmosphere(Atmosphere, worldPosKm, distanceToAtmosphere, worldDir, 1.0))
+    {
+        // ray does not intersect the atmosphere
+        PassSrg::m_skyViewLUTOutput[texel.xy] = float4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    const bool ground = true;
+    const float sampleCountIni = 30.0;
+    const float depthBufferValue = -1.0;
+    const bool variablesampleCount = true;
+    const bool mieRayPhase = true;
+    const float2 pixPos = float2(texel.xy);
+    SingleScatteringResult ss = IntegrateScatteredLuminance(pixPos, worldPosKm, worldDir, sunDir, Atmosphere, ground, sampleCountIni, depthBufferValue, variablesampleCount, mieRayPhase);
+
+    PassSrg::m_skyViewLUTOutput[texel.xy] = float4(ss.L, 1.0);
+}

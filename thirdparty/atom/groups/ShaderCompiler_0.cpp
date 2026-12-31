@@ -1,0 +1,8 @@
+#include "../Code/Tools/ShaderCompiler/Source/AzslcBackend.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcEmitter.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcIntermediateRepresentation.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcListener.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcPlatformEmitter.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcReflection.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcScopeTracker.cpp"
+#include "../Code/Tools/ShaderCompiler/Source/AzslcSemanticOrchestrator.cpp"

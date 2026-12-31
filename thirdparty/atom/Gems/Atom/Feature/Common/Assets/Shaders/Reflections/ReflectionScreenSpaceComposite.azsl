@@ -1,0 +1,108 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#include <scenesrg_all.srgi>
+#include <viewsrg_all.srgi>
+
+#include <Atom/RPI/Math.azsli>
+#include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
+#include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
+#include <Atom/Features/PostProcessing/PostProcessUtil.azsli>
+#include <Atom/Features/MatrixUtility.azsli>
+#include <Atom/Features/PBR/LightingUtils.azsli>
+#include <Atom/Features/PBR/Microfacet/Fresnel.azsli>
+
+ShaderResourceGroup PassSrg : SRG_PerPass
+{
+    Texture2D<float4>   m_reflection;
+    Texture2D<float>    m_depthLinear;
+    Texture2D<float2>   m_downsampledDepthLinear;
+    Texture2DMS<float4> m_normal;       // RGB10 = Normal (Encoded), A2 = Flags
+    Texture2DMS<float4> m_specularF0;   // RGB8 = SpecularF0, A8 = Roughness
+
+    // output image scale and dimensions    
+    float m_outputScale;
+    uint  m_outputWidth;
+    uint  m_outputHeight;
+
+    // SSR settings
+    float m_maxRoughness;
+
+    Sampler LinearSampler
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+}
+
+// Upsamples the reflection from the four nearest texels, without the ones of surfaces at another depth.
+float4 SampleReflection(float2 coords, float depth)
+{
+    int2 lastTexel = int2(float2(PassSrg::m_outputWidth, PassSrg::m_outputHeight) * PassSrg::m_outputScale) - 1;
+    float2 texel = coords - 0.5f;
+    float2 fraction = frac(texel);
+
+    float4 reflection = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float totalWeight = 0.0f;
+
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        int2 offset = int2(i & 1, i >> 1);
+        int3 location = int3(clamp(int2(floor(texel)) + offset, int2(0, 0), lastTexel), 0);
+
+        const float DepthFactor = 32.0f;
+        float texelDepth = PassSrg::m_downsampledDepthLinear.Load(location).r;
+        float weight = exp(-DepthFactor * abs(depth - texelDepth) / max(depth, 0.0001f));
+        weight *= offset.x ? fraction.x : 1.0f - fraction.x;
+        weight *= offset.y ? fraction.y : 1.0f - fraction.y;
+
+        float4 color = PassSrg::m_reflection.Load(location);
+        reflection += float4(color.rgb * color.a, color.a) * weight;
+        totalWeight += weight;
+    }
+
+    if (reflection.a <= 0.0f)
+    {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    return float4(reflection.rgb / reflection.a, reflection.a / totalWeight);
+}
+
+// Pixel Shader
+PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+{
+    float2 fullScreenCoords = IN.m_position.xy;
+    float2 coords = fullScreenCoords * PassSrg::m_outputScale;
+
+    // load roughness
+    float4 specularF0 = PassSrg::m_specularF0.Load(fullScreenCoords, sampleIndex);
+    float roughness = specularF0.a;
+    if (roughness > PassSrg::m_maxRoughness)
+    {
+        // fallback to the cubemap reflections currently in the reflection buffer
+        discard;
+    }
+
+    // upsample reflection color
+    float depth = PassSrg::m_depthLinear.Load(uint3(fullScreenCoords, 0)).r;
+    float4 reflection = SampleReflection(coords, depth);
+    if (reflection.a <= 0.0f)
+    {
+        // fallback to the cubemap reflections currently in the reflection buffer
+        discard;
+    }
+
+    PSOutput OUT;
+    OUT.m_color = float4(reflection.rgb * specularF0.rgb, reflection.a);
+    return OUT;
+}

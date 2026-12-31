@@ -1,0 +1,171 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#pragma once
+
+#include <Atom/Features/PBR/LightingOptions.azsli>
+#include <Atom/Features/PBR/AlphaUtils.azsli>
+#include <Atom/Feature/Common/Assets/Shaders/Materials/MaterialInputs/SilhouetteBlockerInput.azsli>
+
+#define EvaluateVertexGeometry EvaluateVertexGeometry_HostShader
+#define EvaluatePixelGeometry EvaluatePixelGeometry_HostShader
+#include <Atom/Feature/Common/Assets/Shaders/Materials/HostShader/HostShader_Eval.azsli>
+
+#if MATERIALPIPELINE_SHADER_HAS_PIXEL_STAGE
+
+#if ENABLE_CLEAR_COAT
+    void ApplyHostClearCoat(inout Surface surface, HostFragment f)
+    {
+        if(o_clearCoat_feature_enabled)
+        {
+            surface.clearCoat.factor = real(saturate(f.clearCoat));
+            surface.clearCoat.roughness = real(clamp(f.clearCoatRoughness, 1e-3, 1.0));
+            surface.clearCoat.normal = surface.vertexNormal; // it fills up the details of the surface
+            ApplyClearCoatToSpecularF0(surface.specularF0, surface.clearCoat.factor);
+        }
+    }
+#endif
+
+#if MATERIAL_HAS_ENHANCED_LIGHTING
+    void ApplyHostAnisotropy(inout Surface surface, HostFragment f)
+    {
+        if(o_enableAnisotropy)
+        {
+            const float3 normal = surface.GetSpecularNormal();
+            float3 tangent = HostToWorld(f.tangent);
+            tangent -= normal * dot(normal, tangent);
+            if(dot(tangent, tangent) < 1e-6) // a mesh without tangents
+            {
+                tangent = cross(normal, abs(normal.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0));
+            }
+            tangent = normalize(tangent);
+            surface.anisotropy.Init(real3(normal), real3(tangent), real3(cross(normal, tangent)), real(0.0), real(clamp(f.anisotropy, -0.95, 0.95)),
+                surface.roughnessA);
+        }
+    }
+
+    void ApplyHostScattering(inout Surface surface, HostFragment f)
+    {
+        surface.scatterDistance = real3(f.scatterDistance);
+        surface.subsurfaceScatteringQuality = real(saturate(f.scatterQuality));
+        surface.subsurfaceScatteringFactor = real(any(f.scatterDistance > 0.0) && f.scatterQuality > 0.0 ? 1.0 : 0.0);
+
+#if ENABLE_TRANSMISSION
+        // The host's colors are parts of the light that a white surface reflects. Atom's functions leave out the 1 / PI of that.
+        const real scale = real(1.0 / PI);
+        if(o_transmission_mode == TransmissionMode::ThickObject)
+        {
+            // A leaf or a curtain: thin, so the light only has to get past other objects. Bent towards the normal, so that it does not
+            // only light up when the camera looks right into the light.
+            const real attenuation = 4.0, power = 1.0, distortion = 0.5;
+            surface.transmission.tint = real3(TransformColor(f.backlight, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg)) * surface.albedo;
+            surface.transmission.thickness = real(0.0);
+            surface.transmission.transmissionParams = real4(attenuation, power, distortion, scale);
+        }
+        else if(o_transmission_mode == TransmissionMode::ThinObject)
+        {
+            // GetBackLighting_Default multiplies the distance in the object with 300, and a third of the light is left after three times
+            // the scatter distance. For the host that is at 1 / 8.25 of its depth.
+            const float distanceScale = 3.0 / 300.0 * 8.25;
+            const real shrinkFactor = 0.005, distanceAttenuation = 0.0;
+            surface.transmission.tint =
+                real3(TransformColor(f.transmittance.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg) * saturate(f.transmittance.a));
+            surface.transmission.thickness = real(distanceScale / max(f.transmittanceDepth, 0.001));
+            surface.transmission.transmissionParams = real4(shrinkFactor, real(f.transmittanceBias), distanceAttenuation, scale);
+            // Only the differences between the colors, as the distance is in the thickness.
+            const float largest = max(f.scatterDistance.r, max(f.scatterDistance.g, f.scatterDistance.b));
+            surface.transmission.scatterDistance = largest > 0.0 ? real3(f.scatterDistance / largest) : real3(1.0, 1.0, 1.0);
+        }
+#endif
+    }
+#endif
+
+    Surface EvaluateSurface(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
+    {
+        const HostFragment f = EvaluateHostFragment(IN, SV, geoData, params);
+        s_hostDiffuse = float3(0.0, 0.0, 0.0);
+        s_hostSpecular = float3(0.0, 0.0, 0.0);
+
+        Surface surface = (Surface)0;
+        surface.position = geoData.positionWS;
+        surface.vertexNormal = geoData.vertexNormal;
+        surface.normal = real3(normalize(HostToWorld(f.normal)));
+        surface.lightingChannels = GetLightingChannelMask(SV);
+        surface.roughnessLinear = real(saturate(f.roughness));
+        surface.CalculateRoughnessA();
+        surface.alpha = real(saturate(f.alpha));
+        surface.diffuseAmbientOcclusion = real(f.ambientOcclusion);
+        surface.specularOcclusion = real(f.ambientOcclusion);
+
+        const real3 baseColor = real3(TransformColor(f.albedo, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg));
+        const real3 emission = real3(TransformColor(f.emission, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg));
+        surface.emissiveLighting = emission;
+        // Without any light the emission is the color of the surface. Black does not reflect anything.
+        const bool isLit = o_enableDirectionalLights || o_enablePunctualLights || o_enableIBL;
+        if(isLit)
+        {
+            surface.SetAlbedoAndSpecularF0(baseColor, real(f.specular), real(saturate(f.metallic)));
+        }
+        else
+        {
+            surface.SetAlbedoAndSpecularF0(real3(0, 0, 0), real(0), real(0));
+            surface.emissiveLighting += baseColor;
+        }
+        if(o_opacity_mode == OpacityMode::Blended)
+        {
+            surface.emissiveLighting *= surface.alpha;
+        }
+        surface.opacityAffectsSpecularFactor = real(1.0);
+#if ENABLE_CLEAR_COAT
+        ApplyHostClearCoat(surface, f);
+#endif
+#if MATERIAL_HAS_ENHANCED_LIGHTING
+        ApplyHostAnisotropy(surface, f);
+        ApplyHostScattering(surface, f);
+#endif
+        return surface;
+    }
+
+    // Returns false when Atom has to calculate the light. The intensity is the color multiplied with the attenuation, but without the shadow.
+    // attenuationScale moves a factor from the color to the attenuation.
+    bool ApplyHostLight(float3 dirToLight, float3 color, float3 intensity, float litRatio, bool isDirectional, float attenuationScale)
+    {
+        HostLight light = (HostLight)0;
+        light.direction = WorldToHost(dirToLight);
+        light.color = TransformColor(color / attenuationScale, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB);
+        light.attenuation = dot(intensity, 1.0) / max(dot(color, 1.0), 1e-9) * attenuationScale * litRatio;
+        light.isDirectional = isDirectional;
+        light.diffuse = s_hostDiffuse;
+        light.specular = s_hostSpecular;
+        HostLightShader(light);
+        if(light.isDone)
+        {
+            s_hostDiffuse = light.diffuse;
+            s_hostSpecular = light.specular;
+        }
+        return light.isDone;
+    }
+
+    #define FinalizeLightingData FinalizeLightingData_HostShader
+    #include <Atom/Feature/Common/Assets/Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli>
+
+    void FinalizeLightingData_HostShader(inout Surface surface, inout LightingData lightingData)
+    {
+        lightingData.diffuseLighting += real3(TransformColor(s_hostDiffuse, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg)) * surface.albedo;
+        lightingData.specularLighting[0] += real3(TransformColor(s_hostSpecular, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg));
+        FinalizeLightingData_BasePBR(surface, lightingData);
+    }
+
+#elif MATERIALPIPELINE_SHADER_HAS_GEOMETRIC_PIXEL_STAGE
+
+    void EvaluateSurface(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
+    {
+        EvaluateHostFragment(IN, SV, geoData, params);
+    }
+
+#endif

@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/LuaMaterialFunctorSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialTypeSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertyId.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertyGroupSerializer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertyConnectionSerializer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertySerializer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertySourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertyValueSerializer.cpp"

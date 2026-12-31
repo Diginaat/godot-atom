@@ -1,0 +1,8 @@
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertyValueSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPropertyValueSourceDataSerializer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialFunctorSourceData.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialFunctorSourceDataHolder.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialFunctorSourceDataSerializer.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialFunctorSourceDataRegistration.cpp"
+#include "../Gems/Atom/RPI/Code/Source/RPI.Edit/Material/MaterialPipelineSourceData.cpp"
