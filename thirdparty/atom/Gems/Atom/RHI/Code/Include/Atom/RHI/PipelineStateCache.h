@@ -7,6 +7,10 @@
  */
 #pragma once
 
+#include <AzCore/std/containers/deque.h>
+#include <AzCore/std/parallel/condition_variable.h>
+#include <AzCore/std/parallel/thread.h>
+#include <AzCore/std/smart_ptr/shared_ptr.h>
 #include <Atom/RHI/PipelineState.h>
 #include <Atom/RHI/PipelineLibrary.h>
 #include <Atom/RHI/ThreadLocalContext.h>
@@ -178,6 +182,13 @@ namespace AZ::RHI
         const PipelineState* AcquirePipelineState(
             PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
 
+        //! The same, but returns a null pointer instead of waiting for a pipeline state that is not compiled yet. Threads with a low
+        //! priority compile it, and the pipeline state can be acquired in one of the next frames.
+        const PipelineState* AcquirePipelineStateInBackground(
+            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
+
+        ~PipelineStateCache();
+
         //! This method merges the global pending cache into the global read-only cache and clears all thread-local caches.
         //! This reduces the total memory footprint of the caches and optimizes subsequent fetches. This method should be called
         //! once per frame.
@@ -188,6 +199,25 @@ namespace AZ::RHI
 
         void ValidateCacheIntegrity() const;
 
+        // A pipeline state that is compiled by one of the background threads. They share it with the library.
+        struct BackgroundCompile
+        {
+            BackgroundCompile(PipelineStateEntry entry, Ptr<PipelineState> pipelineState, const AZ::Name& name)
+                : m_entry(AZStd::move(entry))
+                , m_pipelineState(AZStd::move(pipelineState))
+                , m_name(name)
+            {
+            }
+
+            PipelineStateEntry m_entry;
+            Ptr<PipelineState> m_pipelineState;
+            AZ::Name m_name;
+            AZStd::atomic_bool m_isDone = { false };
+        };
+
+        void StartBackgroundThreads();
+        void CompileInBackground();
+
         struct GlobalLibraryEntry
         {
             // The global, read-only pipeline state set.
@@ -196,6 +226,10 @@ namespace AZ::RHI
             // A global, locked cache used to de-duplicate pipeline allocations / compilations.
             PipelineStateSet m_pendingCache;
             AZStd::mutex m_pendingCacheMutex;
+
+            // Pipeline states move from here to the pending cache at the end of the frame in which they are ready.
+            // Guarded by the same mutex.
+            AZStd::vector<AZStd::shared_ptr<BackgroundCompile>> m_backgroundCompiles;
 
             // Tracks the number of pipeline states actively being compiled across all threads.
             AZStd::atomic_uint32_t m_pendingCompileCount = {0};
@@ -260,6 +294,12 @@ namespace AZ::RHI
         /// The free list of handles. This free list is checked first before expanding the watermark in order
         /// to recycle slots in m_globalLibrarySet.
         AZStd::fixed_vector<PipelineLibraryHandle, LibraryCountMax> m_libraryFreeList;
+
+        AZStd::vector<AZStd::thread> m_backgroundThreads;
+        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_backgroundQueue;
+        AZStd::mutex m_backgroundMutex;
+        AZStd::condition_variable m_backgroundCondition;
+        bool m_stopBackgroundThreads = false;
 
         // Friends
         friend class UnitTest::PipelineStateTests;

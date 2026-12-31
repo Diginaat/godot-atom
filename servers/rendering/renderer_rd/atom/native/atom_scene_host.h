@@ -76,6 +76,7 @@ public:
     SpeedAtomStatus SetShader(uint64_t id, const SpeedAtomSceneShader* shaders, uint32_t shaderCount);
     void RemoveShader(uint64_t id);
     SpeedAtomStatus SetShaderGlobals(float time, const void* values, uint32_t valuesSize);
+    SpeedAtomStatus SetCompilingInBackground(bool enabled);
     SpeedAtomStatus SetMaterial(uint64_t id, const SpeedAtomSceneMaterial& material);
     SpeedAtomStatus SetTypedMaterial(uint64_t id, const SpeedAtomSceneTypedMaterial& material);
     void RemoveMaterial(uint64_t id);

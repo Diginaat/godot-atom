@@ -1133,5 +1133,6 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
 	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
 	GLOBAL_DEF_RST("rendering/atom/render_thread", true);
+	GLOBAL_DEF_RST("rendering/atom/compile_in_background", true);
 	GLOBAL_DEF_RST("rendering/atom/indirect_light_on_compute_queue", true);
 }

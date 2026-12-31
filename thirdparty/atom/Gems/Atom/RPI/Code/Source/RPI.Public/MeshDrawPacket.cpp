@@ -225,7 +225,14 @@ namespace AZ
             if (forceUpdate || (!m_material->NeedsCompile() && m_materialChangeId != m_material->GetCurrentChangeId())
                 || m_needUpdate)
             {
-                DoUpdate(parentScene);
+                // A forced update means that the old draw packet does not fit the passes any more, so it cannot stay.
+                bool isWaiting = false;
+                DoUpdate(parentScene, !forceUpdate && parentScene.IsCompilingInBackground(), isWaiting);
+                if (isWaiting)
+                {
+                    m_needUpdate = true;
+                    return false;
+                }
                 m_materialChangeId = m_material->GetCurrentChangeId();
                 m_needUpdate = false;
 
@@ -266,7 +273,8 @@ namespace AZ
             return m_perDrawSrgs[drawItemIndex];
         }
 
-        bool MeshDrawPacket::DoUpdate(const Scene& parentScene)
+        // With canWait, the old draw packet stays and isWaiting is set while pipeline states are compiled in the background.
+        bool MeshDrawPacket::DoUpdate(const Scene& parentScene, bool canWait, bool& isWaiting)
         {
             auto meshes = m_modelLod->GetMeshes();
             ModelLod::Mesh& mesh = meshes[m_modelLodMeshIndex];
@@ -296,7 +304,8 @@ namespace AZ
             AZStd::vector<uint8_t> rootConstants;
             bool isFirstShaderItem = true;
 
-            m_perDrawSrgs.clear();
+            AZStd::remove_reference_t<decltype(m_perDrawSrgs)> perDrawSrgs;
+            AZStd::vector<Data::Instance<Shader>> waitingShaders;
 
 #ifdef DEBUG_MESH_SHADERVARIANTS
             m_shaderVariantNames.clear();
@@ -439,6 +448,27 @@ namespace AZ
                     pipelineStateDescriptor = &pipelineStateDescriptorDispatch;
                 }
 
+                if (canWait)
+                {
+                    waitingShaders.push_back(shader);
+                }
+                const RHI::PipelineState* pipelineState = canWait ? shader->AcquirePipelineStateInBackground(*pipelineStateDescriptor)
+                                                                  : shader->AcquirePipelineState(*pipelineStateDescriptor);
+                if (!pipelineState && canWait)
+                {
+                    isWaiting = true; // Go on with the other shaders, so that all of them are compiled at the same time.
+                    return false;
+                }
+                if (!pipelineState)
+                {
+                    AZ_Error("MeshDrawPacket", false, "Shader '%s'. Failed to acquire default pipeline state", shaderItem.GetShaderAsset()->GetName().GetCStr());
+                    return false;
+                }
+                if (isWaiting)
+                {
+                    return false;
+                }
+
                 Data::Instance<ShaderResourceGroup> drawSrg = shader->CreateDrawSrgForShaderVariant(shaderOptions, false);
                 if (drawSrg)
                 {
@@ -470,13 +500,6 @@ namespace AZ
                     // Compile() was already called on DrawSrg.
                     drawSrg->Compile();
                 };
-
-                const RHI::PipelineState* pipelineState = shader->AcquirePipelineState(*pipelineStateDescriptor);
-                if (!pipelineState)
-                {
-                    AZ_Error("MeshDrawPacket", false, "Shader '%s'. Failed to acquire default pipeline state", shaderItem.GetShaderAsset()->GetName().GetCStr());
-                    return false;
-                }
 
                 const RHI::ConstantsLayout* rootConstantsLayout =
                     pipelineStateDescriptor->m_pipelineLayoutDescriptor->GetRootConstantsLayout();
@@ -517,7 +540,7 @@ namespace AZ
                 {
                     drawRequest.m_uniqueShaderResourceGroup = drawSrg->GetRHIShaderResourceGroup();
                     // Hold on to a reference to the drawSrg so the refcount doesn't drop to zero
-                    m_perDrawSrgs.push_back(drawSrg);
+                    perDrawSrgs.push_back(drawSrg);
                 }
 
                 if (materialPipelineName != MaterialPipelineNone)
@@ -563,7 +586,15 @@ namespace AZ
                     return true;
                 });
 
+            if (isWaiting)
+            {
+                m_waitingShaders = AZStd::move(waitingShaders);
+                return false;
+            }
+            m_waitingShaders.clear();
+
             m_drawPacket = drawPacketBuilder.End();
+            m_perDrawSrgs = AZStd::move(perDrawSrgs);
 
             if (m_drawPacket)
             {

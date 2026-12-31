@@ -304,6 +304,7 @@ class AtomScene {
 	Ref<AtomBridge> bridge;
 	AtomSceneApi *api = nullptr;
 	bool sync_lighting = true;
+	bool compile_in_background = true;
 	bool radiance_arrays = false;
 
 	// What the views with one Environment need. Two of these can be in use in the same frame.
@@ -321,6 +322,7 @@ class AtomScene {
 	struct World {
 		uint32_t index = 0; // For Atom.
 		uint64_t last_frame = 0; // In which it was drawn.
+		uint32_t steady_frames = 0; // One after the other.
 		AtomProbes *probes = nullptr; // Null without sync_lighting.
 		LocalVector<EnvironmentSlot *> slots;
 		EnvironmentSlot *slot = nullptr; // Of the view that was drawn last, and selected in Atom.

@@ -95,7 +95,7 @@ namespace AZ
             const Data::Instance<RPI::ShaderResourceGroup>& GetDrawSrg(uint32_t drawItemIndex) const;
 
         private:
-            bool DoUpdate(const Scene& parentScene);
+            bool DoUpdate(const Scene& parentScene, bool canWait, bool& isWaiting);
             void ForValidShaderOptionName(const Name& shaderOptionName, const AZStd::function<bool(const ShaderCollection::Item&, ShaderOptionIndex)>& callback);
 
             Ptr<RHI::DrawPacket> m_drawPacket;
@@ -125,6 +125,9 @@ namespace AZ
             ConstPtr<RHI::ShaderResourceGroup> m_materialSrg;
 
             AZStd::fixed_vector<Data::Instance<ShaderResourceGroup>, RHI::DrawPacketBuilder::DrawItemCountMax> m_perDrawSrgs;
+
+            // The shaders of which pipeline states are compiled in the background. That stops when nobody uses the shader.
+            AZStd::vector<Data::Instance<Shader>> m_waitingShaders;
 
             // A reference to the material, used to rebuild the DrawPacket if needed
             Data::Instance<Material> m_material;

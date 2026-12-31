@@ -675,6 +675,10 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shad
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_globals(
     void* instance, float time, const void* values, uint32_t values_size);
 
+/* With enabled other than 0, objects of this world are not drawn until the graphics driver has compiled their shaders in the
+ * background. Otherwise the frame waits for that, which can take a second. */
+SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_compile_in_background(void* instance, uint32_t enabled);
+
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(
     void* instance, uint64_t id, const SpeedAtomSceneMaterial* material);
 /* Shares its ids with speed_atom_scene_material_set, and can replace such a material. */

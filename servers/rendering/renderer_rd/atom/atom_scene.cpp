@@ -60,6 +60,9 @@ using RendererRD::TextureStorage;
 using SpatialShaderData = RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData;
 
 static constexpr uint64_t CLEANUP_INTERVAL_FRAMES = 120;
+// Before a world has been drawn in this many frames, everything in it has to be there at once: a level that starts, or a picture
+// of something that is only drawn now and then.
+static constexpr uint32_t COMPLETE_FRAMES = 8;
 static constexpr uint64_t UNUSED_WORLD_FRAMES = 60; // Another scenario can take the place of one that was not drawn for so long.
 // A MultiMesh with this many changes, each this soon after the last one, is seen as one that moves all the time.
 static constexpr uint32_t MOVING_CHANGES = 4;
@@ -82,6 +85,7 @@ struct AtomSceneApi {
 	decltype(&speed_atom_scene_texture_create_shared) texture_create_shared = nullptr;
 	decltype(&speed_atom_scene_shader_set) shader_set = nullptr;
 	decltype(&speed_atom_scene_shader_globals) shader_globals = nullptr;
+	decltype(&speed_atom_scene_compile_in_background) compile_in_background = nullptr;
 	decltype(&speed_atom_scene_material_set) material_set = nullptr;
 	decltype(&speed_atom_scene_typed_material_set) typed_material_set = nullptr;
 	decltype(&speed_atom_scene_material_remove) material_remove = nullptr;
@@ -148,6 +152,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 			!_load(p_bridge, api->texture_create_shared, "speed_atom_scene_texture_create_shared") ||
 			!_load(p_bridge, api->shader_set, "speed_atom_scene_shader_set") ||
 			!_load(p_bridge, api->shader_globals, "speed_atom_scene_shader_globals") ||
+			!_load(p_bridge, api->compile_in_background, "speed_atom_scene_compile_in_background") ||
 			!_load(p_bridge, api->material_set, "speed_atom_scene_material_set") ||
 			!_load(p_bridge, api->typed_material_set, "speed_atom_scene_typed_material_set") ||
 			!_load(p_bridge, api->material_remove, "speed_atom_scene_material_remove") ||
@@ -178,6 +183,7 @@ AtomScene *AtomScene::create(const Ref<AtomBridge> &p_bridge, bool p_sync_lighti
 	scene->bridge = p_bridge;
 	scene->api = api;
 	scene->sync_lighting = p_sync_lighting;
+	scene->compile_in_background = GLOBAL_GET("rendering/atom/compile_in_background");
 	scene->radiance_arrays = p_radiance_arrays;
 	return scene;
 }
@@ -3012,7 +3018,13 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 	if (!_find_world(p_scenario) || !_find_slot(p_environment_rid, p_viewer)) {
 		return false;
 	}
+	if (world->last_frame != p_frame) {
+		world->steady_frames = p_frame - world->last_frame <= 2 ? world->steady_frames + 1 : 0;
+	}
 	world->last_frame = p_frame;
+	// The editor makes previews with only a few frames, and in a recorded movie the time stands still while a frame waits.
+	const Engine *engine = Engine::get_singleton();
+	_check(api->compile_in_background(api->instance, compile_in_background && world->steady_frames >= COMPLETE_FRAMES && !engine->is_editor_hint() && engine->get_write_movie_path().is_empty()), "compiling in the background");
 	if (published && world->slot->sky) {
 		world->slot->sky->begin_frame(p_frame);
 	}

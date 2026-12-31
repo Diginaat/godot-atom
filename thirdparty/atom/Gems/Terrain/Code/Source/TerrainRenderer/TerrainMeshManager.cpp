@@ -208,8 +208,7 @@ namespace Terrain
         if (m_rebuildDrawPackets)
         {
             // Rebuild the draw packets when the material or shaders change.
-            RebuildDrawPackets();
-            m_rebuildDrawPackets = false;
+            m_rebuildDrawPackets = !RebuildDrawPackets();
         }
 
         if (m_rebuildSectors)
@@ -617,11 +616,15 @@ namespace Terrain
         m_rebuildDrawPackets = true;
     }
 
-    void TerrainMeshManager::RebuildDrawPackets()
+    // Returns false when pipeline states are still being compiled in the background. The ground is not drawn until then.
+    bool TerrainMeshManager::RebuildDrawPackets()
     {
         m_materialInstance->ApplyGlobalShaderOptions();
         m_cachedDrawData.clear();
         m_candidateSectors.clear();
+        const bool canWait = m_parentScene->IsCompilingInBackground();
+        bool isWaiting = false;
+        AZStd::vector<AZ::Data::Instance<AZ::RPI::Shader>> waitingShaders;
 
         // Rebuild common draw packet data
         m_materialInstance->ForAllShaderItems(
@@ -686,7 +689,14 @@ namespace Terrain
 
                 m_parentScene->ConfigurePipelineState(drawListTag, pipelineStateDescriptor);
 
-                const AZ::RHI::PipelineState* pipelineState = shader->AcquirePipelineState(pipelineStateDescriptor);
+                waitingShaders.push_back(shader);
+                const AZ::RHI::PipelineState* pipelineState = canWait ? shader->AcquirePipelineStateInBackground(pipelineStateDescriptor)
+                                                                      : shader->AcquirePipelineState(pipelineStateDescriptor);
+                if (!pipelineState && canWait)
+                {
+                    isWaiting = true;
+                    return true;
+                }
                 if (!pipelineState)
                 {
                     AZ_Error(
@@ -703,8 +713,16 @@ namespace Terrain
                 return true;
             });
 
+        m_waitingShaders.clear();
+        if (isWaiting)
+        {
+            m_waitingShaders = AZStd::move(waitingShaders);
+            m_cachedDrawData.clear();
+        }
+
         // Rebuild the draw packets themselves
         BuildDrawPackets();
+        return !isWaiting;
     }
 
     void TerrainMeshManager::OnTerrainDataCreateEnd()

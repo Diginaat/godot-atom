@@ -2932,6 +2932,9 @@
 		<member name="rendering/anti_aliasing/screen_space_roughness_limiter/limit" type="float" setter="" getter="" default="0.18">
 			[b]Note:[/b] This property is only read when the project starts. To control the screen-space roughness limiter at runtime, call [method RenderingServer.screen_space_roughness_limiter_set_active] instead.
 		</member>
+		<member name="rendering/atom/compile_in_background" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], an object with a new kind of material appears as soon as the graphics driver has compiled its shaders, which can take up to a second the first time a game runs on a computer. If [code]false[/code], the whole game waits for that. A level always starts complete: this has no effect on the first frames of a world, in the editor and while recording a movie.
+		</member>
 		<member name="rendering/atom/default_ambient_occlusion" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], Atom adds ambient occlusion with its own settings when the [Environment] does not use SSAO, as part of Atom's own look. If [code]false[/code], only environments with [member Environment.ssao_enabled] get it.
 		</member>

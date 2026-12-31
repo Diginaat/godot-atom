@@ -538,6 +538,11 @@ namespace AZ
             return m_pipelineStateCache->AcquirePipelineState(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
         }
 
+        const RHI::PipelineState* Shader::AcquirePipelineStateInBackground(const RHI::PipelineStateDescriptor& descriptor) const
+        {
+            return m_pipelineStateCache->AcquirePipelineStateInBackground(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
+        }
+
         const RHI::Ptr<RHI::ShaderResourceGroupLayout>& Shader::FindShaderResourceGroupLayout(const Name& shaderResourceGroupName) const
         {
             return m_asset->FindShaderResourceGroupLayout(shaderResourceGroupName, m_supervariantIndex);

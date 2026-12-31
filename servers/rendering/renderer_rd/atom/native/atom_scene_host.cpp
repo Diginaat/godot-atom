@@ -1415,6 +1415,12 @@ SpeedAtomStatus SceneHost::SetShaderGlobals(float time, const void* values, uint
     return SPEED_ATOM_OK;
 }
 
+SpeedAtomStatus SceneHost::SetCompilingInBackground(bool enabled)
+{
+    m_scene->SetCompilingInBackground(enabled);
+    return SPEED_ATOM_OK;
+}
+
 // Fills in the values of a material with a shader of the host.
 bool SceneHost::ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMaterial& desc)
 {
@@ -3608,6 +3614,11 @@ SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_remove(void* insta
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_shader_globals(void* instance, float time, const void* values, uint32_t values_size)
 {
     return Call(instance, 1, true, [&](SceneHost& host) { return host.SetShaderGlobals(time, values, values_size); });
+}
+
+SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_compile_in_background(void* instance, uint32_t enabled)
+{
+    return Call(instance, 1, true, [&](SceneHost& host) { return host.SetCompilingInBackground(enabled != 0); });
 }
 
 SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_material_set(void* instance, uint64_t id, const SpeedAtomSceneMaterial* material)

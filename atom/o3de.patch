@@ -12227,7 +12227,7 @@ index 00d45e380e..911991e7eb 100644
              RHI::ShaderInputNameIndex m_fallbackPBRMaterialIndex = "m_fallbackPBRMaterial";
              RHI::ShaderInputNameIndex m_nullCubeMapIndex = "m_nullCubeMapIndex";
 diff --git a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
-index 287b104b37..b8b2af2953 100644
+index 287b104b37..e6300c59e8 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/Mesh/MeshFeatureProcessor.cpp
 @@ -105,6 +105,11 @@ namespace AZ
@@ -12549,7 +12549,7 @@ index 287b104b37..b8b2af2953 100644
              // Initialize the instance data if it hasn't been created yet
              if (m_perViewInstanceData.size() <= viewCount)
              {
-@@ -621,110 +730,221 @@ namespace AZ
+@@ -621,110 +730,225 @@ namespace AZ
          }
  
  
@@ -12843,10 +12843,14 @@ index 287b104b37..b8b2af2953 100644
 +            {
 +                return;
 +            }
++            if (!instanceGroup.m_drawPacket.GetRHIDrawPacket())
++            {
++                return; // Its pipeline states are being compiled, while another part of the same object is ready.
++            }
  
              // Each task is working on a page of instance groups, but
              // there is also one task per-view. So there may be multiple
-@@ -749,15 +969,16 @@ namespace AZ
+@@ -749,15 +973,16 @@ namespace AZ
              // Now that we have a valid cloned draw packet, update it with the latest offset + count
              RHI::Ptr<RHI::DrawPacket> clonedDrawPacket = instanceGroup.m_perViewDrawPackets[viewIndex];
  
@@ -12866,7 +12870,7 @@ index 287b104b37..b8b2af2953 100644
  
              float averageDepth = accumulatedDepth / static_cast<float>(instanceCount);
  
-@@ -770,66 +991,58 @@ namespace AZ
+@@ -770,66 +995,58 @@ namespace AZ
              view->AddDrawPacket(clonedDrawPacket.get(), averageDepth);
          }
  
@@ -12979,7 +12983,7 @@ index 287b104b37..b8b2af2953 100644
          }
  
          void MeshFeatureProcessor::UpdateGPUInstanceBufferForView(size_t viewIndex, const RPI::ViewPtr& view)
-@@ -887,6 +1100,7 @@ namespace AZ
+@@ -887,6 +1104,7 @@ namespace AZ
                              }
  
                              modelHandle.m_flags.m_cullableNeedsRebuild = true;
@@ -12987,7 +12991,7 @@ index 287b104b37..b8b2af2953 100644
                              // [GHI-13619]
                              // Update the draw packets on the cullable, since we just set a shader item.
                              // BuildCullable is a bit overkill here, this could be reduced to just updating the drawPacket specific info
-@@ -961,16 +1175,94 @@ namespace AZ
+@@ -961,16 +1179,94 @@ namespace AZ
                  m_reportShaderOptionFlags = false;
                  PrintShaderOptionFlags();
              }
@@ -13085,7 +13089,7 @@ index 287b104b37..b8b2af2953 100644
          MeshFeatureProcessor::MeshHandle MeshFeatureProcessor::AcquireMesh(const MeshHandleDescriptor& descriptor)
          {
              AZ_PROFILE_SCOPE(AzRender, "MeshFeatureProcessor: AcquireMesh");
-@@ -983,6 +1275,7 @@ namespace AZ
+@@ -983,6 +1279,7 @@ namespace AZ
              meshDataHandle->m_descriptor.m_modelChangedEventHandler.Connect(meshDataHandle->m_modelChangedEvent);
              meshDataHandle->m_descriptor.m_objectSrgCreatedHandler.Connect(meshDataHandle->m_objectSrgCreatedEvent);
              meshDataHandle->m_scene = GetParentScene();
@@ -13093,7 +13097,7 @@ index 287b104b37..b8b2af2953 100644
              meshDataHandle->m_objectId = m_transformService->ReserveObjectId();
              meshDataHandle->m_rayTracingUuid = AZ::Uuid::CreateRandom();
              meshDataHandle->m_originalModelAsset = descriptor.m_modelAsset;
-@@ -990,7 +1283,10 @@ namespace AZ
+@@ -990,7 +1287,10 @@ namespace AZ
              meshDataHandle->m_meshLoader = AZStd::make_shared<ModelDataInstance::MeshLoader>(descriptor.m_modelAsset, &*meshDataHandle);
              meshDataHandle->m_flags.m_isAlwaysDynamic = descriptor.m_isAlwaysDynamic;
              meshDataHandle->m_flags.m_isDrawMotion = descriptor.m_isAlwaysDynamic;
@@ -13104,7 +13108,7 @@ index 287b104b37..b8b2af2953 100644
              if (descriptor.m_excludeFromReflectionCubeMaps)
              {
                  meshDataHandle->m_cullable.m_cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -1008,6 +1304,15 @@ namespace AZ
+@@ -1008,6 +1308,15 @@ namespace AZ
                  converted->DeInit(this);
                  m_transformService->ReleaseObjectId(converted->m_objectId);
  
@@ -13120,7 +13124,7 @@ index 287b104b37..b8b2af2953 100644
                  AZStd::concurrency_check_scope scopeCheck(m_meshDataChecker);
                  m_modelData.erase(converted);
  
-@@ -1127,6 +1432,7 @@ namespace AZ
+@@ -1127,6 +1436,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_objectSrgNeedsUpdate = true;
@@ -13128,7 +13132,7 @@ index 287b104b37..b8b2af2953 100644
              }
          }
  
-@@ -1149,6 +1455,7 @@ namespace AZ
+@@ -1149,6 +1459,7 @@ namespace AZ
                  }
  
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -13136,7 +13140,7 @@ index 287b104b37..b8b2af2953 100644
              }
          }
  
-@@ -1258,8 +1565,18 @@ namespace AZ
+@@ -1258,8 +1569,18 @@ namespace AZ
              {
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
@@ -13156,7 +13160,7 @@ index 287b104b37..b8b2af2953 100644
  
                  // Only set m_dynamic flag if the model instance is initialized.
                  if (!modelData.m_flags.m_dynamic)
-@@ -1297,6 +1614,14 @@ namespace AZ
+@@ -1297,6 +1618,14 @@ namespace AZ
              }
          }
  
@@ -13171,7 +13175,7 @@ index 287b104b37..b8b2af2953 100644
          void MeshFeatureProcessor::SetLocalAabb(const MeshHandle& meshHandle, const AZ::Aabb& localAabb)
          {
              if (meshHandle.IsValid())
-@@ -1305,6 +1630,7 @@ namespace AZ
+@@ -1305,6 +1634,7 @@ namespace AZ
                  modelData.m_aabb = localAabb;
                  modelData.m_flags.m_cullBoundsNeedsUpdate = true;
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -13179,7 +13183,7 @@ index 287b104b37..b8b2af2953 100644
              }
          };
  
-@@ -1437,6 +1763,7 @@ namespace AZ
+@@ -1437,6 +1767,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_isAlwaysDynamic = isAlwaysDynamic;
@@ -13187,7 +13191,7 @@ index 287b104b37..b8b2af2953 100644
              }
          }
  
-@@ -1486,6 +1813,7 @@ namespace AZ
+@@ -1486,6 +1817,7 @@ namespace AZ
                  {
                      // add to ray tracing
                      modelData.m_flags.m_needsSetRayTracingData = true;
@@ -13195,7 +13199,7 @@ index 287b104b37..b8b2af2953 100644
                  }
                  else if (!enabled && modelData.m_descriptor.m_isRayTracingEnabled)
                  {
-@@ -1529,6 +1857,7 @@ namespace AZ
+@@ -1529,6 +1861,7 @@ namespace AZ
              {
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.SetVisible(visible);
@@ -13203,7 +13207,7 @@ index 287b104b37..b8b2af2953 100644
  
                  if (m_rayTracingFeatureProcessor && modelData.m_descriptor.m_isRayTracingEnabled)
                  {
-@@ -1539,6 +1868,7 @@ namespace AZ
+@@ -1539,6 +1872,7 @@ namespace AZ
                      if (visible)
                      {
                          modelData.m_flags.m_needsSetRayTracingData = true;
@@ -13211,7 +13215,7 @@ index 287b104b37..b8b2af2953 100644
                      }
                  }
              }
-@@ -1551,6 +1881,7 @@ namespace AZ
+@@ -1551,6 +1885,7 @@ namespace AZ
                  auto& modelData = ToModelDataInstance(meshHandle);
                  modelData.m_descriptor.m_useForwardPassIblSpecular = useForwardPassIblSpecular;
                  modelData.m_flags.m_objectSrgNeedsUpdate = true;
@@ -13219,7 +13223,7 @@ index 287b104b37..b8b2af2953 100644
  
                  if (modelData.m_model)
                  {
-@@ -1568,6 +1899,7 @@ namespace AZ
+@@ -1568,6 +1903,7 @@ namespace AZ
              if (meshHandle.IsValid())
              {
                  ToModelDataInstance(meshHandle).m_flags.m_needsSetRayTracingData = true;
@@ -13227,7 +13231,7 @@ index 287b104b37..b8b2af2953 100644
              }
          }
  
-@@ -1599,6 +1931,12 @@ namespace AZ
+@@ -1599,6 +1935,12 @@ namespace AZ
                  if (meshInstance.m_descriptor.m_useForwardPassIblSpecular)
                  {
                      meshInstance.m_flags.m_objectSrgNeedsUpdate = true;
@@ -13240,7 +13244,7 @@ index 287b104b37..b8b2af2953 100644
                  }
  
                  AZ::Transform transform = m_transformService->GetTransformForId(meshInstance.GetObjectId());
-@@ -1848,6 +2186,7 @@ namespace AZ
+@@ -1848,6 +2190,7 @@ namespace AZ
                  Data::Asset<RPI::ModelAsset> clonedAsset;
                  // Assume cloned models will involve some kind of geometry deformation
                  m_parent->m_flags.m_isAlwaysDynamic = true;
@@ -13248,7 +13252,7 @@ index 287b104b37..b8b2af2953 100644
                  if (AZ::RPI::ModelAssetCreator::Clone(m_modelAsset, clonedAsset, newId))
                  {
                      model = RPI::Model::FindOrCreate(clonedAsset);
-@@ -1972,6 +2311,7 @@ namespace AZ
+@@ -1972,6 +2315,7 @@ namespace AZ
          {
              RayTracingFeatureProcessor* rayTracingFeatureProcessor = meshFeatureProcessor->GetRayTracingFeatureProcessor();
              m_scene->GetCullingScene()->UnregisterCullable(m_cullable);
@@ -13256,7 +13260,7 @@ index 287b104b37..b8b2af2953 100644
  
              RemoveRayTracingData(rayTracingFeatureProcessor);
              RemoveDeferredMaterialData(meshFeatureProcessor);
-@@ -2025,6 +2365,7 @@ namespace AZ
+@@ -2025,6 +2369,7 @@ namespace AZ
          {
              m_model = model;
              m_flags.m_needsInit = true;
@@ -13264,7 +13268,7 @@ index 287b104b37..b8b2af2953 100644
              m_aabb = m_model->GetModelAsset()->GetAabb();
          }
  
-@@ -2288,13 +2629,66 @@ namespace AZ
+@@ -2288,13 +2633,66 @@ namespace AZ
                      continue;
                  }
  
@@ -13332,7 +13336,7 @@ index 287b104b37..b8b2af2953 100644
                  {
                      // See if the object SRG for this mesh is already in our list of object SRGs
                      for (auto& objectSrgIter : m_objectSrgList)
-@@ -2307,7 +2701,7 @@ namespace AZ
+@@ -2307,7 +2705,7 @@ namespace AZ
                  }
  
                  // If the object SRG for this mesh was not already in the list, create it and add it to the list
@@ -13341,7 +13345,7 @@ index 287b104b37..b8b2af2953 100644
                  {
                      auto& shaderAsset = material->GetAsset()->GetMaterialTypeAsset()->GetShaderAssetForObjectSrg(
                          RPI::ShaderCollection::Item::DrawItemType::Raster);
-@@ -2315,6 +2709,10 @@ namespace AZ
+@@ -2315,6 +2713,10 @@ namespace AZ
                      if (!meshObjectSrg)
                      {
                          AZ_Warning("MeshFeatureProcessor", false, "Failed to create a new shader resource group, skipping.");
@@ -13352,7 +13356,7 @@ index 287b104b37..b8b2af2953 100644
                          continue;
                      }
                      // Set the material-Id and materialInstance-Id
-@@ -2334,55 +2732,13 @@ namespace AZ
+@@ -2334,55 +2736,13 @@ namespace AZ
                      m_objectSrgList.push_back(meshObjectSrg);
                  }
  
@@ -13409,7 +13413,7 @@ index 287b104b37..b8b2af2953 100644
                      // Mark the group as transparent so that the depth can be sorted in reverse
                      postCullingData.m_instanceGroupHandle->m_isTransparent = instancingSupport.m_isTransparent;
                      m_postCullingInstanceDataByLod[modelLodIndex].push_back(postCullingData);
-@@ -2396,7 +2752,7 @@ namespace AZ
+@@ -2396,7 +2756,7 @@ namespace AZ
  
                  // If this condition is true, we're dealing with a new, uninitialized draw packet, either because instancing is disabled
                  // or because this was the first object in the instance group. So we need to initialize it
@@ -13418,7 +13422,7 @@ index 287b104b37..b8b2af2953 100644
                  {
                      // setup the mesh draw packet
                      RPI::MeshDrawPacket drawPacket(
-@@ -2408,7 +2764,7 @@ namespace AZ
+@@ -2408,7 +2768,7 @@ namespace AZ
                          AZ_Warning("MeshDrawPacket", false, "Failed to set o_meshUseForwardPassIBLSpecular on mesh draw packet");
                      }
  
@@ -13427,7 +13431,7 @@ index 287b104b37..b8b2af2953 100644
                      {
                          drawPacket.SetShaderOption(s_o_meshInstancingIsEnabled_Name, AZ::RPI::ShaderOptionValue{ true });
                      }
-@@ -2427,7 +2783,7 @@ namespace AZ
+@@ -2427,7 +2787,7 @@ namespace AZ
                      stencilRef |= blockSilhouettes ? Render::StencilRefs::BlockSilhouettes : 0;
  
                      drawPacket.SetStencilRef(stencilRef);
@@ -13436,7 +13440,7 @@ index 287b104b37..b8b2af2953 100644
                      drawPacket.SetEnableDraw(meshMotionDrawListTag, m_flags.m_isDrawMotion);
                      // Note: do not add drawPacket.Update() here. It's not needed.It may cause issue with m_shaderVariantHandler which captures 'this' pointer.
  
-@@ -2440,6 +2796,7 @@ namespace AZ
+@@ -2440,6 +2800,7 @@ namespace AZ
                          MeshInstanceGroupData& instanceGroupData = meshInstanceManager[instanceGroupInsertResult.m_handle];
                          instanceGroupData.m_drawPacket = AZStd::move(drawPacket);
                          instanceGroupData.m_isDrawMotion = m_flags.m_isDrawMotion;
@@ -13444,7 +13448,7 @@ index 287b104b37..b8b2af2953 100644
  
                          // We're going to need an interval for the root constant data that we update every frame for each draw item, so cache that here
                          CacheRootConstantInterval(instanceGroupData);
-@@ -2575,7 +2932,7 @@ namespace AZ
+@@ -2575,7 +2936,7 @@ namespace AZ
                      {
                          for (auto& drawPacket : drawPacketList)
                          {
@@ -13453,7 +13457,7 @@ index 287b104b37..b8b2af2953 100644
                          }
                      }
                  }
-@@ -2735,13 +3092,8 @@ namespace AZ
+@@ -2735,13 +3096,8 @@ namespace AZ
                      for (const ModelDataInstance::PostCullingInstanceData& postCullingData : postCullingInstanceDataList)
                      {
                          // If mesh instancing is enabled, get the draw packet from the MeshInstanceManager
@@ -13469,7 +13473,7 @@ index 287b104b37..b8b2af2953 100644
  
                          // Set the user data for the cullable lod to reference the intance group handles for the lod
                          lod.m_visibleObjectUserData = static_cast<void*>(&m_postCullingInstanceDataByLod[lodIndex + m_lodBias]);
-@@ -2749,7 +3101,8 @@ namespace AZ
+@@ -2749,7 +3105,8 @@ namespace AZ
                  }
              }
  
@@ -13479,7 +13483,7 @@ index 287b104b37..b8b2af2953 100644
              if (m_descriptor.m_excludeFromReflectionCubeMaps)
              {
                  cullData.m_hideFlags |= RPI::View::UsageReflectiveCubeMap;
-@@ -2763,7 +3116,7 @@ namespace AZ
+@@ -2763,7 +3120,7 @@ namespace AZ
              m_flags.m_cullBoundsNeedsUpdate = true;
          }
  
@@ -13488,7 +13492,7 @@ index 287b104b37..b8b2af2953 100644
          {
              AZ_Assert(m_flags.m_cullBoundsNeedsUpdate, "This function only needs to be called if the culling bounds need to be rebuilt");
              AZ_Assert(m_model, "The model has not finished loading yet");
-@@ -2779,6 +3132,8 @@ namespace AZ
+@@ -2779,6 +3136,8 @@ namespace AZ
              localAabb.GetTransformedAabb(localToWorld).GetAsSphere(center, radius);
  
              m_cullable.m_lodData.m_lodSelectionRadius = 0.5f*localAabb.GetExtents().GetMaxElement();
@@ -13497,7 +13501,7 @@ index 287b104b37..b8b2af2953 100644
  
              m_cullable.m_cullData.m_boundingSphere = Sphere(center, radius);
              m_cullable.m_cullData.m_boundingObb = localAabb.GetTransformedObb(localToWorld);
-@@ -2794,6 +3149,7 @@ namespace AZ
+@@ -2794,6 +3153,7 @@ namespace AZ
                  m_cullable.m_cullData.m_visibilityEntry.m_typeFlags = AzFramework::VisibilityEntry::TYPE_RPI_VisibleObjectList;
              }
              m_scene->GetCullingScene()->RegisterOrUpdateCullable(m_cullable);
@@ -13505,7 +13509,7 @@ index 287b104b37..b8b2af2953 100644
  
              m_flags.m_cullBoundsNeedsUpdate = false;
          }
-@@ -2872,8 +3228,8 @@ namespace AZ
+@@ -2872,8 +3232,8 @@ namespace AZ
                  objectSrg->Compile();
              }
  
@@ -13516,7 +13520,7 @@ index 287b104b37..b8b2af2953 100644
          }
  
          bool ModelDataInstance::MaterialRequiresForwardPassIblSpecular(Data::Instance<RPI::Material> material) const
-@@ -2909,7 +3265,12 @@ namespace AZ
+@@ -2909,7 +3269,12 @@ namespace AZ
  
          void ModelDataInstance::SetVisible(bool isVisible)
          {
@@ -13529,7 +13533,7 @@ index 287b104b37..b8b2af2953 100644
              m_cullable.m_isHidden = !isVisible;
          }
  
-@@ -2930,6 +3291,7 @@ namespace AZ
+@@ -2930,6 +3295,7 @@ namespace AZ
          {
              // When the drawpacket is updated, the cullable must be rebuilt to use the latest draw packet
              m_flags.m_cullableNeedsRebuild = true;
@@ -13537,7 +13541,7 @@ index 287b104b37..b8b2af2953 100644
              m_meshDrawPacketUpdatedEvent.Signal(*this, lodIndex, meshIndex, meshDrawPacket);
          }
  
-@@ -2940,6 +3302,7 @@ namespace AZ
+@@ -2940,6 +3306,7 @@ namespace AZ
                  handler.Disconnect();
              }
              handler.Connect(m_meshDrawPacketUpdatedEvent);
@@ -17060,6 +17064,85 @@ index f2a6436d84..d8bfa3e97b 100644
          const DeviceDrawPacket* GetDeviceDrawPacket(int deviceIndex) const
          {
              AZ_Error(
+diff --git a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
+index 48dcf41194..0e553a8ad7 100644
+--- a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
++++ b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
+@@ -7,6 +7,10 @@
+  */
+ #pragma once
+ 
++#include <AzCore/std/containers/deque.h>
++#include <AzCore/std/parallel/condition_variable.h>
++#include <AzCore/std/parallel/thread.h>
++#include <AzCore/std/smart_ptr/shared_ptr.h>
+ #include <Atom/RHI/PipelineState.h>
+ #include <Atom/RHI/PipelineLibrary.h>
+ #include <Atom/RHI/ThreadLocalContext.h>
+@@ -178,6 +182,13 @@ namespace AZ::RHI
+         const PipelineState* AcquirePipelineState(
+             PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
+ 
++        //! The same, but returns a null pointer instead of waiting for a pipeline state that is not compiled yet. Threads with a low
++        //! priority compile it, and the pipeline state can be acquired in one of the next frames.
++        const PipelineState* AcquirePipelineStateInBackground(
++            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
++
++        ~PipelineStateCache();
++
+         //! This method merges the global pending cache into the global read-only cache and clears all thread-local caches.
+         //! This reduces the total memory footprint of the caches and optimizes subsequent fetches. This method should be called
+         //! once per frame.
+@@ -188,6 +199,25 @@ namespace AZ::RHI
+ 
+         void ValidateCacheIntegrity() const;
+ 
++        // A pipeline state that is compiled by one of the background threads. They share it with the library.
++        struct BackgroundCompile
++        {
++            BackgroundCompile(PipelineStateEntry entry, Ptr<PipelineState> pipelineState, const AZ::Name& name)
++                : m_entry(AZStd::move(entry))
++                , m_pipelineState(AZStd::move(pipelineState))
++                , m_name(name)
++            {
++            }
++
++            PipelineStateEntry m_entry;
++            Ptr<PipelineState> m_pipelineState;
++            AZ::Name m_name;
++            AZStd::atomic_bool m_isDone = { false };
++        };
++
++        void StartBackgroundThreads();
++        void CompileInBackground();
++
+         struct GlobalLibraryEntry
+         {
+             // The global, read-only pipeline state set.
+@@ -197,6 +227,10 @@ namespace AZ::RHI
+             PipelineStateSet m_pendingCache;
+             AZStd::mutex m_pendingCacheMutex;
+ 
++            // Pipeline states move from here to the pending cache at the end of the frame in which they are ready.
++            // Guarded by the same mutex.
++            AZStd::vector<AZStd::shared_ptr<BackgroundCompile>> m_backgroundCompiles;
++
+             // Tracks the number of pipeline states actively being compiled across all threads.
+             AZStd::atomic_uint32_t m_pendingCompileCount = {0};
+ 
+@@ -261,6 +295,12 @@ namespace AZ::RHI
+         /// to recycle slots in m_globalLibrarySet.
+         AZStd::fixed_vector<PipelineLibraryHandle, LibraryCountMax> m_libraryFreeList;
+ 
++        AZStd::vector<AZStd::thread> m_backgroundThreads;
++        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_backgroundQueue;
++        AZStd::mutex m_backgroundMutex;
++        AZStd::condition_variable m_backgroundCondition;
++        bool m_stopBackgroundThreads = false;
++
+         // Friends
+         friend class UnitTest::PipelineStateTests;
+     };
 diff --git a/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp b/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp
 index 27651dc0eb..a3fc187f6e 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI.Edit/Utils.cpp
@@ -17336,6 +17419,165 @@ index ead7d600c0..2833965e8f 100644
                  }
  
                  return result;
+diff --git a/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp b/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
+index 58013ebdbb..337b935eda 100644
+--- a/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
++++ b/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
+@@ -10,6 +10,7 @@
+ #include <Atom/RHI/Factory.h>
+ 
+ #include <AzCore/Debug/Profiler.h>
++#include <AzCore/std/smart_ptr/make_shared.h>
+ #include <AzCore/std/sort.h>
+ #include <AzCore/std/parallel/exponential_backoff.h>
+ 
+@@ -25,6 +26,64 @@ namespace AZ::RHI
+     {
+     }
+ 
++    PipelineStateCache::~PipelineStateCache()
++    {
++        {
++            AZStd::lock_guard<AZStd::mutex> lock(m_backgroundMutex);
++            m_stopBackgroundThreads = true;
++            m_backgroundQueue.clear();
++        }
++        m_backgroundCondition.notify_all();
++        for (AZStd::thread& thread : m_backgroundThreads)
++        {
++            thread.join();
++        }
++    }
++
++    void PipelineStateCache::StartBackgroundThreads()
++    {
++        // The other half of the processor keeps the frames going.
++        const unsigned int count = AZStd::max(1u, AZStd::thread::hardware_concurrency() / 2);
++        AZStd::thread_desc description;
++        description.m_name = "PipelineStateCache";
++        description.m_priority = -1; // Below normal.
++        for (unsigned int i = 0; i < count; ++i)
++        {
++            m_backgroundThreads.emplace_back(description, [this]() { CompileInBackground(); });
++        }
++    }
++
++    void PipelineStateCache::CompileInBackground()
++    {
++        while (true)
++        {
++            AZStd::shared_ptr<BackgroundCompile> compile;
++            {
++                AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
++                m_backgroundCondition.wait(lock, [this]() { return m_stopBackgroundThreads || !m_backgroundQueue.empty(); });
++                if (m_stopBackgroundThreads)
++                {
++                    return;
++                }
++                compile = AZStd::move(m_backgroundQueue.front());
++                m_backgroundQueue.pop_front();
++            }
++            AZStd::visit(
++                [this, &compile](const auto& descriptor)
++                {
++                    // Without a pipeline library, as those belong to one thread.
++                    [[maybe_unused]] const ResultCode resultCode = compile->m_pipelineState->Init(m_deviceMask, descriptor, nullptr);
++                    AZ_Error(
++                        "PipelineStateCache",
++                        resultCode == ResultCode::Success,
++                        "Failed to compile pipeline state. It will remain in an initialized state.");
++                },
++                compile->m_entry.m_pipelineStateDescriptorVariant);
++            compile->m_pipelineState->SetName(compile->m_name);
++            compile->m_isDone = true;
++        }
++    }
++
+     void PipelineStateCache::ValidateCacheIntegrity() const
+     {
+ #if defined(AZ_ENABLE_TRACING)
+@@ -160,6 +219,7 @@ namespace AZ::RHI
+         libraryEntry.m_readOnlyCache.clear();
+         libraryEntry.m_pendingCacheMutex.lock();
+         libraryEntry.m_pendingCache.clear();
++        libraryEntry.m_backgroundCompiles.clear();
+         libraryEntry.m_pendingCacheMutex.unlock();
+     }
+ 
+@@ -233,6 +293,19 @@ namespace AZ::RHI
+         {
+             GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[i];
+ 
++            AZStd::erase_if(
++                globalLibraryEntry.m_backgroundCompiles,
++                [&globalLibraryEntry](const AZStd::shared_ptr<BackgroundCompile>& compile)
++                {
++                    if (!compile->m_isDone)
++                    {
++                        return false;
++                    }
++                    // This does nothing when somebody could not wait and compiled the same one.
++                    InsertPipelineState(globalLibraryEntry.m_pendingCache, compile->m_entry);
++                    return true;
++                });
++
+             // Skip inactive libraries and ones that didn't compile anything this cycle.
+             if (m_globalLibraryActiveBits[i] && !globalLibraryEntry.m_pendingCache.empty())
+             {
+@@ -352,6 +425,53 @@ namespace AZ::RHI
+         }
+     }
+ 
++    const PipelineState* PipelineStateCache::AcquirePipelineStateInBackground(
++        PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name /*= AZ::Name()*/)
++    {
++        if (handle.IsNull())
++        {
++            return nullptr;
++        }
++
++        AZStd::shared_lock<AZStd::shared_mutex> lock(m_mutex);
++        GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[handle.GetIndex()];
++        if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_readOnlyCache, descriptor))
++        {
++            return pipelineState;
++        }
++
++        AZStd::shared_ptr<BackgroundCompile> compile;
++        {
++            AZStd::lock_guard<AZStd::mutex> pendingLock(globalLibraryEntry.m_pendingCacheMutex);
++            if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_pendingCache, descriptor))
++            {
++                return pipelineState;
++            }
++            Ptr<PipelineState> pipelineState = aznew PipelineState;
++            PipelineStateEntry entry(descriptor.GetHash(), pipelineState, descriptor);
++            for (const AZStd::shared_ptr<BackgroundCompile>& known : globalLibraryEntry.m_backgroundCompiles)
++            {
++                if (known->m_entry.m_hash == entry.m_hash && known->m_entry == entry)
++                {
++                    return nullptr;
++                }
++            }
++            pipelineState->PreInitialize(m_deviceMask);
++            compile = AZStd::make_shared<BackgroundCompile>(AZStd::move(entry), AZStd::move(pipelineState), name);
++            globalLibraryEntry.m_backgroundCompiles.push_back(compile);
++        }
++        {
++            AZStd::lock_guard<AZStd::mutex> queueLock(m_backgroundMutex);
++            if (m_backgroundThreads.empty())
++            {
++                StartBackgroundThreads();
++            }
++            m_backgroundQueue.push_back(AZStd::move(compile));
++        }
++        m_backgroundCondition.notify_one();
++        return nullptr;
++    }
++
+     ConstPtr<PipelineState> PipelineStateCache::CompilePipelineState(
+         GlobalLibraryEntry& globalLibraryEntry,
+         ThreadLibraryEntry& threadLibraryEntry,
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp b/Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp
 index eaeb5b309b..ab8bd2ccfa 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/StreamingImagePool.cpp
@@ -18045,7 +18287,7 @@ index e2d2b2c6f7..5a57179c00 100644
  
          // These differ only in the return value, so overloading doesn't work.
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
-index e16c1958bc..ffe32d3c84 100644
+index e16c1958bc..1723b261ba 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/MeshDrawPacket.h
 @@ -65,6 +65,9 @@ namespace AZ
@@ -18058,6 +18300,25 @@ index e16c1958bc..ffe32d3c84 100644
              RHI::DrawPacket* GetRHIDrawPacket() { return m_drawPacket.get(); }
              const RHI::DrawPacket* GetRHIDrawPacket() const { return m_drawPacket.get(); }
              const RHI::ConstPtr<RHI::ConstantsLayout> GetRootConstantsLayout() const;
+@@ -92,7 +95,7 @@ namespace AZ
+             const Data::Instance<RPI::ShaderResourceGroup>& GetDrawSrg(uint32_t drawItemIndex) const;
+ 
+         private:
+-            bool DoUpdate(const Scene& parentScene);
++            bool DoUpdate(const Scene& parentScene, bool canWait, bool& isWaiting);
+             void ForValidShaderOptionName(const Name& shaderOptionName, const AZStd::function<bool(const ShaderCollection::Item&, ShaderOptionIndex)>& callback);
+ 
+             Ptr<RHI::DrawPacket> m_drawPacket;
+@@ -123,6 +126,9 @@ namespace AZ
+ 
+             AZStd::fixed_vector<Data::Instance<ShaderResourceGroup>, RHI::DrawPacketBuilder::DrawItemCountMax> m_perDrawSrgs;
+ 
++            // The shaders of which pipeline states are compiled in the background. That stops when nobody uses the shader.
++            AZStd::vector<Data::Instance<Shader>> m_waitingShaders;
++
+             // A reference to the material, used to rebuild the DrawPacket if needed
+             Data::Instance<Material> m_material;
+ 
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
 index 499053221a..4e8f1acb52 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
@@ -18118,10 +18379,31 @@ index 598e21bd6b..893b1b992a 100644
              int m_lastDeviceIndex = RHI::MultiDevice::InvalidDeviceIndex;
  
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h
-index 8998e58a0d..5a397338ad 100644
+index 8998e58a0d..4fe0909743 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h
-@@ -298,6 +298,9 @@ namespace AZ
+@@ -164,6 +164,11 @@ namespace AZ
+ 
+             bool HasOutputForPipelineState(RHI::DrawListTag drawListTag) const;
+ 
++            //! When enabled, an object is not drawn until its pipeline states are compiled in the background, instead of holding up
++            //! the frame.
++            void SetCompilingInBackground(bool enabled) { m_isCompilingInBackground = enabled; }
++            bool IsCompilingInBackground() const { return m_isCompilingInBackground; }
++
+             AzFramework::IVisibilityScene* GetVisibilityScene() const;
+ 
+             AZ::RPI::CullingScene* GetCullingScene() const;
+@@ -270,6 +275,8 @@ namespace AZ
+             // The uuid to identify this scene.
+             SceneId m_id;
+ 
++            bool m_isCompilingInBackground = false;
++
+             // Scene's name which is set at initialization. Can be empty
+             AZ::Name m_name;
+ 
+@@ -298,6 +305,9 @@ namespace AZ
              RHI::ShaderInputNameIndex m_prevTimeInputIndex = "m_prevTime";
              float m_prevSimulationTime = 0.0;
              uint16_t m_numActiveRenderPipelines = 0;
@@ -18131,6 +18413,20 @@ index 8998e58a0d..5a397338ad 100644
          };
  
          // --- Template functions ---
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h
+index 9d74213657..9fc6475086 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h
+@@ -127,6 +127,9 @@ namespace AZ
+             //! Acquires a pipeline state directly from a descriptor.
+             const RHI::PipelineState* AcquirePipelineState(const RHI::PipelineStateDescriptor& descriptor) const;
+ 
++            //! The same, but returns a null pointer while the pipeline state is being compiled in the background.
++            const RHI::PipelineState* AcquirePipelineStateInBackground(const RHI::PipelineStateDescriptor& descriptor) const;
++
+             //! Finds and returns the shader resource group asset with the requested name. Returns an empty handle if no matching group was found.
+             const RHI::Ptr<RHI::ShaderResourceGroupLayout>& FindShaderResourceGroupLayout(const Name& shaderResourceGroupName) const;
+ 
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
 index f1de7b3eff..20b39d2f9c 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/View.h
@@ -18787,7 +19083,7 @@ index ece8f88515..b2aeab09dd 100644
  
          {
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
-index 75687a01b8..480babd6b3 100644
+index 75687a01b8..67c010e4bb 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/MeshDrawPacket.cpp
 @@ -185,6 +185,13 @@ namespace AZ
@@ -18804,6 +19100,109 @@ index 75687a01b8..480babd6b3 100644
          bool MeshDrawPacket::Update(const Scene& parentScene, bool forceUpdate /*= false*/)
          {
              // Setup the Shader variant handler when update this MeshDrawPacket the first time .
+@@ -218,7 +225,14 @@ namespace AZ
+             if (forceUpdate || (!m_material->NeedsCompile() && m_materialChangeId != m_material->GetCurrentChangeId())
+                 || m_needUpdate)
+             {
+-                DoUpdate(parentScene);
++                // A forced update means that the old draw packet does not fit the passes any more, so it cannot stay.
++                bool isWaiting = false;
++                DoUpdate(parentScene, !forceUpdate && parentScene.IsCompilingInBackground(), isWaiting);
++                if (isWaiting)
++                {
++                    m_needUpdate = true;
++                    return false;
++                }
+                 m_materialChangeId = m_material->GetCurrentChangeId();
+                 m_needUpdate = false;
+ 
+@@ -259,7 +273,8 @@ namespace AZ
+             return m_perDrawSrgs[drawItemIndex];
+         }
+ 
+-        bool MeshDrawPacket::DoUpdate(const Scene& parentScene)
++        // With canWait, the old draw packet stays and isWaiting is set while pipeline states are compiled in the background.
++        bool MeshDrawPacket::DoUpdate(const Scene& parentScene, bool canWait, bool& isWaiting)
+         {
+             auto meshes = m_modelLod->GetMeshes();
+             ModelLod::Mesh& mesh = meshes[m_modelLodMeshIndex];
+@@ -289,7 +304,8 @@ namespace AZ
+             AZStd::vector<uint8_t> rootConstants;
+             bool isFirstShaderItem = true;
+ 
+-            m_perDrawSrgs.clear();
++            AZStd::remove_reference_t<decltype(m_perDrawSrgs)> perDrawSrgs;
++            AZStd::vector<Data::Instance<Shader>> waitingShaders;
+ 
+ #ifdef DEBUG_MESH_SHADERVARIANTS
+             m_shaderVariantNames.clear();
+@@ -432,6 +448,27 @@ namespace AZ
+                     pipelineStateDescriptor = &pipelineStateDescriptorDispatch;
+                 }
+ 
++                if (canWait)
++                {
++                    waitingShaders.push_back(shader);
++                }
++                const RHI::PipelineState* pipelineState = canWait ? shader->AcquirePipelineStateInBackground(*pipelineStateDescriptor)
++                                                                  : shader->AcquirePipelineState(*pipelineStateDescriptor);
++                if (!pipelineState && canWait)
++                {
++                    isWaiting = true; // Go on with the other shaders, so that all of them are compiled at the same time.
++                    return false;
++                }
++                if (!pipelineState)
++                {
++                    AZ_Error("MeshDrawPacket", false, "Shader '%s'. Failed to acquire default pipeline state", shaderItem.GetShaderAsset()->GetName().GetCStr());
++                    return false;
++                }
++                if (isWaiting)
++                {
++                    return false;
++                }
++
+                 Data::Instance<ShaderResourceGroup> drawSrg = shader->CreateDrawSrgForShaderVariant(shaderOptions, false);
+                 if (drawSrg)
+                 {
+@@ -464,13 +501,6 @@ namespace AZ
+                     drawSrg->Compile();
+                 };
+ 
+-                const RHI::PipelineState* pipelineState = shader->AcquirePipelineState(*pipelineStateDescriptor);
+-                if (!pipelineState)
+-                {
+-                    AZ_Error("MeshDrawPacket", false, "Shader '%s'. Failed to acquire default pipeline state", shaderItem.GetShaderAsset()->GetName().GetCStr());
+-                    return false;
+-                }
+-
+                 const RHI::ConstantsLayout* rootConstantsLayout =
+                     pipelineStateDescriptor->m_pipelineLayoutDescriptor->GetRootConstantsLayout();
+                 if(isFirstShaderItem)
+@@ -510,7 +540,7 @@ namespace AZ
+                 {
+                     drawRequest.m_uniqueShaderResourceGroup = drawSrg->GetRHIShaderResourceGroup();
+                     // Hold on to a reference to the drawSrg so the refcount doesn't drop to zero
+-                    m_perDrawSrgs.push_back(drawSrg);
++                    perDrawSrgs.push_back(drawSrg);
+                 }
+ 
+                 if (materialPipelineName != MaterialPipelineNone)
+@@ -556,7 +586,15 @@ namespace AZ
+                     return true;
+                 });
+ 
++            if (isWaiting)
++            {
++                m_waitingShaders = AZStd::move(waitingShaders);
++                return false;
++            }
++            m_waitingShaders.clear();
++
+             m_drawPacket = drawPacketBuilder.End();
++            m_perDrawSrgs = AZStd::move(perDrawSrgs);
+ 
+             if (m_drawPacket)
+             {
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp
 index 6ab23552a7..89232fda26 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Model/ModelLod.cpp
@@ -18960,6 +19359,22 @@ index c54f2d4557..b8b1a15492 100644
              {
                  return;
              }
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp
+index 1d6f82b3ec..2f1a6740cc 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp
+@@ -538,6 +538,11 @@ namespace AZ
+             return m_pipelineStateCache->AcquirePipelineState(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
+         }
+ 
++        const RHI::PipelineState* Shader::AcquirePipelineStateInBackground(const RHI::PipelineStateDescriptor& descriptor) const
++        {
++            return m_pipelineStateCache->AcquirePipelineStateInBackground(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
++        }
++
+         const RHI::Ptr<RHI::ShaderResourceGroupLayout>& Shader::FindShaderResourceGroupLayout(const Name& shaderResourceGroupName) const
+         {
+             return m_asset->FindShaderResourceGroupLayout(shaderResourceGroupName, m_supervariantIndex);
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
 index fe5ca72abb..a17f3966af 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/View.cpp
@@ -19410,7 +19825,7 @@ index 329df6deef..547d89cec3 100644
          AZStd::vector<AZ::RPI::RenderPass*> m_passes;
      };
 diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
-index 46674d3c2d..b3bc981af2 100644
+index 46674d3c2d..1d37f4a8f0 100644
 --- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
 +++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
 @@ -14,6 +14,7 @@
@@ -19421,7 +19836,17 @@ index 46674d3c2d..b3bc981af2 100644
  
  #include <Atom/RHI.Reflect/BufferViewDescriptor.h>
  #include <Atom/RHI.Reflect/IndexFormat.h>
-@@ -217,6 +218,9 @@ namespace Terrain
+@@ -207,8 +208,7 @@ namespace Terrain
+         if (m_rebuildDrawPackets)
+         {
+             // Rebuild the draw packets when the material or shaders change.
+-            RebuildDrawPackets();
+-            m_rebuildDrawPackets = false;
++            m_rebuildDrawPackets = !RebuildDrawPackets();
+         }
+ 
+         if (m_rebuildSectors)
+@@ -217,6 +217,9 @@ namespace Terrain
              CreateCommonBuffers();
              RebuildSectors();
              m_rebuildSectors = false;
@@ -19431,7 +19856,7 @@ index 46674d3c2d..b3bc981af2 100644
          }
  
          ShaderMeshData meshData;
-@@ -523,8 +527,6 @@ namespace Terrain
+@@ -523,8 +526,6 @@ namespace Terrain
                  }
                  sector.m_geometryView.SetStreamBufferViews(streamBufferViews);
  
@@ -19440,7 +19865,7 @@ index 46674d3c2d..b3bc981af2 100644
                  if (m_rayTracingEnabled)
                  {
                      sector.m_rtData = AZStd::make_unique<RtSector>();
-@@ -532,11 +534,38 @@ namespace Terrain
+@@ -532,11 +533,38 @@ namespace Terrain
                  }
              }
          }
@@ -19479,22 +19904,63 @@ index 46674d3c2d..b3bc981af2 100644
          CheckLodGridsForUpdate(mainCameraPosition);
  
          for (Sector* sector : m_sectorsThatNeedSrgCompiled)
-@@ -675,13 +704,7 @@ namespace Terrain
+@@ -588,11 +616,15 @@ namespace Terrain
+         m_rebuildDrawPackets = true;
+     }
+ 
+-    void TerrainMeshManager::RebuildDrawPackets()
++    // Returns false when pipeline states are still being compiled in the background. The ground is not drawn until then.
++    bool TerrainMeshManager::RebuildDrawPackets()
+     {
+         m_materialInstance->ApplyGlobalShaderOptions();
+         m_cachedDrawData.clear();
+         m_candidateSectors.clear();
++        const bool canWait = m_parentScene->IsCompilingInBackground();
++        bool isWaiting = false;
++        AZStd::vector<AZ::Data::Instance<AZ::RPI::Shader>> waitingShaders;
+ 
+         // Rebuild common draw packet data
+         m_materialInstance->ForAllShaderItems(
+@@ -657,7 +689,14 @@ namespace Terrain
+ 
+                 m_parentScene->ConfigurePipelineState(drawListTag, pipelineStateDescriptor);
+ 
+-                const AZ::RHI::PipelineState* pipelineState = shader->AcquirePipelineState(pipelineStateDescriptor);
++                waitingShaders.push_back(shader);
++                const AZ::RHI::PipelineState* pipelineState = canWait ? shader->AcquirePipelineStateInBackground(pipelineStateDescriptor)
++                                                                      : shader->AcquirePipelineState(pipelineStateDescriptor);
++                if (!pipelineState && canWait)
++                {
++                    isWaiting = true;
++                    return true;
++                }
+                 if (!pipelineState)
+                 {
+                     AZ_Error(
+@@ -674,14 +713,16 @@ namespace Terrain
+                 return true;
              });
  
-         // Rebuild the draw packets themselves
+-        // Rebuild the draw packets themselves
 -        for (auto& lodGrid : m_sectorLods)
--        {
++        m_waitingShaders.clear();
++        if (isWaiting)
+         {
 -            for (auto& sector : lodGrid.m_sectors)
 -            {
 -                BuildDrawPacket(sector);
 -            }
--        }
++            m_waitingShaders = AZStd::move(waitingShaders);
++            m_cachedDrawData.clear();
+         }
++
++        // Rebuild the draw packets themselves
 +        BuildDrawPackets();
++        return !isWaiting;
      }
  
      void TerrainMeshManager::OnTerrainDataCreateEnd()
-@@ -710,30 +733,64 @@ namespace Terrain
+@@ -710,30 +751,64 @@ namespace Terrain
              bool gridSizeChanged = UpdateGridSize(m_config.m_firstLodDistance);
  
              // Sectors need to be rebuilt when certain settings change.
@@ -19572,9 +20038,18 @@ index 46674d3c2d..b3bc981af2 100644
  
      void TerrainMeshManager::CreateCommonBuffers()
 diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
-index 580478532e..eca2c8f689 100644
+index 580478532e..5220ff291b 100644
 --- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
 +++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
+@@ -267,7 +267,7 @@ namespace Terrain
+         void BuildDrawPacket(Sector& sector);
+         void BuildRtSector(Sector& sector, uint32_t lodLevel);
+         void RebuildSectors();
+-        void RebuildDrawPackets();
++        bool RebuildDrawPackets();
+         void RemoveRayTracedMeshes();
+         AZ::RHI::StreamBufferView CreateStreamBufferView(AZ::Data::Instance<AZ::RPI::Buffer>& buffer, uint32_t offset = 0);
+ 
 @@ -279,6 +279,9 @@ namespace Terrain
          void GatherMeshData(SectorDataRequest request, AZStd::vector<HeightNormalVertex>& meshHeightsNormals, AZ::Aabb& meshAabb, bool& terrainExistsAnywhere);
  
@@ -19585,7 +20060,16 @@ index 580478532e..eca2c8f689 100644
          void ProcessSectorUpdates(AZStd::vector<AZStd::vector<Sector*>>& sectorUpdates);
  
          AZ::Data::Instance<AZ::RPI::Buffer> CreateMeshBufferInstance(
-@@ -343,6 +346,8 @@ namespace Terrain
+@@ -305,6 +308,8 @@ namespace Terrain
+ 
+         MaterialInstance m_materialInstance;
+         AZStd::vector<CachedDrawData> m_cachedDrawData; // Holds common parts of draw packets
++        // The shaders of which pipeline states are compiled in the background. That stops when nobody uses the shader.
++        AZStd::vector<AZ::Data::Instance<AZ::RPI::Shader>> m_waitingShaders;
+ 
+         AZ::RPI::ShaderSystemInterface::GlobalShaderOptionUpdatedEvent::Handler m_handleGlobalShaderOptionUpdate;
+ 
+@@ -343,6 +348,8 @@ namespace Terrain
          uint16_t m_gridVerts2D = 0; // number of vertices in sector
  
          bool m_isInitialized{ false };

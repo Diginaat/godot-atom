@@ -127,6 +127,9 @@ namespace AZ
             //! Acquires a pipeline state directly from a descriptor.
             const RHI::PipelineState* AcquirePipelineState(const RHI::PipelineStateDescriptor& descriptor) const;
 
+            //! The same, but returns a null pointer while the pipeline state is being compiled in the background.
+            const RHI::PipelineState* AcquirePipelineStateInBackground(const RHI::PipelineStateDescriptor& descriptor) const;
+
             //! Finds and returns the shader resource group asset with the requested name. Returns an empty handle if no matching group was found.
             const RHI::Ptr<RHI::ShaderResourceGroupLayout>& FindShaderResourceGroupLayout(const Name& shaderResourceGroupName) const;
 

@@ -945,6 +945,10 @@ namespace AZ
             {
                 return;
             }
+            if (!instanceGroup.m_drawPacket.GetRHIDrawPacket())
+            {
+                return; // Its pipeline states are being compiled, while another part of the same object is ready.
+            }
 
             // Each task is working on a page of instance groups, but
             // there is also one task per-view. So there may be multiple

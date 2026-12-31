@@ -164,6 +164,11 @@ namespace AZ
 
             bool HasOutputForPipelineState(RHI::DrawListTag drawListTag) const;
 
+            //! When enabled, an object is not drawn until its pipeline states are compiled in the background, instead of holding up
+            //! the frame.
+            void SetCompilingInBackground(bool enabled) { m_isCompilingInBackground = enabled; }
+            bool IsCompilingInBackground() const { return m_isCompilingInBackground; }
+
             AzFramework::IVisibilityScene* GetVisibilityScene() const;
 
             AZ::RPI::CullingScene* GetCullingScene() const;
@@ -269,6 +274,8 @@ namespace AZ
 
             // The uuid to identify this scene.
             SceneId m_id;
+
+            bool m_isCompilingInBackground = false;
 
             // Scene's name which is set at initialization. Can be empty
             AZ::Name m_name;

@@ -267,7 +267,7 @@ namespace Terrain
         void BuildDrawPacket(Sector& sector);
         void BuildRtSector(Sector& sector, uint32_t lodLevel);
         void RebuildSectors();
-        void RebuildDrawPackets();
+        bool RebuildDrawPackets();
         void RemoveRayTracedMeshes();
         AZ::RHI::StreamBufferView CreateStreamBufferView(AZ::Data::Instance<AZ::RPI::Buffer>& buffer, uint32_t offset = 0);
 
@@ -308,6 +308,8 @@ namespace Terrain
 
         MaterialInstance m_materialInstance;
         AZStd::vector<CachedDrawData> m_cachedDrawData; // Holds common parts of draw packets
+        // The shaders of which pipeline states are compiled in the background. That stops when nobody uses the shader.
+        AZStd::vector<AZ::Data::Instance<AZ::RPI::Shader>> m_waitingShaders;
 
         AZ::RPI::ShaderSystemInterface::GlobalShaderOptionUpdatedEvent::Handler m_handleGlobalShaderOptionUpdate;
 

@@ -10,6 +10,7 @@
 #include <Atom/RHI/Factory.h>
 
 #include <AzCore/Debug/Profiler.h>
+#include <AzCore/std/smart_ptr/make_shared.h>
 #include <AzCore/std/sort.h>
 #include <AzCore/std/parallel/exponential_backoff.h>
 
@@ -23,6 +24,64 @@ namespace AZ::RHI
     PipelineStateCache::PipelineStateCache(MultiDevice::DeviceMask deviceMask)
         : m_deviceMask{ deviceMask }
     {
+    }
+
+    PipelineStateCache::~PipelineStateCache()
+    {
+        {
+            AZStd::lock_guard<AZStd::mutex> lock(m_backgroundMutex);
+            m_stopBackgroundThreads = true;
+            m_backgroundQueue.clear();
+        }
+        m_backgroundCondition.notify_all();
+        for (AZStd::thread& thread : m_backgroundThreads)
+        {
+            thread.join();
+        }
+    }
+
+    void PipelineStateCache::StartBackgroundThreads()
+    {
+        // The other half of the processor keeps the frames going.
+        const unsigned int count = AZStd::max(1u, AZStd::thread::hardware_concurrency() / 2);
+        AZStd::thread_desc description;
+        description.m_name = "PipelineStateCache";
+        description.m_priority = -1; // Below normal.
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            m_backgroundThreads.emplace_back(description, [this]() { CompileInBackground(); });
+        }
+    }
+
+    void PipelineStateCache::CompileInBackground()
+    {
+        while (true)
+        {
+            AZStd::shared_ptr<BackgroundCompile> compile;
+            {
+                AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
+                m_backgroundCondition.wait(lock, [this]() { return m_stopBackgroundThreads || !m_backgroundQueue.empty(); });
+                if (m_stopBackgroundThreads)
+                {
+                    return;
+                }
+                compile = AZStd::move(m_backgroundQueue.front());
+                m_backgroundQueue.pop_front();
+            }
+            AZStd::visit(
+                [this, &compile](const auto& descriptor)
+                {
+                    // Without a pipeline library, as those belong to one thread.
+                    [[maybe_unused]] const ResultCode resultCode = compile->m_pipelineState->Init(m_deviceMask, descriptor, nullptr);
+                    AZ_Error(
+                        "PipelineStateCache",
+                        resultCode == ResultCode::Success,
+                        "Failed to compile pipeline state. It will remain in an initialized state.");
+                },
+                compile->m_entry.m_pipelineStateDescriptorVariant);
+            compile->m_pipelineState->SetName(compile->m_name);
+            compile->m_isDone = true;
+        }
     }
 
     void PipelineStateCache::ValidateCacheIntegrity() const
@@ -160,6 +219,7 @@ namespace AZ::RHI
         libraryEntry.m_readOnlyCache.clear();
         libraryEntry.m_pendingCacheMutex.lock();
         libraryEntry.m_pendingCache.clear();
+        libraryEntry.m_backgroundCompiles.clear();
         libraryEntry.m_pendingCacheMutex.unlock();
     }
 
@@ -232,6 +292,19 @@ namespace AZ::RHI
         for (size_t i = 0; i < m_globalLibrarySet.size(); ++i)
         {
             GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[i];
+
+            AZStd::erase_if(
+                globalLibraryEntry.m_backgroundCompiles,
+                [&globalLibraryEntry](const AZStd::shared_ptr<BackgroundCompile>& compile)
+                {
+                    if (!compile->m_isDone)
+                    {
+                        return false;
+                    }
+                    // This does nothing when somebody could not wait and compiled the same one.
+                    InsertPipelineState(globalLibraryEntry.m_pendingCache, compile->m_entry);
+                    return true;
+                });
 
             // Skip inactive libraries and ones that didn't compile anything this cycle.
             if (m_globalLibraryActiveBits[i] && !globalLibraryEntry.m_pendingCache.empty())
@@ -350,6 +423,53 @@ namespace AZ::RHI
                 return pipelineState.get();
             }
         }
+    }
+
+    const PipelineState* PipelineStateCache::AcquirePipelineStateInBackground(
+        PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name /*= AZ::Name()*/)
+    {
+        if (handle.IsNull())
+        {
+            return nullptr;
+        }
+
+        AZStd::shared_lock<AZStd::shared_mutex> lock(m_mutex);
+        GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[handle.GetIndex()];
+        if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_readOnlyCache, descriptor))
+        {
+            return pipelineState;
+        }
+
+        AZStd::shared_ptr<BackgroundCompile> compile;
+        {
+            AZStd::lock_guard<AZStd::mutex> pendingLock(globalLibraryEntry.m_pendingCacheMutex);
+            if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_pendingCache, descriptor))
+            {
+                return pipelineState;
+            }
+            Ptr<PipelineState> pipelineState = aznew PipelineState;
+            PipelineStateEntry entry(descriptor.GetHash(), pipelineState, descriptor);
+            for (const AZStd::shared_ptr<BackgroundCompile>& known : globalLibraryEntry.m_backgroundCompiles)
+            {
+                if (known->m_entry.m_hash == entry.m_hash && known->m_entry == entry)
+                {
+                    return nullptr;
+                }
+            }
+            pipelineState->PreInitialize(m_deviceMask);
+            compile = AZStd::make_shared<BackgroundCompile>(AZStd::move(entry), AZStd::move(pipelineState), name);
+            globalLibraryEntry.m_backgroundCompiles.push_back(compile);
+        }
+        {
+            AZStd::lock_guard<AZStd::mutex> queueLock(m_backgroundMutex);
+            if (m_backgroundThreads.empty())
+            {
+                StartBackgroundThreads();
+            }
+            m_backgroundQueue.push_back(AZStd::move(compile));
+        }
+        m_backgroundCondition.notify_one();
+        return nullptr;
     }
 
     ConstPtr<PipelineState> PipelineStateCache::CompilePipelineState(
