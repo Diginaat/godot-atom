@@ -206,6 +206,10 @@ void AtomTerrain::_region_changed(const Vector2i &p_location, const Rect2i &p_po
 	} else {
 		changed_regions[p_location] = p_points;
 	}
+	if (stream_step == STREAM_UNLOADING) {
+		_queue_update();
+		return; // The regions before this one can keep their last triangles, as the ground itself is still the same.
+	}
 	// The last triangles of the regions before this one end on its first points. An empty area only renews their collision.
 	for (int i = 1; i < 4; i++) {
 		const Vector2i step = Vector2i(i & 1, i >> 1);
@@ -213,7 +217,12 @@ void AtomTerrain::_region_changed(const Vector2i &p_location, const Rect2i &p_po
 			continue;
 		}
 		const Vector2i neighbor = p_location - step;
-		if (regions.has(neighbor) && !changed_regions.has(neighbor)) {
+		if (!regions.has(neighbor) || changed_regions.has(neighbor)) {
+			continue;
+		}
+		if (stream_step == STREAM_LOADING) {
+			waiting_edges[neighbor] = Engine::get_singleton()->get_process_frames();
+		} else {
 			changed_regions[neighbor] = Rect2i();
 		}
 	}
@@ -654,6 +663,7 @@ void AtomTerrain::_stream_regions() {
 		force_update();
 	}
 
+	bool is_busy = false;
 	LocalVector<Vector2i> finished;
 	for (const Vector2i &location : loading_regions) {
 		const String path = data->get_region_path(location);
@@ -669,7 +679,10 @@ void AtomTerrain::_stream_regions() {
 			continue;
 		}
 		if (data->get_region(location).is_null()) {
+			stream_step = STREAM_LOADING;
 			data->add_loaded_region(location, region);
+			stream_step = STREAM_NONE;
+			is_busy = true;
 			if (data->get_region(location).is_null()) {
 				failed_regions.insert(location); // Not of this terrain.
 			}
@@ -684,9 +697,34 @@ void AtomTerrain::_stream_regions() {
 	const float unload_distance = streaming_distance + size;
 	if (!Engine::get_singleton()->is_editor_hint()) { // There, undoing a change needs the same region.
 		for (const KeyValue<Vector2i, Region> &E : regions) {
-			if (get_distance(E.key) > unload_distance && data->unload_region(E.key)) {
+			if (get_distance(E.key) <= unload_distance) {
+				continue;
+			}
+			stream_step = STREAM_UNLOADING;
+			const bool is_unloaded = data->unload_region(E.key);
+			stream_step = STREAM_NONE;
+			if (is_unloaded) {
 				break;
 			}
+		}
+	}
+
+	// Building a collision takes a while. Most regions get several new neighbors shortly after each other, so this waits for all of
+	// them, unless the camera is close.
+	constexpr uint64_t EDGE_WAIT_FRAMES = 30;
+	if (!is_busy) {
+		const uint64_t now = Engine::get_singleton()->get_process_frames();
+		for (const KeyValue<Vector2i, uint64_t> &E : waiting_edges) {
+			if (now - E.value < EDGE_WAIT_FRAMES && get_distance(E.key) > size * 0.5f) {
+				continue;
+			}
+			const Vector2i location = E.key;
+			waiting_edges.erase(location);
+			if (regions.has(location) && !changed_regions.has(location)) {
+				changed_regions[location] = Rect2i();
+				_queue_update();
+			}
+			break; // One in each frame.
 		}
 	}
 
@@ -722,11 +760,18 @@ void AtomTerrain::_drop_loading_regions() {
 	}
 	loading_regions.clear();
 	failed_regions.clear();
+	waiting_edges.clear();
 }
 
 void AtomTerrain::force_update() {
 	ERR_FAIL_COND_MSG(!is_inside_tree(), "The terrain has to be in the scene tree.");
 	const bool was_queued = is_update_queued;
+	for (const KeyValue<Vector2i, uint64_t> &E : waiting_edges) {
+		if (regions.has(E.key) && !changed_regions.has(E.key)) {
+			changed_regions[E.key] = Rect2i();
+		}
+	}
+	waiting_edges.clear();
 	layers_changed = true;
 	_update();
 	is_update_queued = was_queued; // The queued one still comes, and finds nothing to do.

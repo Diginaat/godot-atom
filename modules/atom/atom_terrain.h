@@ -89,6 +89,14 @@ class AtomTerrain : public Node3D {
 
 	HashSet<Vector2i> loading_regions;
 	HashSet<Vector2i> failed_regions;
+	// Regions of which the last triangles still have to be joined to a region that was loaded after them, and since when.
+	HashMap<Vector2i, uint64_t> waiting_edges;
+	enum StreamStep {
+		STREAM_NONE,
+		STREAM_LOADING,
+		STREAM_UNLOADING,
+	};
+	StreamStep stream_step = STREAM_NONE;
 	void _stream_regions();
 	void _drop_loading_regions();
 
