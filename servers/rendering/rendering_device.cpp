@@ -8160,6 +8160,15 @@ bool RenderingDevice::flush_main() {
 	return true;
 }
 
+void RenderingDevice::submit_compute_queue() {
+	ERR_RENDER_THREAD_GUARD();
+	ERR_FAIL_COND(!is_on_compute_queue);
+	_end_frame();
+	_execute_frame(false);
+	frame = (frame + 1) % frames.size();
+	_begin_frame(true);
+}
+
 void RenderingDevice::submit() {
 	ERR_RENDER_THREAD_GUARD();
 	ERR_FAIL_COND_MSG(is_main_instance, "Only local devices can submit and sync.");
@@ -8647,6 +8656,9 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	uint32_t frame_count = 1;
 	if (main_surface != 0) {
 		frame_count = MAX(2U, uint32_t(GLOBAL_GET("rendering/rendering_device/vsync/frame_queue_size")));
+	} else if (is_on_compute_queue) {
+		// One more than the main device, which is what holds back the CPU.
+		frame_count = MAX(2U, uint32_t(GLOBAL_GET("rendering/rendering_device/vsync/frame_queue_size"))) + 1;
 	}
 
 	frame = 0;
@@ -8673,7 +8685,9 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	// that the existence of either the graphics or compute bit implies that the queue can also do transfer operations, but it is optional
 	// to indicate whether it supports them or not with the dedicated transfer bit if either is set.
 	BitField<RDD::CommandQueueFamilyBits> main_queue_bits = {};
-	main_queue_bits.set_flag(RDD::COMMAND_QUEUE_FAMILY_GRAPHICS_BIT);
+	if (!is_on_compute_queue) {
+		main_queue_bits.set_flag(RDD::COMMAND_QUEUE_FAMILY_GRAPHICS_BIT);
+	}
 	main_queue_bits.set_flag(RDD::COMMAND_QUEUE_FAMILY_COMPUTE_BIT);
 
 #if !FORCE_SEPARATE_PRESENT_QUEUE
@@ -8691,7 +8705,7 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	ERR_FAIL_COND_V(!main_queue_family, FAILED);
 
 	// Create the main queue.
-	main_queue = driver->command_queue_create(main_queue_family, true);
+	main_queue = driver->command_queue_create(main_queue_family, !is_on_compute_queue);
 	ERR_FAIL_COND_V(!main_queue, FAILED);
 
 	transfer_queue_family = driver->command_queue_family_get(RDD::COMMAND_QUEUE_FAMILY_TRANSFER_BIT);
@@ -9314,6 +9328,23 @@ void RenderingDevice::_set_max_fps(int p_max_fps) {
 RenderingDevice *RenderingDevice::create_local_device() {
 	RenderingDevice *rd = memnew(RenderingDevice);
 	if (rd->initialize(context) != OK) {
+		memdelete(rd);
+		return nullptr;
+	}
+	return rd;
+}
+
+RenderingDevice *RenderingDevice::create_compute_queue_device() {
+	// Without enhanced barriers, the driver moves textures to states that a compute queue doesn't know.
+	if (get_device_api_name() != "D3D12" || !driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS)) {
+		return nullptr;
+	}
+	RenderingDevice *rd = memnew(RenderingDevice);
+	rd->is_on_compute_queue = true;
+	context->shared_device = driver->get_resource_native_handle(RDD::DRIVER_RESOURCE_LOGICAL_DEVICE, RDD::ID());
+	const Error error = rd->initialize(context);
+	context->shared_device = 0;
+	if (error != OK) {
 		memdelete(rd);
 		return nullptr;
 	}

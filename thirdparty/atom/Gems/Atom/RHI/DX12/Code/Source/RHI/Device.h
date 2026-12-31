@@ -61,6 +61,11 @@ namespace AZ
 
             static RHI::Ptr<Device> Create();
 
+            //! An application that contains Atom can let it use the application's own device. Then the queues of both can work at the
+            //! same time, and the GPU does not have to change between two address spaces. Has to be set before the device is initialized
+            //! and stay valid until then. Is ignored for another adapter.
+            static void SetHostDevice(ID3D12Device* device);
+
             RHI::ResultCode CreateSwapChain(
                 IUnknown* window,
                 const DXGI_SWAP_CHAIN_DESCX& swapChainDesc,

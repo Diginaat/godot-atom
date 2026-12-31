@@ -126,6 +126,8 @@ class AtomViewport : public RenderBufferCustomDataRD {
 	void _destroy_state();
 	void _share_depth();
 	void _share_light();
+	bool _open_light_on_queue();
+	bool _update_light_sky(RID p_radiance, uint32_t p_version, uint64_t p_frame);
 	void _share_effect(uint32_t p_moment);
 	void _release_effect(uint32_t p_moment);
 
@@ -150,10 +152,11 @@ public:
 	RID get_depth_texture() const;
 
 	// The images for a light provider, of the image that finish() returned. Not valid if they were not asked for, or if there is
-	// no new image since the last call.
-	AtomLightImages begin_light();
-	// Call this after drawing them.
-	void end_light(uint64_t p_frame);
+	// no new image since the last call. p_beside: to be calculated on a compute queue while Atom already draws its next frame; if that
+	// isn't possible, the images are those of the main device. p_radiance: the radiance map of the sky, for that queue.
+	AtomLightImages begin_light(bool p_beside, RID p_radiance, uint32_t p_radiance_version, uint64_t p_frame);
+	// Always needed after begin_light() returned valid images. p_drawn: they were written.
+	void end_light(const AtomLightImages &p_images, bool p_drawn, uint64_t p_frame);
 
 	void set_bridge(const Ref<AtomBridge> &p_bridge) { bridge = p_bridge; }
 	// The world of the scene that render() shows. It has to be selected in Atom.

@@ -2382,6 +2382,23 @@ static void _rd_stages_and_access_to_d3d12(BitField<RDD::PipelineStageBits> p_st
 	}
 }
 
+// A compute queue does not know the stages and accesses of drawing.
+static void _limit_to_compute_queue(D3D12_BARRIER_SYNC &r_sync, D3D12_BARRIER_ACCESS &r_access) {
+	if (r_sync == D3D12_BARRIER_SYNC_NONE || r_sync == D3D12_BARRIER_SYNC_ALL) {
+		return;
+	}
+	r_sync &= D3D12_BARRIER_SYNC_COMPUTE_SHADING | D3D12_BARRIER_SYNC_RAYTRACING | D3D12_BARRIER_SYNC_COPY | D3D12_BARRIER_SYNC_EXECUTE_INDIRECT |
+			D3D12_BARRIER_SYNC_CLEAR_UNORDERED_ACCESS_VIEW | D3D12_BARRIER_SYNC_BUILD_RAYTRACING_ACCELERATION_STRUCTURE |
+			D3D12_BARRIER_SYNC_COPY_RAYTRACING_ACCELERATION_STRUCTURE;
+	r_access &= D3D12_BARRIER_ACCESS_CONSTANT_BUFFER | D3D12_BARRIER_ACCESS_UNORDERED_ACCESS | D3D12_BARRIER_ACCESS_SHADER_RESOURCE |
+			D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT | D3D12_BARRIER_ACCESS_COPY_DEST | D3D12_BARRIER_ACCESS_COPY_SOURCE |
+			D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_READ | D3D12_BARRIER_ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_WRITE;
+	if (r_sync == D3D12_BARRIER_SYNC_NONE || r_access == D3D12_BARRIER_ACCESS_COMMON) {
+		r_sync = D3D12_BARRIER_SYNC_ALL;
+		r_access = D3D12_BARRIER_ACCESS_COMMON;
+	}
+}
+
 // Barriers without a layout must use the common access on both sides or on neither.
 template <typename T>
 static void _match_common_access(T &r_barrier) {
@@ -2459,6 +2476,7 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 	}
 
 	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)(p_cmd_buffer.id);
+	const bool on_compute_queue = cmd_buf_info->list_type == D3D12_COMMAND_LIST_TYPE_COMPUTE;
 
 	// Convert the RDD barriers to D3D12 enhanced barriers.
 	thread_local LocalVector<D3D12_GLOBAL_BARRIER> global_barriers;
@@ -2473,6 +2491,10 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 		const MemoryAccessBarrier &memory_barrier = p_memory_barriers[i];
 		_rd_stages_and_access_to_d3d12(p_src_stages, RDD::TEXTURE_LAYOUT_MAX, memory_barrier.src_access, global_barrier.SyncBefore, global_barrier.AccessBefore);
 		_rd_stages_and_access_to_d3d12(p_dst_stages, RDD::TEXTURE_LAYOUT_MAX, memory_barrier.dst_access, global_barrier.SyncAfter, global_barrier.AccessAfter);
+		if (on_compute_queue) {
+			_limit_to_compute_queue(global_barrier.SyncBefore, global_barrier.AccessBefore);
+			_limit_to_compute_queue(global_barrier.SyncAfter, global_barrier.AccessAfter);
+		}
 		_match_common_access(global_barrier);
 		global_barriers.push_back(global_barrier);
 	}
@@ -2485,6 +2507,10 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 		const BufferInfo *buffer_info = (const BufferInfo *)(buffer_barrier_rd.buffer.id);
 		_rd_stages_and_access_to_d3d12(p_src_stages, RDD::TEXTURE_LAYOUT_MAX, buffer_barrier_rd.src_access, buffer_barrier_d3d12.SyncBefore, buffer_barrier_d3d12.AccessBefore);
 		_rd_stages_and_access_to_d3d12(p_dst_stages, RDD::TEXTURE_LAYOUT_MAX, buffer_barrier_rd.dst_access, buffer_barrier_d3d12.SyncAfter, buffer_barrier_d3d12.AccessAfter);
+		if (on_compute_queue) {
+			_limit_to_compute_queue(buffer_barrier_d3d12.SyncBefore, buffer_barrier_d3d12.AccessBefore);
+			_limit_to_compute_queue(buffer_barrier_d3d12.SyncAfter, buffer_barrier_d3d12.AccessAfter);
+		}
 		_match_common_access(buffer_barrier_d3d12);
 		buffer_barrier_d3d12.pResource = buffer_info->resource;
 		buffer_barriers.push_back(buffer_barrier_d3d12);
@@ -2503,6 +2529,10 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 		}
 		_rd_stages_and_access_to_d3d12(p_src_stages, texture_barrier_rd.prev_layout, texture_barrier_rd.src_access, texture_barrier_d3d12.SyncBefore, texture_barrier_d3d12.AccessBefore);
 		_rd_stages_and_access_to_d3d12(p_dst_stages, texture_barrier_rd.next_layout, texture_barrier_rd.dst_access, texture_barrier_d3d12.SyncAfter, texture_barrier_d3d12.AccessAfter);
+		if (on_compute_queue) {
+			_limit_to_compute_queue(texture_barrier_d3d12.SyncBefore, texture_barrier_d3d12.AccessBefore);
+			_limit_to_compute_queue(texture_barrier_d3d12.SyncAfter, texture_barrier_d3d12.AccessAfter);
+		}
 		texture_barrier_d3d12.LayoutBefore = _rd_texture_layout_to_d3d12_barrier_layout(texture_barrier_rd.prev_layout, cmd_buf_info->list_type);
 		texture_barrier_d3d12.LayoutAfter = _rd_texture_layout_to_d3d12_barrier_layout(texture_barrier_rd.next_layout, cmd_buf_info->list_type);
 		texture_barrier_d3d12.pResource = texture_info->resource;
@@ -2635,7 +2665,19 @@ RDD::CommandQueueID RenderingDeviceDriverD3D12::command_queue_create(CommandQueu
 	ComPtr<ID3D12CommandQueue> d3d_queue;
 	D3D12_COMMAND_QUEUE_DESC queue_desc = {};
 	queue_desc.Type = (D3D12_COMMAND_LIST_TYPE)(p_cmd_queue_family.id - 1);
-	HRESULT res = device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(d3d_queue.GetAddressOf()));
+	HRESULT res = E_FAIL;
+	if (context_driver->shared_device != 0) {
+		// A compute queue only runs at the same time as the graphics queue of its own scheduling group. This is the ID of Atom's
+		// queues, see its DX12_Windows.cpp.
+		static constexpr GUID ATOM_CREATOR_ID = { 0x3f2c8a51, 0x9d07, 0x4b6e, { 0xa4, 0x1c, 0x52, 0xe8, 0x77, 0x0b, 0x93, 0xd6 } };
+		ComPtr<ID3D12Device9> device_9;
+		if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(device_9.GetAddressOf())))) {
+			res = device_9->CreateCommandQueue1(&queue_desc, ATOM_CREATOR_ID, IID_PPV_ARGS(d3d_queue.GetAddressOf()));
+		}
+	}
+	if (FAILED(res)) {
+		res = device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(d3d_queue.GetAddressOf()));
+	}
 	ERR_FAIL_COND_V(!SUCCEEDED(res), CommandQueueID());
 
 	if (p_identify_as_main_queue && D3D12Hooks::get_singleton() != nullptr) {
@@ -6255,6 +6297,11 @@ bool RenderingDeviceDriverD3D12::is_in_developer_mode() {
 }
 
 Error RenderingDeviceDriverD3D12::_initialize_device() {
+	if (context_driver->shared_device != 0) {
+		device = reinterpret_cast<ID3D12Device *>(context_driver->shared_device);
+		return OK;
+	}
+
 	HRESULT res;
 
 	if (is_in_developer_mode()) {
@@ -6654,6 +6701,13 @@ static Error create_command_signature(ID3D12Device *device, D3D12_INDIRECT_ARGUM
 Error RenderingDeviceDriverD3D12::_initialize_frames(uint32_t p_frame_count) {
 	uint32_t num_resource_descriptors = GLOBAL_GET("rendering/rendering_device/d3d12/max_resource_descriptors");
 	uint32_t num_sampler_descriptors = GLOBAL_GET("rendering/rendering_device/d3d12/max_sampler_descriptors");
+	if (context_driver->shared_device != 0) {
+		// NVIDIA GPUs hold 1,000,000 descriptors and 2,048 samplers. With more in all heaps together, the whole GPU has to finish
+		// its work whenever a queue changes to another heap, and then a compute queue can't run beside a graphics queue. The other
+		// part is for the main device, and for Atom, see its atom_application.cpp.
+		num_resource_descriptors = MIN(num_resource_descriptors, 16384u);
+		num_sampler_descriptors = MIN(num_sampler_descriptors, 128u);
+	}
 
 	Error err = resource_descriptor_heap.initialize(device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, num_resource_descriptors, true);
 	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);

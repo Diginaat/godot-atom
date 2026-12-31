@@ -311,6 +311,15 @@ namespace AZ
             DeclareAttachmentsToFrameGraph(frameGraph);
             DeclarePassDependenciesToFrameGraph(frameGraph);
             AddScopeQueryToFrameGraph(frameGraph);
+            if (m_waitFence)
+            {
+                frameGraph.WaitFence(*m_waitFence);
+            }
+        }
+
+        void RenderPass::SetWaitFence(RHI::Ptr<RHI::Fence> fence)
+        {
+            m_waitFence = AZStd::move(fence);
         }
 
         void RenderPass::BuildCommandList(const RHI::FrameGraphExecuteContext& context)

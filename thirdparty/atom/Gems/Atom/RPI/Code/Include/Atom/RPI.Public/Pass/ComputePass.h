@@ -41,6 +41,9 @@ namespace AZ
             //! Sets the target total number of threads to dispatch in each dimension
             void SetTargetThreadCounts(uint32_t targetThreadCountX, uint32_t targetThreadCountY, uint32_t targetThreadCountZ);
 
+            //! Overrides UseAsyncCompute of the pass data, from the next frame on. It only helps when the compute queue has nothing else to do.
+            void SetUseAsyncCompute(bool useAsyncCompute);
+
             //! Returns the shader resource group
             Data::Instance<ShaderResourceGroup> GetShaderResourceGroup() const;
 

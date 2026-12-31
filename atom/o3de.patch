@@ -5064,10 +5064,10 @@ index 0000000000..258a13b67d
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
 new file mode 100644
-index 0000000000..a86d60237f
+index 0000000000..89ac40b19b
 --- /dev/null
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,177 @@
 +/*
 + * Copyright (c) Contributors to the Open 3D Engine Project.
 + * For complete copyright and license terms please see the LICENSE at the root of this distribution.
@@ -5081,9 +5081,10 @@ index 0000000000..a86d60237f
 +// Indirect light that the host calculated from the previous frame, see HostLightInputs.azsl. The PassSrg needs:
 +//   Texture2DArray<float4> m_hostLight;         ambient light, reflection (alpha = the part of the global IBL that it replaces), and
 +//                                               the normal and the distance along the view of the surface that they belong to,
-+//                                               and in the corner of the last layer the ambient light of the whole image, blurred
++//                                               and in the corner of the last layer the ambient light of the whole image, blurred,
++//                                               with room for two of these next to each other
 +//   row_major float4x4     m_hostLightWorldToClip;   of the previous frame
-+//   uint                   m_hostLightEnabled;
++//   uint                   m_hostLightEnabled;       0: no light, otherwise 1 + the place of the blurred light
 +
 +#include <Atom/Features/ColorManagement/TransformColor.azsli>
 +
@@ -5187,12 +5188,13 @@ index 0000000000..a86d60237f
 +    const float2 center = uv * Tiles - 0.5f;
 +    const int2 first = int2(floor(center));
 +    const float2 blend = center - first;
++    const int2 corner = int2((PassSrg::m_hostLightEnabled - 1) * Tiles.x, 0);
 +    float4 light = float4(0.0f, 0.0f, 0.0f, 0.0f);
 +    for (int i = 0; i < 4; ++i)
 +    {
 +        const int2 offset = int2(i & 1, i >> 1);
 +        const float2 bilinear = lerp(1.0f - blend, blend, float2(offset));
-+        light += PassSrg::m_hostLight.Load(int4(clamp(first + offset, int2(0, 0), Tiles - 1), 3, 0)) * bilinear.x * bilinear.y;
++        light += PassSrg::m_hostLight.Load(int4(corner + clamp(first + offset, int2(0, 0), Tiles - 1), 3, 0)) * bilinear.x * bilinear.y;
 +    }
 +    light.rgb = TransformColor(light.rgb, ColorSpaceId::LinearSRGB, ColorSpaceId::ACEScg);
 +    return light;
@@ -17108,11 +17110,66 @@ index 742f5e2a4b..0695b03819 100644
              {
                  buffer->m_deviceObjects[deviceIndex]->SetName(name);
              }
+diff --git a/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/DX12_Windows.cpp b/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/DX12_Windows.cpp
+index d0b07743ed..a641a72cc3 100644
+--- a/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/DX12_Windows.cpp
++++ b/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/DX12_Windows.cpp
+@@ -20,6 +20,17 @@ namespace AZ
+                 QueueDesc.Type = ConvertHardwareQueueClass(hardwareQueueClass);
+                 QueueDesc.NodeMask = 1;
+ 
++                // A graphics queue only runs at the same time as the compute queues of its own scheduling group, and queues are
++                // grouped in the order in which they are created. The host has a graphics queue on this device too, which would get
++                // Atom's compute queue. The host gives this ID to compute queues that have to run beside Atom's graphics queue.
++                static constexpr GUID CreatorId = { 0x3f2c8a51, 0x9d07, 0x4b6e, { 0xa4, 0x1c, 0x52, 0xe8, 0x77, 0x0b, 0x93, 0xd6 } };
++                Microsoft::WRL::ComPtr<ID3D12Device9> device9;
++                if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&device9))) &&
++                    SUCCEEDED(device9->CreateCommandQueue1(&QueueDesc, CreatorId, IID_GRAPHICS_PPV_ARGS(commandQueue))))
++                {
++                    return S_OK;
++                }
++
+                 return device->CreateCommandQueue(&QueueDesc, IID_GRAPHICS_PPV_ARGS(commandQueue));
+             }
+         }
 diff --git a/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp b/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp
-index d7bd3a9d69..e73ae7d34b 100644
+index d7bd3a9d69..1df1b45e47 100644
 --- a/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp
 +++ b/Gems/Atom/RHI/DX12/Code/Source/Platform/Windows/RHI/Device_Windows.cpp
-@@ -893,6 +893,44 @@ namespace AZ
+@@ -191,6 +191,13 @@ namespace AZ
+             return validationMode;
+         }
+ 
++        static ID3D12Device* s_hostDevice = nullptr;
++
++        void Device::SetHostDevice(ID3D12Device* device)
++        {
++            s_hostDevice = device;
++        }
++
+         RHI::ResultCode Device::InitSubPlatform(RHI::PhysicalDevice& physicalDeviceBase)
+         {
+ #if defined(USE_NSIGHT_AFTERMATH)
+@@ -227,7 +234,17 @@ namespace AZ
+             }
+ 
+             Microsoft::WRL::ComPtr<ID3D12DeviceX> dx12Device;
+-            if (FAILED(D3D12CreateDevice(physicalDevice.GetAdapter(), D3D_FEATURE_LEVEL_12_0, IID_GRAPHICS_PPV_ARGS(dx12Device.GetAddressOf()))))
++            DXGI_ADAPTER_DESC adapterDesc = {};
++            if (s_hostDevice && SUCCEEDED(physicalDevice.GetAdapter()->GetDesc(&adapterDesc)))
++            {
++                const LUID hostAdapter = s_hostDevice->GetAdapterLuid();
++                if (hostAdapter.LowPart == adapterDesc.AdapterLuid.LowPart && hostAdapter.HighPart == adapterDesc.AdapterLuid.HighPart)
++                {
++                    s_hostDevice->QueryInterface(IID_GRAPHICS_PPV_ARGS(dx12Device.GetAddressOf()));
++                }
++            }
++            if (!dx12Device &&
++                FAILED(D3D12CreateDevice(physicalDevice.GetAdapter(), D3D_FEATURE_LEVEL_12_0, IID_GRAPHICS_PPV_ARGS(dx12Device.GetAddressOf()))))
+             {
+                 AZ_Error("Device", false, "Failed to initialize the device. Check the debug layer for more info.");
+                 return RHI::ResultCode::Fail;
+@@ -893,6 +910,44 @@ namespace AZ
              return formatsList;
          }
  
@@ -17309,10 +17366,22 @@ index 886d0d10bf..7ec191ba49 100644
              D3D12_RESOURCE_ALLOCATION_INFO allocationInfo;
              GetImageAllocationInfo(imageDescriptor, allocationInfo);
 diff --git a/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.h b/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.h
-index 3007b62cc3..4abbd3e0ef 100644
+index 3007b62cc3..6a938f6837 100644
 --- a/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.h
 +++ b/Gems/Atom/RHI/DX12/Code/Source/RHI/Device.h
-@@ -96,6 +96,18 @@ namespace AZ
+@@ -61,6 +61,11 @@ namespace AZ
+ 
+             static RHI::Ptr<Device> Create();
+ 
++            //! An application that contains Atom can let it use the application's own device. Then the queues of both can work at the
++            //! same time, and the GPU does not have to change between two address spaces. Has to be set before the device is initialized
++            //! and stay valid until then. Is ignored for another adapter.
++            static void SetHostDevice(ID3D12Device* device);
++
+             RHI::ResultCode CreateSwapChain(
+                 IUnknown* window,
+                 const DXGI_SWAP_CHAIN_DESCX& swapChainDesc,
+@@ -96,6 +101,18 @@ namespace AZ
                  D3D12_RESOURCE_STATES initialState,
                  D3D12_HEAP_TYPE heapType);
  
@@ -17626,6 +17695,20 @@ index e16c1958bc..ffe32d3c84 100644
              RHI::DrawPacket* GetRHIDrawPacket() { return m_drawPacket.get(); }
              const RHI::DrawPacket* GetRHIDrawPacket() const { return m_drawPacket.get(); }
              const RHI::ConstPtr<RHI::ConstantsLayout> GetRootConstantsLayout() const;
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
+index 499053221a..4e8f1acb52 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
+@@ -41,6 +41,9 @@ namespace AZ
+             //! Sets the target total number of threads to dispatch in each dimension
+             void SetTargetThreadCounts(uint32_t targetThreadCountX, uint32_t targetThreadCountY, uint32_t targetThreadCountZ);
+ 
++            //! Overrides UseAsyncCompute of the pass data, from the next frame on. It only helps when the compute queue has nothing else to do.
++            void SetUseAsyncCompute(bool useAsyncCompute);
++
+             //! Returns the shader resource group
+             Data::Instance<ShaderResourceGroup> GetShaderResourceGroup() const;
+ 
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
 index f74709cce5..f8a5c147ec 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
@@ -17639,6 +17722,37 @@ index f74709cce5..f8a5c147ec 100644
 +
              //! Set the attachment and the original attachment to the provided value
              void SetOriginalAttachment(Ptr<PassAttachment>& attachment);
+ 
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/RenderPass.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/RenderPass.h
+index 598e21bd6b..893b1b992a 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/RenderPass.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/RenderPass.h
+@@ -13,6 +13,7 @@
+ #include <Atom/RHI.Reflect/RenderAttachmentLayout.h>
+ #include <Atom/RHI.Reflect/ScopeId.h>
+ #include <Atom/RHI/DrawList.h>
++#include <Atom/RHI/Fence.h>
+ #include <Atom/RHI/ScopeProducer.h>
+ #include <Atom/RHI.Reflect/RenderAttachmentLayoutBuilder.h>
+ 
+@@ -69,6 +70,9 @@ namespace AZ
+             // Add a srg to srg list to be bound for this pass
+             void BindSrg(const RHI::ShaderResourceGroup* srg);
+ 
++            //! The GPU waits for this fence before this pass and everything after it on the same queue. Null for no wait.
++            void SetWaitFence(RHI::Ptr<RHI::Fence> fence);
++
+         protected:
+             explicit RenderPass(const PassDescriptor& descriptor);
+ 
+@@ -159,6 +163,8 @@ namespace AZ
+             // Readback results from the PipelineStatistics queries
+             PipelineStatisticsResult m_statisticsResult;
+ 
++            RHI::Ptr<RHI::Fence> m_waitFence;
++
+             // The device index the pass ran on during the last frame, necessary to read the queries.
+             int m_lastDeviceIndex = RHI::MultiDevice::InvalidDeviceIndex;
  
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h
 index 8998e58a0d..5a397338ad 100644
@@ -18304,8 +18418,33 @@ index 6ab23552a7..89232fda26 100644
              {
                  iter = defaultUv;
              }
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp
+index bf8a70a2d6..3db7c86f37 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp
+@@ -247,6 +247,20 @@ namespace AZ
+             commandList->Submit(m_dispatchItem.GetDeviceDispatchItem(context.GetDeviceIndex()));
+         }
+ 
++        void ComputePass::SetUseAsyncCompute(bool useAsyncCompute)
++        {
++            const auto queueClass = useAsyncCompute ? RHI::HardwareQueueClass::Compute : RHI::HardwareQueueClass::Graphics;
++            if (m_hardwareQueueClass != queueClass)
++            {
++                m_hardwareQueueClass = queueClass;
++                // The scope only takes it over when it is initialized.
++                if (!GetScopeId().IsEmpty())
++                {
++                    SetHardwareQueueClass(queueClass);
++                }
++            }
++        }
++
+         void ComputePass::SetTargetThreadCounts(uint32_t targetThreadCountX, uint32_t targetThreadCountY, uint32_t targetThreadCountZ)
+         {
+             auto arguments{m_dispatchItem.GetArguments()};
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
-index c652ce07f3..46de5868b6 100644
+index c652ce07f3..bab748ddeb 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
 @@ -129,7 +129,12 @@ namespace AZ
@@ -18322,6 +18461,22 @@ index c652ce07f3..46de5868b6 100644
                      subpassLayoutBuilder.RenderTargetAttachment(
                          format,
                          binding.GetAttachment()->GetAttachmentId(),
+@@ -306,6 +311,15 @@ namespace AZ
+             DeclareAttachmentsToFrameGraph(frameGraph);
+             DeclarePassDependenciesToFrameGraph(frameGraph);
+             AddScopeQueryToFrameGraph(frameGraph);
++            if (m_waitFence)
++            {
++                frameGraph.WaitFence(*m_waitFence);
++            }
++        }
++
++        void RenderPass::SetWaitFence(RHI::Ptr<RHI::Fence> fence)
++        {
++            m_waitFence = AZStd::move(fence);
+         }
+ 
+         void RenderPass::BuildCommandList(const RHI::FrameGraphExecuteContext& context)
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
 index c54f2d4557..b8b1a15492 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp

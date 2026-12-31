@@ -23,6 +23,7 @@ extern "C" void* speed_atom_find_function(const char* name)
         ATOM_FUNCTION(speed_atom_probe_viewport_recycle),
         ATOM_FUNCTION(speed_atom_probe_viewport_stats),
         ATOM_FUNCTION(speed_atom_scene_version),
+        ATOM_FUNCTION(speed_atom_scene_use_device),
         ATOM_FUNCTION(speed_atom_scene_world_select),
         ATOM_FUNCTION(speed_atom_scene_environment_select),
         ATOM_FUNCTION(speed_atom_scene_texture_set),

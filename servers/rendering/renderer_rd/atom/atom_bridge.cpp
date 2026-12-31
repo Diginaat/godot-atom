@@ -67,7 +67,9 @@ struct AtomBridgeData {
 	ComPtr<ID3D12Device> device;
 	ComPtr<ID3D12CommandQueue> queue;
 	SpeedAtomLuid luid = {};
+	decltype(&speed_atom_scene_use_device) use_device = nullptr;
 	AtomGpuTimeline timeline;
+	AtomGpuTimeline light_timeline;
 	HashMap<RID, ComPtr<ID3D12Resource>> opened_textures; // Godot does not keep the resources alive.
 	ComPtr<ID3D12Fence> texture_fence; // Reaches the next value when the GPU has drawn to these textures.
 	uint64_t texture_fence_value = 0;
@@ -95,6 +97,41 @@ struct AtomBridgeData {
 	decltype(&speed_atom_scene_viewport_effect_values) viewport_effect_values = nullptr;
 	decltype(&speed_atom_scene_viewport_reserve_frame) viewport_reserve_frame = nullptr;
 	HashMap<void *, uint32_t> msaa_samples; // Of every viewport.
+
+	// For indirect light, see AtomLightImages::device.
+	RenderingDevice *light_device = nullptr;
+	bool light_device_failed = false;
+	ComPtr<ID3D12CommandQueue> light_queue;
+	ComPtr<ID3D12Fence> main_fence; // What Godot's queue has done.
+	uint64_t main_fence_value = 0;
+	bool light_waits = false; // For the rest of Godot's frame, which is only submitted later.
+
+	// Godot's previous frame is submitted: the light can start after it.
+	void start_light() {
+		if (light_waits) {
+			light_waits = false;
+			if (FAILED(queue->Signal(main_fence.Get(), main_fence_value))) {
+				main_fence->Signal(main_fence_value);
+			}
+		}
+	}
+
+	bool start_light_device() {
+		if (light_device || light_device_failed) {
+			return light_device != nullptr;
+		}
+		light_device_failed = true;
+		if (!GLOBAL_GET("rendering/atom/indirect_light_on_compute_queue") || FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&main_fence)))) {
+			return false;
+		}
+		light_device = RenderingDevice::get_singleton()->create_compute_queue_device();
+		if (!light_device) {
+			return false;
+		}
+		light_queue = reinterpret_cast<ID3D12CommandQueue *>(light_device->get_driver_resource(RenderingDevice::DRIVER_RESOURCE_COMMAND_QUEUE));
+		light_device_failed = !light_queue;
+		return !light_device_failed;
+	}
 
 	Thread thread;
 	Semaphore job_posted;
@@ -139,6 +176,11 @@ struct AtomBridgeData {
 
 	// Blocks until the work submitted to Godot's queue so far has finished.
 	bool wait_for_queue() {
+		return wait_for_queue(queue.Get());
+	}
+
+	bool wait_for_queue(ID3D12CommandQueue *p_queue) {
+		start_light();
 		ComPtr<ID3D12Fence> fence;
 		if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) {
 			return false;
@@ -147,7 +189,7 @@ struct AtomBridgeData {
 		if (!event) {
 			return false;
 		}
-		const bool idle = SUCCEEDED(queue->Signal(fence.Get(), 1)) &&
+		const bool idle = SUCCEEDED(p_queue->Signal(fence.Get(), 1)) &&
 				SUCCEEDED(fence->SetEventOnCompletion(1, event)) &&
 				WaitForSingleObject(event, GPU_IDLE_TIMEOUT_MS) == WAIT_OBJECT_0;
 		CloseHandle(event);
@@ -160,6 +202,14 @@ struct AtomBridgeData {
 			exit_thread = true;
 			job_posted.post();
 			thread.wait_to_finish();
+		}
+		if (light_device) {
+			wait_for_queue(light_queue.Get()); // Also starts light that still waits.
+			if (AtomLightProvider::singleton.release_device) {
+				AtomLightProvider::singleton.release_device(light_device);
+			}
+			light_queue.Reset();
+			memdelete(light_device);
 		}
 		if (instance) {
 			destroy(instance);
@@ -190,6 +240,26 @@ struct AtomViewportState {
 	bool light_written = false; // for the next frame
 	RID light_array;
 	AtomLightImages light;
+	ComPtr<ID3D12Fence> light_fence; // Signaled when the light is written on the compute queue.
+	uint64_t light_fence_value = 0;
+	bool light_is_beside = false; // Atom's next frame has to wait for that value.
+	int blurred_slot = 0;
+	// The same images on the device of the compute queue.
+	RID queue_depths[RING_DEPTH];
+	RID queue_light_array;
+	AtomLightImages queue_light;
+	bool queue_light_opened = false;
+	// Copies of the roughest level of the sky's radiance map. One is read while the other one is written.
+	struct {
+		ComPtr<ID3D12Resource> resource;
+		RID main;
+		RID queue;
+	} skies[2];
+	Size2i sky_size;
+	int current_sky = -1; // The last one that was written.
+	uint64_t current_sky_frame = 0;
+	RID copied_radiance;
+	uint32_t copied_radiance_version = 0;
 	AtomEffectState effects[ATOM_EFFECT_COUNT];
 	bool has_normals = false; // Of the new frame.
 	bool has_light = false;
@@ -294,7 +364,8 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 	data.luid.low = luid.LowPart;
 	data.luid.high = luid.HighPart;
 
-	if (!data.load_symbol(data.create, "speed_atom_probe_create_ex") ||
+	if (!data.load_symbol(data.use_device, "speed_atom_scene_use_device") ||
+			!data.load_symbol(data.create, "speed_atom_probe_create_ex") ||
 			!data.load_symbol(data.destroy, "speed_atom_probe_destroy") ||
 			!data.load_symbol(data.viewport_create, "speed_atom_probe_viewport_create") ||
 			!data.load_symbol(data.viewport_destroy, "speed_atom_probe_viewport_destroy") ||
@@ -351,7 +422,10 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 
 	const uint64_t start = OS::get_singleton()->get_ticks_msec();
 	char error[SPEED_ATOM_PROBE_ERR_CAP] = {};
+	// With two devices the GPU changes between two address spaces every frame, and never does work of both at the same time.
+	data.use_device(data.device.Get());
 	const SpeedAtomStatus status = data.create(&config, error, sizeof(error), &data.instance);
+	data.use_device(nullptr);
 	if (status != SPEED_ATOM_OK || !data.instance) {
 		data.instance = nullptr;
 		ERR_PRINT(vformat("Atom failed to start (status %d): %s", status, String::utf8(error)));
@@ -501,7 +575,26 @@ void AtomViewport::_destroy_state() {
 	for (uint32_t i = 0; i < ATOM_EFFECT_COUNT; i++) {
 		_release_effect(i);
 	}
-	const bool idle = data.wait_for_queue();
+	bool idle = data.wait_for_queue();
+	if (data.light_device) {
+		idle = data.wait_for_queue(data.light_queue.Get()) && idle;
+		for (const RID &texture : { state->queue_light.ambient, state->queue_light.reflection, state->queue_light.guide, state->queue_light.blurred,
+					 state->queue_light_array, state->queue_light.normal_roughness, state->queue_light.color, state->skies[0].queue, state->skies[1].queue }) {
+			if (texture.is_valid()) {
+				data.light_device->free_rid(texture);
+			}
+		}
+		for (const RID &texture : state->queue_depths) {
+			if (texture.is_valid()) {
+				data.light_device->free_rid(texture);
+			}
+		}
+	}
+	for (const RID &texture : { state->skies[0].main, state->skies[1].main }) {
+		if (texture.is_valid()) {
+			RenderingDevice::get_singleton()->free_rid(texture);
+		}
+	}
 	for (const RID &texture : state->textures) {
 		if (texture.is_valid()) {
 			RenderingDevice::get_singleton()->free_rid(texture);
@@ -576,6 +669,7 @@ void AtomViewport::_share_light() {
 		data.viewport_stats(data.instance, state->viewport, &stats);
 		ERR_FAIL_MSG(vformat("Atom could not share the images for indirect light (status %d): %s", status, String::utf8(stats.last_error_text)));
 	}
+	ERR_FAIL_COND(FAILED(data.device->OpenSharedHandle(reinterpret_cast<HANDLE>(images.written_fence), IID_PPV_ARGS(&state->light_fence))));
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	AtomLightImages light;
 	light.size = state->size;
@@ -588,6 +682,95 @@ void AtomViewport::_share_light() {
 	light.guide = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 2, 0);
 	light.blurred = rd->texture_create_shared_from_slice(RD::TextureView(), state->light_array, 3, 0);
 	state->light = light;
+}
+
+static RID _open_on(RenderingDevice *p_device, ID3D12Resource *p_resource, const Size2i &p_size, int p_layers, RD::DataFormat p_format, uint32_t p_usage) {
+	return p_device->texture_create_from_extension(p_layers > 1 ? RD::TEXTURE_TYPE_2D_ARRAY : RD::TEXTURE_TYPE_2D, p_format, RD::TEXTURE_SAMPLES_1, p_usage,
+			reinterpret_cast<uint64_t>(p_resource), p_size.width, p_size.height, 1, p_layers);
+}
+
+bool AtomViewport::_open_light_on_queue() {
+	if (state->queue_light_opened) {
+		return state->queue_light.is_valid();
+	}
+	state->queue_light_opened = true; // Also when it fails, so that it is not tried again in every frame.
+	AtomBridgeData &data = *bridge->data;
+	if (!data.start_light_device()) {
+		return false;
+	}
+	RenderingDevice *rd = data.light_device;
+	const auto open = [&](RID p_texture, int p_layers, RD::DataFormat p_format, uint32_t p_usage) {
+		return _open_on(rd, data.opened_textures[p_texture].Get(), state->size, p_layers, p_format, p_usage);
+	};
+	for (uint32_t i = 0; i < state->slot_count; i++) {
+		ERR_FAIL_COND_V(!state->depth_resources[i], false);
+		state->queue_depths[i] = _open_on(rd, state->depth_resources[i].Get(), state->size, 1, RD::DATA_FORMAT_R32_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT);
+		ERR_FAIL_COND_V(state->queue_depths[i].is_null(), false);
+	}
+	AtomLightImages &light = state->queue_light;
+	light.size = state->size;
+	light.device = rd;
+	light.normal_roughness = open(state->light.normal_roughness, 1, RD::DATA_FORMAT_R8G8B8A8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT);
+	light.color = open(state->light.color, 1, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT);
+	state->queue_light_array = open(state->light_array, 4, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT);
+	ERR_FAIL_COND_V(light.normal_roughness.is_null() || light.color.is_null() || state->queue_light_array.is_null(), false);
+	light.ambient = rd->texture_create_shared_from_slice(RD::TextureView(), state->queue_light_array, 0, 0);
+	light.reflection = rd->texture_create_shared_from_slice(RD::TextureView(), state->queue_light_array, 1, 0);
+	light.blurred = rd->texture_create_shared_from_slice(RD::TextureView(), state->queue_light_array, 3, 0);
+	light.guide = rd->texture_create_shared_from_slice(RD::TextureView(), state->queue_light_array, 2, 0);
+	return light.is_valid();
+}
+
+// Makes the sky's light available on the compute queue. Returns false if there is none yet: Godot submits the copy at the end of its
+// frame, so only the next one can read it.
+bool AtomViewport::_update_light_sky(RID p_radiance, uint32_t p_version, uint64_t p_frame) {
+	AtomBridgeData &data = *bridge->data;
+	RenderingDevice *rd = RenderingDevice::get_singleton();
+	const RD::TextureFormat format = rd->texture_get_format(p_radiance);
+	// An array has a layer for every roughness, a single texture a mipmap.
+	const uint32_t layer = format.array_layers - 1;
+	const uint32_t mipmap = format.array_layers > 1 ? 0 : format.mipmaps - 1;
+	const Size2i size(MAX(format.width >> mipmap, 1u), MAX(format.height >> mipmap, 1u));
+	if (state->sky_size != size) {
+		data.wait_for_queue();
+		data.wait_for_queue(data.light_queue.Get());
+		state->sky_size = size;
+		state->current_sky = -1;
+		D3D12_HEAP_PROPERTIES heap = {};
+		heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+		D3D12_RESOURCE_DESC desc = {};
+		desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+		desc.Width = size.width;
+		desc.Height = size.height;
+		desc.DepthOrArraySize = 1;
+		desc.MipLevels = 1;
+		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+		desc.SampleDesc.Count = 1;
+		desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+		for (auto &sky : state->skies) {
+			if (sky.main.is_valid()) {
+				rd->free_rid(sky.main);
+				data.light_device->free_rid(sky.queue);
+				sky.main = sky.queue = RID();
+			}
+			sky.resource.Reset();
+			ERR_FAIL_COND_V(FAILED(data.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&sky.resource))), false);
+			sky.main = _open_on(rd, sky.resource.Get(), size, 1, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT);
+			sky.queue = _open_on(data.light_device, sky.resource.Get(), size, 1, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT);
+		}
+	}
+	ERR_FAIL_COND_V(state->skies[0].queue.is_null() || state->skies[1].queue.is_null(), false);
+	const int readable = state->current_sky_frame < p_frame ? state->current_sky : -1;
+	if (state->current_sky < 0 || state->copied_radiance != p_radiance || state->copied_radiance_version != p_version) {
+		const int next = state->current_sky == 0 ? 1 : 0;
+		rd->texture_copy(p_radiance, state->skies[next].main, Vector3(), Vector3(), Vector3(size.width, size.height, 1), mipmap, 0, layer, 0);
+		state->current_sky = next;
+		state->current_sky_frame = p_frame;
+		state->copied_radiance = p_radiance;
+		state->copied_radiance_version = p_version;
+	}
+	state->queue_light.sky = readable >= 0 ? state->skies[readable].queue : RID();
+	return readable >= 0;
 }
 
 void AtomViewport::_share_effect(uint32_t p_moment) {
@@ -655,6 +838,9 @@ RID AtomViewport::finish() {
 		}
 		data.timeline.mark(data.device.Get(), data.queue.Get(), "godot_begin");
 		if (state->held_slot >= 0) {
+			if (state->light_fence_value > 0) {
+				data.queue->Wait(state->light_fence.Get(), state->light_fence_value); // It may still read the depth of that slot.
+			}
 			// The previous slot was last used by an earlier, already submitted frame.
 			const uint64_t token = ++state->recycle_token;
 			if (SUCCEEDED(data.queue->Signal(state->recycle_fence.Get(), token))) {
@@ -674,19 +860,50 @@ RID AtomViewport::finish() {
 	return state->held_slot >= 0 ? state->textures[state->held_slot] : RID();
 }
 
-AtomLightImages AtomViewport::begin_light() {
+AtomLightImages AtomViewport::begin_light(bool p_beside, RID p_radiance, uint32_t p_radiance_version, uint64_t p_frame) {
 	if (!state || !state->light_has_frame || !state->light.is_valid() || get_depth_texture().is_null()) {
 		return AtomLightImages();
 	}
 	state->light_has_frame = false;
-	AtomLightImages images = state->light;
-	images.depth = get_depth_texture();
-	return images;
+	state->blurred_slot = 1 - state->blurred_slot;
+	state->light.depth = get_depth_texture();
+	state->light.blurred_slot = state->blurred_slot;
+	const bool sky_fits = p_radiance.is_null() || RenderingDevice::get_singleton()->texture_get_format(p_radiance).format == RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+	if (!p_beside || !sky_fits || !_open_light_on_queue()) {
+		return state->light;
+	}
+	if (p_radiance.is_null()) {
+		state->queue_light.sky = RID();
+	} else if (!_update_light_sky(p_radiance, p_radiance_version, p_frame)) {
+		return AtomLightImages();
+	}
+	// Everything before this has to be done first: Atom's frame, and what Godot submitted in earlier frames.
+	AtomBridgeData &data = *bridge->data;
+	data.start_light();
+	data.main_fence_value++;
+	data.light_waits = true;
+	if (FAILED(data.light_queue->Wait(data.main_fence.Get(), data.main_fence_value))) {
+		return AtomLightImages();
+	}
+	data.light_timeline.mark(data.device.Get(), data.light_queue.Get(), "light_begin");
+	state->queue_light.depth = state->queue_depths[state->held_slot];
+	state->queue_light.blurred_slot = state->blurred_slot;
+	return state->queue_light;
 }
 
-void AtomViewport::end_light(uint64_t p_frame) {
-	bridge->textures_written(p_frame);
-	state->light_written = true;
+void AtomViewport::end_light(const AtomLightImages &p_images, bool p_drawn, uint64_t p_frame) {
+	if (p_images.device) {
+		p_images.device->submit_compute_queue();
+		bridge->data->light_timeline.mark(bridge->data->device.Get(), bridge->data->light_queue.Get(), "light_end");
+		state->light_fence_value++;
+		if (FAILED(bridge->data->light_queue->Signal(state->light_fence.Get(), state->light_fence_value))) {
+			state->light_fence->Signal(state->light_fence_value);
+		}
+	} else if (p_drawn) {
+		bridge->textures_written(p_frame);
+	}
+	state->light_is_beside = p_images.device != nullptr;
+	state->light_written = p_drawn;
 }
 
 void AtomViewport::set_world(uint32_t p_world) {
@@ -701,6 +918,9 @@ RID AtomViewport::get_depth_texture() const {
 }
 
 bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_transparent, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame) {
+	if (bridge.is_valid() && bridge->data) {
+		bridge->data->start_light();
+	}
 	if (failed || bridge.is_null()) {
 		return false;
 	}
@@ -748,7 +968,9 @@ bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, cons
 		_share_light();
 	}
 	if (state->light_requested) {
-		data.viewport_use_light(data.instance, state->viewport, p_needs_light || p_needs_normals, p_needs_light && state->light_written);
+		const bool uses_light = p_needs_light && state->light_written;
+		data.viewport_use_light(data.instance, state->viewport, p_needs_light || p_needs_normals, uses_light, state->blurred_slot,
+				uses_light && state->light_is_beside ? state->light_fence_value : 0);
 		state->light_written = false;
 	}
 	uint32_t effects = 0;
@@ -856,11 +1078,11 @@ RID AtomViewport::get_depth_texture() const {
 	return RID();
 }
 
-AtomLightImages AtomViewport::begin_light() {
+AtomLightImages AtomViewport::begin_light(bool p_beside, RID p_radiance, uint32_t p_radiance_version, uint64_t p_frame) {
 	return AtomLightImages();
 }
 
-void AtomViewport::end_light(uint64_t p_frame) {}
+void AtomViewport::end_light(const AtomLightImages &p_images, bool p_drawn, uint64_t p_frame) {}
 
 bool AtomViewport::render(const Size2i &p_size, const AtomCamera &p_camera, const AtomAntialiasing &p_antialiasing, bool p_transparent, bool p_needs_depth, bool p_needs_light, bool p_needs_normals, uint32_t p_effects, uint64_t p_frame) {
 	return false;
@@ -898,4 +1120,5 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
 	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
 	GLOBAL_DEF_RST("rendering/atom/render_thread", true);
+	GLOBAL_DEF_RST("rendering/atom/indirect_light_on_compute_queue", true);
 }

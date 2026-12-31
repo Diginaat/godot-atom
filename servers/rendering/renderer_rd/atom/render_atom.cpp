@@ -468,9 +468,14 @@ bool RenderAtom::_render_with_atom(RenderDataRD *p_render_data, const Color &p_d
 		return false;
 	}
 	if (has_light) {
-		const AtomLightImages images = viewport->begin_light();
-		if (images.is_valid() && light.render(p_render_data, scenario, images)) {
-			viewport->end_light(frame);
+		const RID env = p_render_data->environment;
+		const RID env_sky = env.is_valid() && environment_get_background(env) == RSE::ENV_BG_SKY ? environment_get_sky(env) : RID();
+		const RendererRD::SkyRD::Sky *sky_data = env_sky.is_valid() ? sky.get_sky(env_sky) : nullptr;
+		// The profiler only knows the main device, so it gets the light there.
+		const bool beside = light.needs_main_device && !light.needs_main_device(scenario) && !RSG::utilities->capturing_timestamps;
+		const AtomLightImages images = viewport->begin_light(beside, sky_data ? sky_data->radiance : RID(), sky_data ? sky_data->radiance_version : 0, frame);
+		if (images.is_valid()) {
+			viewport->end_light(images, light.render(p_render_data, scenario, images), frame);
 		}
 	}
 

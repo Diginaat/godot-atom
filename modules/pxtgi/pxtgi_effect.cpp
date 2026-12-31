@@ -71,6 +71,7 @@ uint64_t PXTGIEffect::debug_stat_serial = 0;
 namespace {
 
 Ref<PXTGIEffect> shared_effect;
+Ref<PXTGIEffect> queue_effect; // for Atom, on a compute queue
 Ref<PXTGICaptureEffect> shared_capture;
 
 // The frame's camera, shared by every pass at binding 9, and the view-space helpers. Positions are rebuilt from depth
@@ -1601,7 +1602,7 @@ vec3 sample_emissive_resampled(vec3 x, vec3 n, vec2 xi, float pick, float p_choo
 }
 )";
 
-const char *SHADERS[11] = {
+const char *SHADERS[12] = {
 	// PASS_TRACE: a few rays per texel from the surface, cosine-weighted about its normal, marched against the depth
 	// buffer; a hit takes the light that point had on last frame's image. Stores the hits' light / rays (so,
 	// premultiplied) and the fraction of rays that hit: misses are left to Godot's own ambient light.
@@ -2830,6 +2831,9 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 0) uniform sampler2D light_tex;
 layout(set = 0, binding = 1) uniform usampler2D surface_tex;
 layout(rgba16f, set = 0, binding = 3) uniform restrict writeonly image2D blurred;
+layout(push_constant, std430) uniform Params {
+	ivec4 corner; // xy: where to write
+} params;
 
 void main() {
 	const ivec2 TILES = ivec2(16, 9);
@@ -2858,12 +2862,33 @@ void main() {
 			weights += w;
 		}
 	}
-	imageStore(blurred, px, weights > 0.0 ? vec4(sum.rgb * f.misc.z, sum.a) / weights : vec4(0.0));
+	imageStore(blurred, params.corner.xy + px, weights > 0.0 ? vec4(sum.rgb * f.misc.z, sum.a) / weights : vec4(0.0));
+}
+)",
+	// PASS_COPY, for Atom only: this frame's image, for the next frame's rays. A pixel a shader left NaN or infinite would turn
+	// every ray that reads it, and through the cache its neighbors, black.
+	R"(
+#[compute]
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+@COMMON@
+layout(set = 0, binding = 0) uniform sampler2D color_tex;
+layout(rgba16f, set = 0, binding = 3) uniform restrict writeonly image2D copy;
+
+void main() {
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(px, f.sizes.xy))) {
+		return;
+	}
+	vec4 color = texelFetch(color_tex, px, 0);
+	color = mix(color, vec4(100.0, 100.0, 100.0, 1.0), isinf(color));
+	color = mix(color, vec4(100.0, 100.0, 100.0, 1.0), isnan(color));
+	imageStore(copy, px, color);
 }
 )",
 };
 
-const char *PASS_NAMES[11] = { "trace", "temporal", "atrous", "reflect", "reflect temporal", "cache", "resolve", "reflect filter", "guide", "distance", "blur" };
+const char *PASS_NAMES[12] = { "trace", "temporal", "atrous", "reflect", "reflect temporal", "cache", "resolve", "reflect filter", "guide", "distance", "blur", "copy" };
 
 struct FrameData {
 	float view_to_world[16];
@@ -3068,7 +3093,18 @@ Ref<CompositorEffect> PXTGIEffect::get_shared_capture() {
 	return shared_capture;
 }
 
+void PXTGIEffect::release_device(RenderingDevice *p_device) {
+	PXTGIView::release_device(p_device);
+	if (queue_effect.is_valid() && queue_effect->device == p_device) {
+		queue_effect.unref();
+	}
+}
+
 void PXTGIEffect::free_shared() {
+	if (queue_effect.is_valid() && queue_effect->device) {
+		release_device(queue_effect->device);
+	}
+	queue_effect.unref();
 	shared_effect.unref();
 	shared_capture.unref();
 }
@@ -3108,7 +3144,7 @@ PXTGIEffect::~PXTGIEffect() {
 			memdelete(hardware);
 			hardware = nullptr;
 		}
-		RenderingDevice *rd = RenderingServer::get_singleton() ? RenderingServer::get_singleton()->get_rendering_device() : nullptr;
+		RenderingDevice *rd = on_compute_queue ? device : (RenderingServer::get_singleton() ? RenderingServer::get_singleton()->get_rendering_device() : nullptr);
 		if (rd == nullptr) {
 			return;
 		}
@@ -3119,7 +3155,7 @@ PXTGIEffect::~PXTGIEffect() {
 				}
 			}
 		}
-		for (RID r : { linear_sampler, mip_sampler, nearest_sampler, data_buffer, primitive_buffer, node_buffer, cache_keys, cache_cells, geometry_buffer, debug_buffer, stats_buffer }) {
+		for (RID r : { linear_sampler, mip_sampler, nearest_sampler, data_buffer, primitive_buffer, node_buffer, cache_keys, cache_cells, geometry_buffer, debug_buffer, stats_buffer, black, black_array }) {
 			if (r.is_valid()) {
 				rd->free_rid(r);
 			}
@@ -3135,10 +3171,12 @@ bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
 		return false;
 	}
 	failed = true;
-	const auto get_source = [](int p_pass, const String &p_defines) {
+	device = p_rd;
+	on_compute_queue = p_rd != RenderingServer::get_singleton()->get_rendering_device();
+	const auto get_source = [this](int p_pass, const String &p_defines) {
 		// The sky's radiance map is an array (a layer per roughness) or one texture (a mip per roughness), as the
-		// project sets it for Godot's own shaders.
-		const String sky = RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? "#define SKY_OCTMAP_ARRAY\n" : "";
+		// project sets it for Godot's own shaders. Another device gets one texture with only the level that is used.
+		const String sky = !on_compute_queue && RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? "#define SKY_OCTMAP_ARRAY\n" : "";
 		return String(SHADERS[p_pass]).replace("@WORLD@", WORLD).replace("@COMMON@", sky + p_defines + COMMON);
 	};
 	for (int i = 0; i < PASS_COUNT; i++) {
@@ -3175,6 +3213,18 @@ bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
 	nearest_sampler = p_rd->sampler_create(state);
 	data_buffer = p_rd->uniform_buffer_create(sizeof(FrameData));
 	{
+		Vector<uint8_t> pixel;
+		pixel.resize(4);
+		pixel.fill(0);
+		pixel.write[3] = 255;
+		RD::TextureFormat tf;
+		tf.format = RD::DATA_FORMAT_R8G8B8A8_UNORM;
+		tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT;
+		black = p_rd->texture_create(tf, RD::TextureView(), { pixel });
+		tf.texture_type = RD::TEXTURE_TYPE_2D_ARRAY;
+		black_array = p_rd->texture_create(tf, RD::TextureView(), { pixel });
+	}
+	{
 		Vector<uint8_t> zeros;
 		zeros.resize(CACHE_SLOTS * sizeof(uint32_t));
 		zeros.fill(0);
@@ -3208,8 +3258,28 @@ bool PXTGIEffect::_ensure(RenderingDevice *p_rd) {
 	return true;
 }
 
+LocalVector<PXTGIView *> PXTGIView::views;
+
+PXTGIView::PXTGIView() {
+	views.push_back(this);
+}
+
+PXTGIView::~PXTGIView() {
+	free_data();
+	views.erase_unordered(this);
+}
+
+void PXTGIView::release_device(RenderingDevice *p_device) {
+	for (PXTGIView *view : views) {
+		if (view->device == p_device) {
+			view->free_data();
+			view->device = nullptr;
+		}
+	}
+}
+
 void PXTGIView::free_data() {
-	RenderingDevice *rd = RenderingDevice::get_singleton();
+	RenderingDevice *rd = RenderingDevice::get_singleton() ? device : nullptr;
 	if (rd == nullptr) {
 		return;
 	}
@@ -3229,6 +3299,7 @@ void PXTGIView::ensure(RenderingDevice *p_rd, const Size2i &p_frame) {
 		return;
 	}
 	free_data();
+	device = p_rd;
 	targets_for = p_frame;
 	trace_size = Size2i(MAX(p_frame.x / 4, 1), MAX(p_frame.y / 4, 1));
 	RD::TextureFormat tf;
@@ -3352,6 +3423,13 @@ bool PXTGIEffect::has_settings(RID p_scenario) {
 	return _find_settings(p_scenario) != nullptr;
 }
 
+// The probes' captures belong to the main device, and the debug views read their results back.
+bool PXTGIEffect::needs_main_device(RID p_scenario) {
+	MutexLock lock(mutex);
+	const Snapshot *found = _find_settings(p_scenario);
+	return found == nullptr || found->reflection_mode == 3 || found->debug_view != 0;
+}
+
 bool PXTGIEffect::has_other_settings(RID p_scenario, const ObjectID &p_node) {
 	MutexLock lock(mutex);
 	for (const KeyValue<ObjectID, Snapshot> &E : settings) {
@@ -3373,7 +3451,16 @@ bool PXTGIEffect::render_for_atom(const RenderDataRD *p_render_data, RID p_scena
 	frame.reflection = p_images.reflection;
 	frame.guide = p_images.guide;
 	frame.blurred = p_images.blurred;
-	return get_shared()->_compute(p_render_data, &frame);
+	frame.blurred_slot = p_images.blurred_slot;
+	frame.device = p_images.device;
+	frame.sky = p_images.sky;
+	if (frame.device == nullptr) {
+		return get_shared()->_compute(p_render_data, &frame);
+	}
+	if (queue_effect.is_null()) {
+		queue_effect.instantiate();
+	}
+	return queue_effect->_compute(p_render_data, &frame);
 }
 
 bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_atom) {
@@ -3391,7 +3478,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	}
 	RenderSceneBuffersRD *buffers = Object::cast_to<RenderSceneBuffersRD>(p_render_data->get_render_scene_buffers().ptr());
 	const RenderSceneData *scene = p_render_data->get_render_scene_data();
-	RenderingDevice *rd = RenderingServer::get_singleton()->get_rendering_device();
+	RenderingDevice *rd = p_atom && p_atom->device ? p_atom->device : RenderingServer::get_singleton()->get_rendering_device();
 	if (buffers == nullptr || scene == nullptr || rd == nullptr || !_ensure(rd)) {
 		return false;
 	}
@@ -3428,7 +3515,8 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	const RD::TextureFormat out_format = rd->texture_get_format(ambient);
 	const Size2i out_size(out_format.width, out_format.height);
 	// This viewport's targets and history.
-	static const StringName view_scope = "pxtgi";
+	static const StringName main_scope = "pxtgi", queue_scope = "pxtgi_queue";
+	const StringName &view_scope = on_compute_queue ? queue_scope : main_scope;
 	Ref<PXTGIView> view = buffers->has_custom_data(view_scope) ? Ref<PXTGIView>(buffers->get_custom_data(view_scope)) : Ref<PXTGIView>();
 	if (view.is_null()) {
 		view.instantiate();
@@ -3454,7 +3542,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	// Last frame's image before its transparent pass (PXTGICaptureEffect).
 	RID color = v.opaque_image;
 	if (!v.have_history || !v.have_opaque_image) {
-		color = RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+		color = black;
 	}
 
 	const Transform3D cam_transform = scene->get_cam_transform();
@@ -3519,14 +3607,14 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 			} else if (bg == RSE::ENV_BG_SKY) {
 				const RID sky = scene_render->environment_get_sky(env);
 				const RendererRD::SkyRD::Sky *sky_data = sky.is_valid() ? scene_render->get_sky()->get_sky(sky) : nullptr;
-				if (sky_data && sky_data->radiance.is_valid()) {
+				if (sky_data && sky_data->radiance.is_valid() && (!on_compute_queue || p_atom->sky.is_valid())) {
 					// The radiance map is baked at an exposure of its own (Godot's IBL normalization).
 					float exposure_ibl = 1.0f;
 					if (p_render_data->get_camera_attributes().is_valid()) {
 						exposure_ibl = exposure * scene_render->environment_get_bg_intensity(env) / MAX(0.001f, scene_render->get_sky()->sky_get_baked_exposure(sky));
 					}
-					sky_map = sky_data->radiance;
-					data.sky[0] = float(scene_render->get_roughness_layers() - 1);
+					sky_map = on_compute_queue ? p_atom->sky : sky_data->radiance;
+					data.sky[0] = on_compute_queue ? 0.0f : float(scene_render->get_roughness_layers() - 1);
 					data.sky[1] = sky_data->uv_border_size;
 					data.sky[2] = 1.0f - sky_data->uv_border_size * 2.0f;
 					data.sky[3] = bg_energy * exposure_ibl;
@@ -3545,13 +3633,13 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 		data.ambient[2] = ambient_color.b;
 	}
 	if (sky_map.is_null()) {
-		sky_map = RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+		sky_map = !on_compute_queue && RendererSceneRenderRD::get_singleton()->is_using_radiance_octmap_array() ? black_array : black;
 	}
 	// Traced + probes: the reflection probes Godot draws this frame (those whose box the view reaches) and have been
 	// captured. Their captures, in Godot's reflection atlas, color the reflections' off-screen hits, and inside their box
 	// fill in what the rays don't give (misses, the cutoff's fade, rougher surfaces) as Godot's own probe would.
 	RID probe_atlas;
-	if (s.reflection_mode == 3) {
+	if (s.reflection_mode == 3 && !on_compute_queue) {
 		const RenderDataRD *render_data = Object::cast_to<RenderDataRD>(p_render_data);
 		RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 		if (render_data && render_data->reflection_atlas.is_valid() && render_data->reflection_probes) {
@@ -3602,7 +3690,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	}
 	if (probe_atlas.is_null()) {
 		data.srcs[0] = 0;
-		probe_atlas = RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK);
+		probe_atlas = black_array;
 	}
 	data.ambient[3] = s.world_distance;
 	data.counts[0] = s.primitive_count;
@@ -3873,7 +3961,7 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 
 	int32_t out[4] = { out_size.x, out_size.y, v.reflect_size.x, v.reflect_size.y };
 	// Only debug mode 1 shows last frame's image. Bound anyway, it would hold back the copy of this frame's image below.
-	const RID shown = s.debug == 1 ? color : RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+	const RID shown = s.debug == 1 ? color : black;
 	_dispatch(rd, PASS_RESOLVE, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface[v.current]), sampled(2, nearest_sampler, depth), sampled(3, nearest_sampler, normal), sampled(6, linear_sampler, shown), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, ambient), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, reflection), sampled(7, nearest_sampler, reflections), sampled(8, nearest_sampler, v.reflect_surface[v.current]), sampled(12, mip_sampler, probe_atlas), RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 16, stats_buffer), sampled(13, nearest_sampler, light_slope_in), sampled(14, nearest_sampler, hit_slope_in) }, out_size, out, sizeof(out));
 	if (s.debug_view == 3) {
 		const Vector<uint8_t> bytes = rd->buffer_get_data(stats_buffer);
@@ -3887,8 +3975,9 @@ bool PXTGIEffect::_compute(const RenderData *p_render_data, const AtomFrame *p_a
 	_dispatch(rd, PASS_DISTANCE, { sampled(0, nearest_sampler, depth), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, v.prev_distance) }, size, nullptr, 0);
 	if (p_atom) {
 		_dispatch(rd, PASS_GUIDE, { sampled(0, nearest_sampler, depth), sampled(1, nearest_sampler, normal), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, p_atom->guide) }, size, nullptr, 0);
-		_dispatch(rd, PASS_BLUR, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, p_atom->blurred) }, Size2i(16, 9), nullptr, 0);
-		RendererRD::CopyEffects::get_singleton()->copy_to_rect(p_atom->color, v.opaque_image, Rect2i(Point2i(), size), false, false, false, false, false, true);
+		const int32_t corner[4] = { p_atom->blurred_slot * 16, 0, 0, 0 };
+		_dispatch(rd, PASS_BLUR, { sampled(0, nearest_sampler, light_in), sampled(1, nearest_sampler, v.surface[v.current]), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, p_atom->blurred) }, Size2i(16, 9), corner, sizeof(corner));
+		_dispatch(rd, PASS_COPY, { sampled(0, nearest_sampler, p_atom->color), RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 3, v.opaque_image) }, size, nullptr, 0);
 		v.have_opaque_image = true;
 	}
 	timestamp(rd, "PXTGI end");

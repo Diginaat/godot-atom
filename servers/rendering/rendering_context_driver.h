@@ -94,6 +94,9 @@ public:
 		DeviceType type = DEVICE_TYPE_OTHER;
 	};
 
+	// The native device that the next driver uses instead of a new one, see RenderingDevice::create_compute_queue_device().
+	uint64_t shared_device = 0;
+
 	virtual ~RenderingContextDriver();
 	virtual Error initialize() = 0;
 	virtual const Device &device_get(uint32_t p_device_index) const = 0;

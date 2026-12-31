@@ -53,7 +53,7 @@ namespace
 "Intel":{"$type":"AZ::RHI::PhysicalDeviceDriverInfo","vendor":"Intel","minVersion":"0.0","versionWithIssues":[]},
 "AMD":{"$type":"AZ::RHI::PhysicalDeviceDriverInfo","vendor":"AMD","minVersion":"0.0.0","versionWithIssues":["22.2.3"]}}},
 "PlatformLimits":{"dx12":{"$type":"AZ::DX12::PlatformLimitsDescriptor","DescriptorHeapLimits":{
-"DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV":[500000,1000000],"DESCRIPTOR_HEAP_TYPE_SAMPLER":[2048,2048],
+"DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV":[500000,850000],"DESCRIPTOR_HEAP_TYPE_SAMPLER":[2048,832],
 "DESCRIPTOR_HEAP_TYPE_RTV":[2048,0],"DESCRIPTOR_HEAP_TYPE_DSV":[2048,0]}}}},
 "RPI":{"Initialization":{"CommonSrgsShaderAssetPath":"shaders/sceneandviewsrgs.azshader",
 "ImageSystemDescriptor":{"SystemStreamingImagePoolSize":0,"SystemStreamingImagePoolMipBias":0,"SystemAttachmentImagePoolSize":2147483648},

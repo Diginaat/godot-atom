@@ -13,6 +13,7 @@
 #include <Atom/RHI.Reflect/RenderAttachmentLayout.h>
 #include <Atom/RHI.Reflect/ScopeId.h>
 #include <Atom/RHI/DrawList.h>
+#include <Atom/RHI/Fence.h>
 #include <Atom/RHI/ScopeProducer.h>
 #include <Atom/RHI.Reflect/RenderAttachmentLayoutBuilder.h>
 
@@ -68,6 +69,9 @@ namespace AZ
 
             // Add a srg to srg list to be bound for this pass
             void BindSrg(const RHI::ShaderResourceGroup* srg);
+
+            //! The GPU waits for this fence before this pass and everything after it on the same queue. Null for no wait.
+            void SetWaitFence(RHI::Ptr<RHI::Fence> fence);
 
         protected:
             explicit RenderPass(const PassDescriptor& descriptor);
@@ -158,6 +162,8 @@ namespace AZ
             TimestampResult m_timestampResult;
             // Readback results from the PipelineStatistics queries
             PipelineStatisticsResult m_statisticsResult;
+
+            RHI::Ptr<RHI::Fence> m_waitFence;
 
             // The device index the pass ran on during the last frame, necessary to read the queries.
             int m_lastDeviceIndex = RHI::MultiDevice::InvalidDeviceIndex;

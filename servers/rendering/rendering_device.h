@@ -88,6 +88,7 @@ private:
 
 	bool local_device_processing = false;
 	bool is_main_instance = false;
+	bool is_on_compute_queue = false; // see create_compute_queue_device()
 
 protected:
 	static void _bind_methods();
@@ -1959,6 +1960,12 @@ public:
 	uint64_t get_memory_usage(MemoryType p_type) const;
 
 	RenderingDevice *create_local_device();
+	// A device on the same native device, whose work runs on a compute queue beside that of this one. It can only compute and copy.
+	// Textures of one device can be used in the other with texture_create_from_extension(), if they are made for simultaneous access.
+	// Null if the driver can't do this.
+	RenderingDevice *create_compute_queue_device();
+	// Hands the recorded work of a device on a compute queue to the GPU and starts the next frame.
+	void submit_compute_queue();
 
 	void set_resource_name(RID p_id, const String &p_name);
 

@@ -84,6 +84,7 @@ public:
 	Size2i reflect_size;
 	Size2i trace_size;
 	Size2i targets_for;
+	RenderingDevice *device = nullptr; // that the targets are on
 	int current = 0;
 	bool have_history = false;
 	bool have_reflect_history = false; // false while reflection_mode is 0: its passes don't run
@@ -95,7 +96,12 @@ public:
 	void ensure(RenderingDevice *p_rd, const Size2i &p_frame);
 	void configure(RenderSceneBuffersRD *p_render_buffers) override {}
 	void free_data() override;
-	~PXTGIView() { free_data(); }
+	static void release_device(RenderingDevice *p_device);
+	PXTGIView();
+	~PXTGIView();
+
+private:
+	static LocalVector<PXTGIView *> views;
 };
 
 // PXTGI's GPU side, computed before the opaque pass (PRE_OPAQUE) and written into Godot's per-pixel GI buffer, which
@@ -258,6 +264,7 @@ private:
 		PASS_GUIDE,
 		PASS_DISTANCE,
 		PASS_BLUR,
+		PASS_COPY,
 		PASS_COUNT,
 	};
 	RID shaders[PASS_COUNT];
@@ -281,6 +288,10 @@ private:
 	uint64_t dynamic_uploaded = UINT64_MAX;
 	int geometry_static_floats = 0; // where the dynamic part starts in the buffer
 	int geometry_dynamic_floats = 0;
+	RenderingDevice *device = nullptr; // that all of this is on
+	bool on_compute_queue = false; // device isn't Godot's own
+	RID black; // instead of an image that there isn't
+	RID black_array;
 	bool failed = false;
 
 	// The radiance cache: surface patches the off-screen rays hit, hashed by position (cells growing with distance from
@@ -311,6 +322,9 @@ private:
 		RID reflection;
 		RID guide;
 		RID blurred;
+		int blurred_slot = 0;
+		RenderingDevice *device = nullptr;
+		RID sky;
 	};
 
 	void _render(int p_callback_type, const RenderData *p_render_data);
@@ -324,6 +338,9 @@ public:
 	static bool has_settings(RID p_scenario);
 	static bool has_other_settings(RID p_scenario, const ObjectID &p_node);
 	static bool render_for_atom(const RenderDataRD *p_render_data, RID p_scenario, const AtomLightImages &p_images);
+
+	static bool needs_main_device(RID p_scenario);
+	static void release_device(RenderingDevice *p_device);
 
 	static void set_settings(const ObjectID &p_node, const Snapshot &p_snapshot);
 

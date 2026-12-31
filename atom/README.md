@@ -69,6 +69,9 @@ Atom, about 4 mm with the default project settings, while in Forward+ it is most
 
 **Speed:** Atom prepares its frame on a thread of its own, while Godot does the rest of its work. `rendering/atom/render_thread` can switch
 that off, to find out whether a problem has to do with it. Views with a `CompositorEffect` do not use the thread.
+Atom uses Godot's D3D12 device, so that the GPU can work for both at the same time. The indirect light (PXTGI) runs on a compute
+queue beside Atom's next frame. `rendering/atom/indirect_light_on_compute_queue` can switch that off. It is always off with
+reflections of probes, debug views, or the profiler of the GPU, and with drivers that have no enhanced barriers.
 
 ## What does not work yet
 

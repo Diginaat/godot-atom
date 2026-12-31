@@ -663,20 +663,25 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
 
 /* Images for indirect light that the host calculates from one frame and the library uses in the next one. All have the size of the
  * viewport. The handles stay owned by the library. The host reads and writes them after the ready fence of a frame, and
- * announces that it is done with speed_atom_scene_images_written before it asks for another frame. */
+ * announces that it is done with speed_atom_scene_images_written before it asks for another frame. Or it writes them while the next
+ * frame is already being drawn: then that frame waits for written_fence, just before the first pass that needs the light. */
 typedef struct SpeedAtomSceneLightImages {
     uint64_t normal_roughness; /* R8G8B8A8_UNORM: normal in view space as n * 0.5 + 0.5, roughness * 127 / 255 */
     uint64_t color;            /* R16G16B16A16_FLOAT: opaque objects and sky before post effects, linear sRGB */
     uint64_t light;            /* R16G16B16A16_FLOAT, 4 layers, written by the host: ambient light and reflection (linear sRGB,
                                 * alpha = the part of the environment that it replaces), then normal in the host's world and
                                 * distance along the view of the surface that this light belongs to, 0 for none, then in the corner
-                                * 16 x 9 texels with the blurred ambient light of the image (multiplied by alpha) */
+                                * 16 x 9 texels with the blurred ambient light of the image (multiplied by alpha), and
+                                * next to them a second place for the same */
+    uint64_t written_fence;    /* signaled by the host */
 } SpeedAtomSceneLightImages;
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_share_light(
     void* instance, void* viewport, SpeedAtomSceneLightImages* out_images);
-/* For the next frame. draw_inputs: also draw normal_roughness and color. use_light: light has been written for the last frame. */
+/* For the next frame. draw_inputs: also draw normal_roughness and color. use_light: light has been written for the last frame.
+ * blurred_slot: 0 or 1, the place of its blurred light. written_value: 0, or the value of written_fence to wait for. In that case the
+ * passes before the wait use the light in the other place, of the frame before it. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_light(
-    void* instance, void* viewport, int draw_inputs, int use_light);
+    void* instance, void* viewport, int draw_inputs, int use_light, uint32_t blurred_slot, uint64_t written_value);
 
 /* Moments in a frame at which the host can change the image. */
 #define SPEED_ATOM_EFFECT_BEFORE_TRANSPARENT 0u
@@ -694,14 +699,18 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
 /* For the next frame: a bit for every moment at which it pauses. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_effects(
     void* instance, void* viewport, uint32_t moments);
-/* The value of both fences for every moment of the last requested frame, 0 where it does not pause. The host has to signal
- * done_fence with every other value, also when it does not change the image. Otherwise the GPU waits forever. */
+/* Atom creates its queues and memory on this ID3D12Device, if it belongs to the required adapter. Has to be called before
+ * speed_atom_probe_create_ex. */
+SPEED_ATOM_PROBE_API void SPEED_ATOM_PROBE_CALL speed_atom_scene_use_device(void* d3d12_device);
+
 /* Chooses the image of the next speed_atom_probe_viewport_request_frame and gives it to the host at once, so that another
  * thread can make that call. That one always signals the ready fence, also when it fails; there is no acquire_ready for it.
  * NO_FRAME when there is no free image. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_reserve_frame(
     void* instance, void* viewport, SpeedAtomFrame* out_frame);
 
+/* The value of both fences for every moment of the last requested frame, 0 where it does not pause. The host has to signal
+ * done_fence with every other value, also when it does not change the image. Otherwise the GPU waits forever. */
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_effect_values(
     void* instance, void* viewport, uint64_t out_values[SPEED_ATOM_EFFECT_COUNT]);
 

@@ -54,6 +54,8 @@ void initialize_pxtgi_module(ModuleInitializationLevel p_level) {
 		AtomLightProvider::singleton.is_active = &PXTGIEffect::has_settings;
 		AtomLightProvider::singleton.render = &PXTGIEffect::render_for_atom;
 		AtomLightProvider::singleton.use_for_sdfgi = &PXTGI3D::use_for_sdfgi;
+		AtomLightProvider::singleton.needs_main_device = &PXTGIEffect::needs_main_device;
+		AtomLightProvider::singleton.release_device = &PXTGIEffect::release_device;
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {

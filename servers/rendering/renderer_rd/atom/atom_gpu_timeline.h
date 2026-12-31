@@ -48,11 +48,11 @@ class AtomGpuTimeline {
 			return false;
 		}
 		for (Mark &mark : marks) {
-			if (FAILED(p_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&mark.allocator)))) {
+			if (FAILED(p_device->CreateCommandAllocator(queue->GetDesc().Type, IID_PPV_ARGS(&mark.allocator)))) {
 				return false;
 			}
 		}
-		return SUCCEEDED(p_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, marks[0].allocator.Get(), nullptr, IID_PPV_ARGS(&list))) && SUCCEEDED(list->Close());
+		return SUCCEEDED(p_device->CreateCommandList(0, queue->GetDesc().Type, marks[0].allocator.Get(), nullptr, IID_PPV_ARGS(&list))) && SUCCEEDED(list->Close());
 	}
 
 public:

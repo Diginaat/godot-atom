@@ -37,6 +37,7 @@
 #include <Atom/RHI/FrameGraphInterface.h>
 #include <Atom/RPI.Public/Pass/FullscreenTrianglePass.h>
 #include <Atom/RPI.Public/Pass/PassFilter.h>
+#include <Atom/RPI.Public/Pass/ComputePass.h>
 #include <Atom/RPI.Public/Pass/RenderPass.h>
 #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
 #include <Atom/RPI.Public/RPISystemInterface.h>
@@ -465,9 +466,15 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         HANDLE lightHandle = nullptr;
         bool drawsLightInputs = false;
         bool usesLight = false;
+        bool usedLight = false; // in the frame before
+        uint32_t blurredLightSlot = 0;
+        uint64_t lightValue = 0; // of lightWritten, that the frame waits for; 0 for none
+        AZ::RHI::Ptr<AZ::RHI::Fence> lightWritten;
+        HANDLE lightWrittenHandle = nullptr;
         HostEffect effects[SPEED_ATOM_EFFECT_COUNT];
         uint32_t usedEffects = 0; // a bit for each
         AZ::Matrix4x4 lastWorldToClip = AZ::Matrix4x4::CreateIdentity(); // of the last frame, which the light belongs to
+        AZ::Matrix4x4 olderWorldToClip = AZ::Matrix4x4::CreateIdentity(); // of the frame before that
         HANDLE readyHandle = nullptr;
         HANDLE recycleHandle = nullptr;
         uint32_t nextSlot = 0;
@@ -1473,6 +1480,13 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         std::printf(" passes=%zu\n", times.size());
         std::printf("TIMELINE atom_passes begin=%.3f end=%.3f first=%s last=%s\n", AtomGpuTimeline::to_cpu_ms(queue, times.front().begin),
             AtomGpuTimeline::to_cpu_ms(queue, last), times.front().path.c_str(), times.back().path.c_str());
+        // The passes of the last frame, in the order in which they started.
+        const double firstMs = AtomGpuTimeline::to_cpu_ms(queue, times.front().begin);
+        for (const PassTime& time : times)
+        {
+            std::printf("SCHEDULE %s begin=%.3f end=%.3f\n", time.path.c_str(), firstMs + double(time.begin - times.front().begin) * toMs,
+                firstMs + double(time.end - times.front().begin) * toMs);
+        }
         gaps.clear();
         frames = 0;
     }
@@ -1521,7 +1535,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
                 viewport->depthHandles[i] = nullptr;
             }
         }
-        for (HANDLE* handle : { &viewport->lightInputHandles[0], &viewport->lightInputHandles[1], &viewport->lightHandle })
+        for (HANDLE* handle : { &viewport->lightInputHandles[0], &viewport->lightInputHandles[1], &viewport->lightHandle, &viewport->lightWrittenHandle })
         {
             if (*handle != nullptr)
             {
@@ -1704,10 +1718,31 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             const auto srg = pass != nullptr ? pass->GetShaderResourceGroup() : nullptr;
             if (srg != nullptr)
             {
+                // These only need the blurred light, so they don't have to wait until that of the last frame is done.
+                const bool isBeforeWait = viewport.lightValue != 0 && AZStd::string_view(name).starts_with("Forward");
+                const uint32_t slot = isBeforeWait ? 1 - viewport.blurredLightSlot : viewport.blurredLightSlot;
+                const bool enabled = viewport.usesLight && (!isBeforeWait || viewport.usedLight);
                 srg->SetImage(srg->FindShaderInputImageIndex(AZ::Name("m_hostLight")), viewport.light);
-                srg->SetConstant(srg->FindShaderInputConstantIndex(AZ::Name("m_hostLightWorldToClip")), viewport.lastWorldToClip);
-                srg->SetConstant(srg->FindShaderInputConstantIndex(AZ::Name("m_hostLightEnabled")), viewport.usesLight ? 1u : 0u);
+                srg->SetConstant(srg->FindShaderInputConstantIndex(AZ::Name("m_hostLightWorldToClip")), isBeforeWait ? viewport.olderWorldToClip : viewport.lastWorldToClip);
+                srg->SetConstant(srg->FindShaderInputConstantIndex(AZ::Name("m_hostLightEnabled")), enabled ? 1u + slot : 0u);
             }
+            if (pass != nullptr && AZStd::string_view(name) == "DiffuseGlobalFullscreenPass")
+            {
+                pass->SetWaitFence(viewport.lightValue != 0 ? viewport.lightWritten : nullptr);
+            }
+        }
+        // While the light uses the compute queue, ambient occlusion there would wait for it, and the next passes for ambient occlusion.
+        for (const char* name : { "DepthDownsample", "GtaoCompute", "SsaoCompute" })
+        {
+            const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
+            AZ::RPI::PassSystemInterface::Get()->ForEachPass(filter, [&viewport](AZ::RPI::Pass* found)
+                {
+                    if (auto* pass = azrtti_cast<AZ::RPI::ComputePass*>(found))
+                    {
+                        pass->SetUseAsyncCompute(viewport.lightValue == 0);
+                    }
+                    return AZ::RPI::PassFilterExecutionFlow::ContinueVisitingPasses;
+                });
         }
     }
 
@@ -1850,6 +1885,20 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         return nullptr;
     }
 
+    const char* CreateSharedFence(LoadedState& loaded, AZ::RHI::Ptr<AZ::RHI::Fence>& outFence, HANDLE& outHandle)
+    {
+        using namespace AZ;
+        outFence = aznew RHI::Fence;
+        // An owner makes the fence shareable.
+        if (outFence->Init(RHI::MultiDevice::AllDevices, RHI::FenceState::Reset, false, 0) != RHI::ResultCode::Success ||
+            FAILED(loaded.d3dDevice->CreateSharedHandle(GetNativeFence(outFence).Get(), nullptr, GENERIC_ALL, nullptr, &outHandle)))
+        {
+            outHandle = nullptr;
+            return "cannot create a fence that is shared with the host";
+        }
+        return nullptr;
+    }
+
     const char* CreateHostEffect(LoadedState& loaded, Viewport& viewport, uint32_t moment)
     {
         using namespace AZ;
@@ -1857,17 +1906,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         for (RHI::Ptr<RHI::Fence>* fence : { &effect.reached, &effect.done })
         {
             HANDLE& handle = effect.handles[fence == &effect.reached ? 1 : 2];
-            if (handle != nullptr)
+            const char* problem = handle == nullptr ? CreateSharedFence(loaded, *fence, handle) : nullptr;
+            if (problem != nullptr)
             {
-                continue;
-            }
-            *fence = aznew RHI::Fence;
-            // An owner makes the fence shareable.
-            if ((*fence)->Init(RHI::MultiDevice::AllDevices, RHI::FenceState::Reset, false, 0) != RHI::ResultCode::Success ||
-                FAILED(loaded.d3dDevice->CreateSharedHandle(GetNativeFence(*fence).Get(), nullptr, GENERIC_ALL, nullptr, &handle)))
-            {
-                handle = nullptr;
-                return "cannot create a shared fence for effects of the host";
+                return problem;
             }
         }
         // Last, because an image means that the rest exists.
@@ -1885,6 +1927,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
         }
         LoadedState* loaded = instance != nullptr ? instance->loaded : nullptr;
         ReleaseHostEffects(*viewport);
+        if (viewport->lightWritten != nullptr)
+        {
+            viewport->lightWritten->SignalOnCpu();
+        }
         if (waitForIdle && loaded != nullptr && loaded->rhiDevice != nullptr)
         {
             loaded->rhiDevice->WaitForIdle();
@@ -1912,6 +1958,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             viewport->lightInputAssets[i] = {};
         }
         viewport->light = nullptr;
+        viewport->lightWritten = nullptr;
         for (HostEffect& effect : viewport->effects)
         {
             effect.image = nullptr;
@@ -2843,7 +2890,17 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
             RecordViewportError(vp, SPEED_ATOM_SHARING_UNSUPPORTED, problem);
             return SPEED_ATOM_SHARING_UNSUPPORTED;
         }
+        if (problem == nullptr && vp->lightWrittenHandle == nullptr)
+        {
+            problem = CreateSharedFence(loaded, vp->lightWritten, vp->lightWrittenHandle);
+            if (problem != nullptr)
+            {
+                RecordViewportError(vp, SPEED_ATOM_SHARING_UNSUPPORTED, problem);
+                return SPEED_ATOM_SHARING_UNSUPPORTED;
+            }
+        }
         const auto forHost = [](HANDLE handle) { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle)); };
+        out_images->written_fence = forHost(vp->lightWrittenHandle);
         out_images->normal_roughness = forHost(vp->lightInputHandles[0]);
         out_images->color = forHost(vp->lightInputHandles[1]);
         out_images->light = forHost(vp->lightHandle);
@@ -2857,15 +2914,27 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_view
 }
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_use_light(
-    void* instance, void* viewport, int draw_inputs, int use_light)
+    void* instance, void* viewport, int draw_inputs, int use_light, uint32_t blurred_slot, uint64_t written_value)
 {
-    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || !static_cast<Instance*>(instance)->MayCall())
+    if (!IsValidInstance(instance) || !IsValidViewport(static_cast<Instance*>(instance), viewport) || !static_cast<Instance*>(instance)->MayCall() || blurred_slot > 1)
     {
         return SPEED_ATOM_INVALID_ARGUMENT;
     }
     auto* vp = static_cast<Viewport*>(viewport);
     vp->drawsLightInputs = draw_inputs != 0 && vp->light != nullptr;
+    vp->usedLight = vp->usesLight;
     vp->usesLight = use_light != 0 && vp->light != nullptr;
+    vp->blurredLightSlot = blurred_slot;
+    vp->lightValue = vp->usesLight && vp->lightWritten != nullptr ? written_value : 0;
+    if (vp->lightValue != 0)
+    {
+        // A pass waits for the pending value.
+        AZ::DX12::Fence& fence = GetNativeFence(vp->lightWritten);
+        while (fence.GetPendingValue() < written_value)
+        {
+            fence.Increment();
+        }
+    }
     return SPEED_ATOM_OK;
 }
 
@@ -2949,6 +3018,11 @@ struct ReservedFrameEnd
         }
     }
 };
+
+SPEED_ATOM_PROBE_API void SPEED_ATOM_PROBE_CALL speed_atom_scene_use_device(void* d3d12_device)
+{
+    AZ::DX12::Device::SetHostDevice(static_cast<ID3D12Device*>(d3d12_device));
+}
 
 SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_scene_viewport_reserve_frame(
     void* instance, void* viewport, SpeedAtomFrame* out_frame)
@@ -3134,6 +3208,7 @@ SPEED_ATOM_PROBE_API SpeedAtomStatus SPEED_ATOM_PROBE_CALL speed_atom_probe_view
                 loaded->rhiDevice->WaitForIdle();
             }
         }
+        vp->olderWorldToClip = vp->lastWorldToClip;
         vp->lastWorldToClip = vp->view->GetWorldToClipMatrixWithOffset();
         if (g_profile.enabled)
         {

@@ -191,6 +191,13 @@ namespace AZ
             return validationMode;
         }
 
+        static ID3D12Device* s_hostDevice = nullptr;
+
+        void Device::SetHostDevice(ID3D12Device* device)
+        {
+            s_hostDevice = device;
+        }
+
         RHI::ResultCode Device::InitSubPlatform(RHI::PhysicalDevice& physicalDeviceBase)
         {
 #if defined(USE_NSIGHT_AFTERMATH)
@@ -227,7 +234,17 @@ namespace AZ
             }
 
             Microsoft::WRL::ComPtr<ID3D12DeviceX> dx12Device;
-            if (FAILED(D3D12CreateDevice(physicalDevice.GetAdapter(), D3D_FEATURE_LEVEL_12_0, IID_GRAPHICS_PPV_ARGS(dx12Device.GetAddressOf()))))
+            DXGI_ADAPTER_DESC adapterDesc = {};
+            if (s_hostDevice && SUCCEEDED(physicalDevice.GetAdapter()->GetDesc(&adapterDesc)))
+            {
+                const LUID hostAdapter = s_hostDevice->GetAdapterLuid();
+                if (hostAdapter.LowPart == adapterDesc.AdapterLuid.LowPart && hostAdapter.HighPart == adapterDesc.AdapterLuid.HighPart)
+                {
+                    s_hostDevice->QueryInterface(IID_GRAPHICS_PPV_ARGS(dx12Device.GetAddressOf()));
+                }
+            }
+            if (!dx12Device &&
+                FAILED(D3D12CreateDevice(physicalDevice.GetAdapter(), D3D_FEATURE_LEVEL_12_0, IID_GRAPHICS_PPV_ARGS(dx12Device.GetAddressOf()))))
             {
                 AZ_Error("Device", false, "Failed to initialize the device. Check the debug layer for more info.");
                 return RHI::ResultCode::Fail;

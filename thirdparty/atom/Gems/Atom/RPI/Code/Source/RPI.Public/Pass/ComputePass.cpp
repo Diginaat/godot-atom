@@ -247,6 +247,20 @@ namespace AZ
             commandList->Submit(m_dispatchItem.GetDeviceDispatchItem(context.GetDeviceIndex()));
         }
 
+        void ComputePass::SetUseAsyncCompute(bool useAsyncCompute)
+        {
+            const auto queueClass = useAsyncCompute ? RHI::HardwareQueueClass::Compute : RHI::HardwareQueueClass::Graphics;
+            if (m_hardwareQueueClass != queueClass)
+            {
+                m_hardwareQueueClass = queueClass;
+                // The scope only takes it over when it is initialized.
+                if (!GetScopeId().IsEmpty())
+                {
+                    SetHardwareQueueClass(queueClass);
+                }
+            }
+        }
+
         void ComputePass::SetTargetThreadCounts(uint32_t targetThreadCountX, uint32_t targetThreadCountY, uint32_t targetThreadCountZ)
         {
             auto arguments{m_dispatchItem.GetArguments()};
