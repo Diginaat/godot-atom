@@ -55,6 +55,12 @@ control it when they have these names: `rayleigh`, `rayleigh_color`, `mie`, `mie
 it compiles in the background; after that it comes from the shader cache of the project.
 Transparent materials can read the screen, depth and normals, which refraction and proximity fade of standard materials use too. Custom shaders can have their own `light()` function, write `DEPTH`, and use instance uniforms, texture arrays, 3D textures and cubemaps.
 
+**Glass** is a standard material with alpha, without a texture or vertex colors. It keeps its reflections, and colors what is behind it with
+the hue of its albedo, more so when it is less transparent. White, gray and black glass only darken, as in Forward+.
+
+**glTF files**: clear coat, anisotropy, transmission, index of refraction and the strength of specular are imported into standard materials, for
+every renderer. A texture for transmission and the normal map of a clear coat are not supported.
+
 **Clear coat, anisotropy, subsurface scattering, transmittance and backlight** work in standard materials and custom shaders, with Atom's
 own lighting. A standard material is shown without them until its shader is compiled. The distance of subsurface scattering is a real one in
 Atom, about 4 mm with the default project settings, while in Forward+ it is mostly a part of the screen.

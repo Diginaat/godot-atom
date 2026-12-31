@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 27u
+#define SPEED_ATOM_SCENE_VERSION 28u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -81,7 +81,8 @@ typedef struct SpeedAtomSceneTexture {
 enum SpeedAtomOpacityMode {
     SPEED_ATOM_OPACITY_OPAQUE = 0,
     SPEED_ATOM_OPACITY_CUTOUT = 1,
-    SPEED_ATOM_OPACITY_BLENDED = 2
+    SPEED_ATOM_OPACITY_BLENDED = 2,
+    SPEED_ATOM_OPACITY_TINTED = 3 /* blended glass that also colors what is behind it. Not with a shader, ADD, SUBTRACT or MULTIPLY */
 };
 
 #define SPEED_ATOM_MATERIAL_DOUBLE_SIDED 0x1u

@@ -360,7 +360,7 @@ void main() {
 	host_out_normal = mat3(inv_view_matrix) * normal_highp;
 	host_out_metallic = metallic_highp;
 	host_out_roughness = roughness_highp;
-	host_out_specular = specular;
+	host_out_specular = min(2.0 * specular * specular, 1.0); // The reflectance is 0.16 * specular^2 in Godot, and 0.08 * specular in Atom.
 	host_out_ao = ao;
 	host_out_alpha = alpha_highp;
 	host_out_tangent = mat3(inv_view_matrix) * (tangent * anisotropy_flow.x + binormal * anisotropy_flow.y);

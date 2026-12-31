@@ -1055,7 +1055,7 @@ void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtom
 
     // Godot's alpha fades everything out. Without a source for it in the surface this is a pane of glass, which keeps its reflections.
     const bool fades = unshaded || desc.base_color_texture != 0 || (desc.flags & SPEED_ATOM_MATERIAL_VERTEX_COLOR) != 0;
-    const bool blended = desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED;
+    const bool blended = desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED || desc.opacity_mode == SPEED_ATOM_OPACITY_TINTED;
     SetProperty<float>(material, "opacity.alphaAffectsSpecular", blended && fades ? 1.0f : 0.0f);
     SetProperty<float>(material, "emissive.affectedByAlpha", blended ? 1.0f : 0.0f);
 
@@ -1069,7 +1069,8 @@ void SceneHost::ApplyMaterialProperties(RPI::Material& material, const SpeedAtom
         SetProperty<float>(material, "opacity.factor", 1.0f - AZStd::clamp(desc.alpha_threshold, 0.0f, 1.01f));
         break;
     case SPEED_ATOM_OPACITY_BLENDED:
-        SetEnumProperty(material, "opacity.mode", "Blended");
+    case SPEED_ATOM_OPACITY_TINTED:
+        SetEnumProperty(material, "opacity.mode", desc.opacity_mode == SPEED_ATOM_OPACITY_TINTED ? "TintedTransparent" : "Blended");
         SetProperty<float>(material, "opacity.factor", AZStd::clamp(desc.base_color[3], 0.0f, 1.0f));
         break;
     default:
@@ -1323,7 +1324,12 @@ SpeedAtomStatus SceneHost::SetMaterial(uint64_t id, const SpeedAtomSceneMaterial
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid description of a material with a shader");
     }
-    if (desc.opacity_mode > SPEED_ATOM_OPACITY_BLENDED || !AllFinite(&desc.alpha_threshold, 1) || !AllFinite(desc.base_color, 4) ||
+    constexpr uint32_t blendFlags = SPEED_ATOM_MATERIAL_ADD | SPEED_ATOM_MATERIAL_SUBTRACT | SPEED_ATOM_MATERIAL_MULTIPLY;
+    if (desc.opacity_mode == SPEED_ATOM_OPACITY_TINTED && (desc.shader != 0 || (desc.flags & blendFlags) != 0))
+    {
+        return Fail(SPEED_ATOM_INVALID_ARGUMENT, "tinted glass cannot have a shader or another way of blending");
+    }
+    if (desc.opacity_mode > SPEED_ATOM_OPACITY_TINTED || !AllFinite(&desc.alpha_threshold, 1) || !AllFinite(desc.base_color, 4) ||
         !AllFinite(desc.emission, 3) || !AllFinite(&desc.metallic, 1) || !AllFinite(&desc.roughness, 1) || !AllFinite(&desc.specular, 1) ||
         !AllFinite(&desc.normal_strength, 1) || !AllFinite(&desc.occlusion_strength, 1) || !AllFinite(desc.uv_scale, 2) ||
         !AllFinite(desc.uv_offset, 2))

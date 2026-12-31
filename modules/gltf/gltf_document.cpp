@@ -3223,6 +3223,7 @@ Error GLTFDocument::_parse_materials(Ref<GLTFState> p_state) {
 		} else {
 			material->set_alpha_scissor_threshold(0.5f);
 		}
+		_parse_material_extensions(p_state, material_extensions, primary_texture_coord, material);
 
 		if (material_dict.has("extras")) {
 			_attach_extras_to_meta(material_dict["extras"], material);
@@ -7010,8 +7011,13 @@ HashSet<String> GLTFDocument::get_supported_gltf_extensions_hashset() {
 	supported_extensions.insert("GODOT_single_root");
 	supported_extensions.insert("KHR_animation_pointer");
 	supported_extensions.insert("KHR_lights_punctual");
+	supported_extensions.insert("KHR_materials_anisotropy");
+	supported_extensions.insert("KHR_materials_clearcoat");
 	supported_extensions.insert("KHR_materials_emissive_strength");
+	supported_extensions.insert("KHR_materials_ior");
 	supported_extensions.insert("KHR_materials_pbrSpecularGlossiness");
+	supported_extensions.insert("KHR_materials_specular");
+	supported_extensions.insert("KHR_materials_transmission");
 	supported_extensions.insert("KHR_materials_unlit");
 	supported_extensions.insert("KHR_node_visibility");
 	supported_extensions.insert("KHR_texture_transform");

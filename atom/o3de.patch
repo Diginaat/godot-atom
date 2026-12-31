@@ -342,19 +342,34 @@ index 99bd0284ca..ed26723e25 100644
      return OUT;
  }
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
-index 9df27befe3..6fdc54efa8 100644
+index 9df27befe3..9a0a551530 100644
 --- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/Common/TransparentPassVertexAndPixel.azsli
-@@ -8,6 +8,8 @@
+@@ -8,6 +8,9 @@
   
  #pragma once
  
++#include <Atom/Features/ColorManagement/TransformColor.azsli>
 +#include <Atom/Features/VolumetricFog/TransparentFog.azsli>
 +
  struct ForwardPassOutput
  {
      [[vk::location(0), vk::index(0)]]
-@@ -31,7 +33,7 @@ VsOutput VertexShader(VsInput IN, uint instanceId : SV_InstanceID)
+@@ -28,10 +31,21 @@ VsOutput VertexShader(VsInput IN, uint instanceId : SV_InstanceID)
+ 
+ // --- Pixel Shader ---
+ 
++// Which part of the light from behind gets through tinted glass, besides what its alpha takes away. Only the hue counts: how dark the
++// glass is, is already in its alpha, and black glass would hide everything. A less opaque pane has less glass to tint the light.
++float3 GetGlassTint(float3 baseColor, float alpha)
++{
++    // In the color space of the screen, or saturated glass would make a part of the light behind it stronger.
++    const float3 onScreen = TransformColor(baseColor, ColorSpaceId::ACEScg, ColorSpaceId::LinearSRGB);
++    const float strongest = max(max(onScreen.r, onScreen.g), onScreen.b);
++    const float3 hue = strongest > 0.0001 ? saturate(baseColor / strongest) : float3(1.0, 1.0, 1.0);
++    return lerp(float3(1.0, 1.0, 1.0), hue, saturate(alpha));
++}
++
  ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
  {
      float3 views[MAX_SHADING_VIEWS];
@@ -363,8 +378,28 @@ index 9df27befe3..6fdc54efa8 100644
  
      // ------- Reconstruct the Instance-Id --------
      VsSystemValues SV;
-@@ -97,5 +99,8 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
-         OUT.m_color1.a = 0;
+@@ -79,8 +93,7 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+     else if (o_opacity_mode == OpacityMode::TintedTransparent)
+     {
+         // See OpacityMode::Blended above for the basic method. TintedTransparent adds onto the above concept by supporting
+-        // colored alpha. This is currently a very basic calculation that uses the baseColor as a multiplier with strength
+-        // determined by the alpha. We'll modify this later to be more physically accurate and allow surface depth,
++        // colored alpha, see GetGlassTint(). We'll modify this later to be more physically accurate and allow surface depth,
+         // absorption, and interior color to be specified.
+         //
+         // The technique uses dual source blending to allow two separate sources to be part of the blending equation
+@@ -90,12 +103,13 @@ ForwardPassOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+         // This means that m_specularColor.rgb (source 1) is multiplied against the destination, then
+         // m_diffuseColor.rgb (source) is added to that, and the final result is stored in render target 0.
+ 
+-        OUT.m_color2 = float4((surface.baseColor * (1.0 - alpha)), 0);
+-        
+-        // the output alpha doesn't matter in this case because it's not used in the shader's BlendState function.
+-        // Everything is pre-multiplied.
+-        OUT.m_color1.a = 0;
++        // The alpha of the image is (dest * source1alpha) + source, for views with a transparent background.
++        OUT.m_color2 = float4(GetGlassTint(surface.baseColor, surface.alpha) * (1.0 - alpha), 1.0 - alpha);
++        OUT.m_color1.a = alpha;
      }
  
 +    const float3 covered = o_opacity_mode == OpacityMode::TintedTransparent ? saturate(1.0 - OUT.m_color2.rgb) : float3(alpha, alpha, alpha);
@@ -399,6 +434,38 @@ index 5e7131c9f1..7d754317b5 100644
  #endif
  
      // --- Debug Output ---
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_EnhancedLighting.shader.template b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_EnhancedLighting.shader.template
+index b3e66db5e4..4abca6e5f4 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_EnhancedLighting.shader.template
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_EnhancedLighting.shader.template
+@@ -36,7 +36,10 @@
+         "Enable" : true,
+         "BlendSource" : "One",
+         "BlendDest" : "ColorSource1",
+-        "BlendOp" : "Add"
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "One",
++        "BlendAlphaDest" : "AlphaSource1",
++        "BlendAlphaOp" : "Add"
+     },
+ 
+     "ProgramSettings":
+diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_StandardLighting.shader.template b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_StandardLighting.shader.template
+index 608417b006..a0802fe6eb 100644
+--- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_StandardLighting.shader.template
++++ b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/TintedTransparent_StandardLighting.shader.template
+@@ -36,7 +36,10 @@
+         "Enable" : true,
+         "BlendSource" : "One",
+         "BlendDest" : "ColorSource1",
+-        "BlendOp" : "Add"
++        "BlendOp" : "Add",
++        "BlendAlphaSource" : "One",
++        "BlendAlphaDest" : "AlphaSource1",
++        "BlendAlphaOp" : "Add"
+     },
+ 
+     "ProgramSettings":
 diff --git a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template b/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template
 index b2203548d5..d1590975da 100644
 --- a/Gems/Atom/Feature/Common/Assets/Materials/Pipelines/MainPipeline/Transparent_EnhancedLighting.shader.template

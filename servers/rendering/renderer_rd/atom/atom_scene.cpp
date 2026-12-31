@@ -1044,7 +1044,9 @@ void AtomScene::_update_material(RID p_material) {
 			} else {
 				description.metallic = get("metallic");
 				description.roughness = get("roughness");
-				description.specular = get("specular");
+				// The reflectance is 0.16 * specular^2 in Godot, and 0.08 * specular in Atom, which has no more than that.
+				const float specular = get("specular");
+				description.specular = MIN(2.0f * specular * specular, 1.0f);
 				description.metallic_texture = _get_texture(get("texture_metallic"), channel_of("metallic_texture_channel"), description.metallic, entry);
 				uint32_t roughness_channel = TEXTURE_CHANNEL_GRAY;
 				static const char *hints[] = { "hint_roughness_r,", "hint_roughness_g,", "hint_roughness_b,", "hint_roughness_a," };
@@ -1103,6 +1105,11 @@ void AtomScene::_update_material(RID p_material) {
 			} else if (shader->uses_alpha_pass()) {
 				description.opacity_mode = SPEED_ATOM_OPACITY_BLENDED;
 				description.flags |= _get_blend_flags(shader);
+				// Without a source of alpha in the surface this is a pane of glass, and not something that fades out.
+				constexpr uint32_t NOT_GLASS = SPEED_ATOM_MATERIAL_UNSHADED | SPEED_ATOM_MATERIAL_VERTEX_COLOR | SPEED_ATOM_MATERIAL_ADD | SPEED_ATOM_MATERIAL_SUBTRACT | SPEED_ATOM_MATERIAL_MULTIPLY;
+				if (description.base_color_texture == 0 && (description.flags & NOT_GLASS) == 0) {
+					description.opacity_mode = SPEED_ATOM_OPACITY_TINTED;
+				}
 			}
 		}
 	}
