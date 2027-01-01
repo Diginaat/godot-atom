@@ -86,8 +86,24 @@ Textures are used where Godot has them in video memory, without copies. Only a f
 together with a metallic value between 0 and 1, a colored texture of which the average is used for roughness or metallic, and color
 textures in shades of gray (`L8`, `LA8`).
 
+### Big worlds
+
+**Terrain.** Add an `AtomTerrain` node with a new `AtomTerrainData`. Choose the region size and the spacing first, as they cannot change once there are regions. Put
+materials in `layers`, then add regions, shape and paint them with the tools above the 3D view, or call `import_heights()` and `import_layer()` with images from another
+program. For a big world, set `region_folder`: every region gets its own file, and a game only keeps those within `streaming_distance` in memory. An export then needs
+"Export all resources", as the files are found by name.
+
+**Plants.** Make an `AtomVegetation` a child of the terrain, with an `AtomPlant` for each kind: a mesh, how many per square meter, and on which layers, slopes and heights
+it grows. They are placed around the camera while the game runs, can move in the wind, and can have collision near the camera.
+
+**Scenes.** Put scenes below an `AtomSceneStreamer` and choose "Load As Placeholder" in the context menu of each. The game loads them in the background when the camera
+comes within `distance`, and removes them when it leaves. Changes to a scene are lost then, unless the game keeps them with the signals `scene_loaded` and
+`scene_unloading`.
+
 ## What does not work yet
 
+- Painting plants by hand, and simple pictures of trees in the distance. PXTGI does not see plants. Atom draws the terrain of one 3D world at a time.
+- The first start on a computer: the graphics driver compiles the shaders then, with freezes of up to a few seconds.
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.
 - Custom shaders with arrays of cubemaps, textures of whole numbers (`isampler`, `usampler`) or arrays of texture uniforms. These stay gray, and the output says why.

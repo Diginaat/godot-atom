@@ -1922,9 +1922,24 @@ namespace AZ
         }
 
         void MeshFeatureProcessor::OnRenderPipelineChanged([[maybe_unused]] RPI::RenderPipeline* pipeline,
-            [[maybe_unused]] RPI::SceneNotification::RenderPipelineChangeType changeType)
+            RPI::SceneNotification::RenderPipelineChangeType changeType)
         {
-            m_forceRebuildDrawPackets = true;
+            // Other passes only matter when they draw to other formats, see OnPipelineStateLookupRebuilt(). Shadowed lights add and remove
+            // passes while the camera moves, and making the draw packets of a large scene again takes many milliseconds.
+            if (changeType != RPI::SceneNotification::RenderPipelineChangeType::PassChanged)
+            {
+                m_forceRebuildDrawPackets = true;
+            }
+        }
+
+        void MeshFeatureProcessor::OnPipelineStateLookupRebuilt()
+        {
+            const uint32_t version = GetParentScene()->GetPipelineStatesVersion();
+            if (version != m_pipelineStatesVersion)
+            {
+                m_pipelineStatesVersion = version;
+                m_forceRebuildDrawPackets = true;
+            }
         }
 
         void MeshFeatureProcessor::UpdateMeshReflectionProbes()

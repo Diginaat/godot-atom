@@ -367,6 +367,7 @@ namespace AZ
 
             // RPI::SceneNotificationBus::Handler overrides...
             void OnRenderPipelineChanged(AZ::RPI::RenderPipeline* pipeline, RPI::SceneNotification::RenderPipelineChangeType changeType) override;
+            void OnPipelineStateLookupRebuilt() override;
 
             void CheckForInstancingCVarChange();
             AZStd::vector<AZ::Job*> CreateInitJobQueue();
@@ -466,6 +467,7 @@ namespace AZ
             RHI::DrawListTag m_meshMotionDrawListTag;
             RHI::DrawListTag m_transparentDrawListTag;
             bool m_forceRebuildDrawPackets = false;
+            uint32_t m_pipelineStatesVersion = 0;
             bool m_reportShaderOptionFlags = false;
             bool m_enablePerMeshShaderOptionFlags = false;
             bool m_enableMeshInstancing = false;

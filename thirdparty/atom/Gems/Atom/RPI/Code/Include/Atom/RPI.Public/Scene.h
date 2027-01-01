@@ -164,6 +164,10 @@ namespace AZ
 
             bool HasOutputForPipelineState(RHI::DrawListTag drawListTag) const;
 
+            //! Changes when the passes draw to other formats or with another multisample state than before, so that draw packets have to be
+            //! made again. Adding a pass does not change it when there already is one like it.
+            uint32_t GetPipelineStatesVersion() const { return m_pipelineStatesVersion; }
+
             //! When enabled, an object is not drawn until its pipeline states are compiled in the background, instead of holding up
             //! the frame.
             void SetCompilingInBackground(bool enabled) { m_isCompilingInBackground = enabled; }
@@ -290,6 +294,7 @@ namespace AZ
 
             // Mapping of draw list tag and a group of pipeline states info built from scene's render pipeline passes
             AZStd::map<RHI::DrawListTag, PipelineStateList> m_pipelineStatesLookup;
+            uint32_t m_pipelineStatesVersion = 0;
 
             // reference of dynamic draw system (from RPISystem)
             DynamicDrawSystem* m_dynamicDrawSystem = nullptr;

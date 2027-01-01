@@ -138,8 +138,19 @@ namespace Terrain
         [[maybe_unused]] AZ::RPI::SceneNotification::RenderPipelineChangeType changeType)
     {
         CachePasses();
-        if (changeType == RenderPipelineChangeType::Added || changeType == RenderPipelineChangeType::PassChanged)
+        if (changeType == RenderPipelineChangeType::Added)
         {
+            m_meshManager.SetRebuildDrawPackets();
+        }
+    }
+
+    void TerrainFeatureProcessor::OnPipelineStateLookupRebuilt()
+    {
+        // Other passes only matter when they draw to other formats.
+        const uint32_t version = GetParentScene()->GetPipelineStatesVersion();
+        if (version != m_pipelineStatesVersion)
+        {
+            m_pipelineStatesVersion = version;
             m_meshManager.SetRebuildDrawPackets();
         }
     }

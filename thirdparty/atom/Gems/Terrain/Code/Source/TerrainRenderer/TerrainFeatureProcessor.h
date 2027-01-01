@@ -84,6 +84,7 @@ namespace Terrain
 
         // AZ::RPI::SceneNotificationBus overrides...
         void OnRenderPipelineChanged(AZ::RPI::RenderPipeline* pipeline, AZ::RPI::SceneNotification::RenderPipelineChangeType changeType) override;
+        void OnPipelineStateLookupRebuilt() override;
         
         // AZ::RPI::FeatureProcessor overrides...
         void AddRenderPasses(AZ::RPI::RenderPipeline* renderPipeline) override;
@@ -112,6 +113,7 @@ namespace Terrain
         AZ::Aabb m_dirtyRegion{ AZ::Aabb::CreateNull() };
         
         bool m_terrainBoundsNeedUpdate{ false };
+        uint32_t m_pipelineStatesVersion = 0;
         bool m_isVisible{ true };
 
         AZStd::vector<AZ::RPI::RenderPass*> m_passes;

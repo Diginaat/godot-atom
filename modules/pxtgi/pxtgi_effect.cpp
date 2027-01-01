@@ -3483,7 +3483,8 @@ void PXTGIEffect::_dispatch(RenderingDevice *p_rd, int p_pass, const Vector<RD::
 	Vector<RD::Uniform> uniforms = p_uniforms;
 	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 9, data_buffer));
 	const bool walk_meshes = mesh_walk && mesh_walk_pipelines[p_pass].is_valid();
-	if (hardware && !walk_meshes && hardware->has_shader(p_pass)) {
+	// Also with meshes among the shapes: then the shader walks a mesh only when the hardware found that the ray enters its bounds.
+	if (hardware && hardware->has_shader(p_pass)) {
 		timestamp(p_rd, String("PXTGI ") + PASS_NAMES[p_pass]);
 		// The cache, and in the trace pass the debug views' buffers.
 		if (hardware->dispatch(p_pass, uniforms, { 6, 7, 13, 16 }, nearest_sampler, p_size, p_push, p_push_size)) {

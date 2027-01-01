@@ -507,6 +507,21 @@ namespace AZ
                 WaitAndCleanCompletionJob(m_simulationCompletion);
             }
 
+            // Changes since the last frame, such as another number of MSAA samples. The feature processors make draw packets for the
+            // passes as they are now, and with the old ones the first frame would draw with pipeline states that do not fit the images.
+            // What the feature processors change themselves follows in PrepareRender.
+            for (const RenderPipelinePtr& pipeline : m_pipelines)
+            {
+                if (pipeline->NeedsRender())
+                {
+                    pipeline->UpdatePasses();
+                }
+            }
+            if (m_pipelineStatesLookupNeedsRebuild)
+            {
+                RebuildPipelineStatesLookup();
+            }
+
             auto taskGraphActiveInterface = AZ::Interface<AZ::TaskGraphActiveInterface>::Get();
             m_taskGraphActive = taskGraphActiveInterface && taskGraphActiveInterface->IsTaskGraphActive();
 
@@ -1083,6 +1098,7 @@ namespace AZ
         void Scene::RebuildPipelineStatesLookup()
         {
             AZ_PROFILE_SCOPE(RPI, "Scene: RebuildPipelineStatesLookup");
+            const auto previousLookup = AZStd::move(m_pipelineStatesLookup);
             m_pipelineStatesLookup.clear();
 
             AZStd::queue<ParentPass*> parents;
@@ -1174,6 +1190,24 @@ namespace AZ
                 }
             }
             m_pipelineStatesLookupNeedsRebuild = false;
+
+            bool isSame = previousLookup.size() == m_pipelineStatesLookup.size();
+            for (const auto& [drawListTag, previousStates] : previousLookup)
+            {
+                const PipelineStateList& states = GetPipelineStates(drawListTag);
+                isSame = isSame && states.size() == previousStates.size();
+                for (size_t i = 0; isSame && i < states.size(); ++i)
+                {
+                    isSame = previousStates[i].m_multisampleState == states[i].m_multisampleState &&
+                        previousStates[i].m_renderAttachmentConfiguration.IsEqual(
+                            states[i].m_renderAttachmentConfiguration, false /* compareLoadStoreAction */);
+                }
+            }
+            if (!isSame)
+            {
+                ++m_pipelineStatesVersion;
+            }
+
             SceneNotificationBus::Event(m_id, &SceneNotification::OnPipelineStateLookupRebuilt);
         }
 
