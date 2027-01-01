@@ -20889,7 +20889,7 @@ index 329df6deef..38070d35bd 100644
          AZStd::vector<AZ::RPI::RenderPass*> m_passes;
      };
 diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
-index 46674d3c2d..1d37f4a8f0 100644
+index 46674d3c2d..a352ab4eb8 100644
 --- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
 +++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
 @@ -14,6 +14,7 @@
@@ -20968,7 +20968,17 @@ index 46674d3c2d..1d37f4a8f0 100644
          CheckLodGridsForUpdate(mainCameraPosition);
  
          for (Sector* sector : m_sectorsThatNeedSrgCompiled)
-@@ -588,11 +616,15 @@ namespace Terrain
+@@ -554,6 +582,9 @@ namespace Terrain
+             m_cameraPosition = mainCameraPosition;
+             UpdateCandidateSectors();
+         }
++        // Without terrain there are never any sectors, and then cached shadows must not be drawn again every frame.
++        terrainChanged = terrainChanged && (m_hadCandidateSectors || !m_candidateSectors.empty());
++        m_hadCandidateSectors = !m_candidateSectors.empty();
+ 
+         const AZ::RPI::AuxGeomDrawPtr auxGeomPtr = r_debugTerrainAabbs ?
+             AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(m_parentScene) :
+@@ -588,11 +619,15 @@ namespace Terrain
          m_rebuildDrawPackets = true;
      }
  
@@ -20985,7 +20995,7 @@ index 46674d3c2d..1d37f4a8f0 100644
  
          // Rebuild common draw packet data
          m_materialInstance->ForAllShaderItems(
-@@ -657,7 +689,14 @@ namespace Terrain
+@@ -657,7 +692,14 @@ namespace Terrain
  
                  m_parentScene->ConfigurePipelineState(drawListTag, pipelineStateDescriptor);
  
@@ -21001,7 +21011,7 @@ index 46674d3c2d..1d37f4a8f0 100644
                  if (!pipelineState)
                  {
                      AZ_Error(
-@@ -674,14 +713,16 @@ namespace Terrain
+@@ -674,14 +716,16 @@ namespace Terrain
                  return true;
              });
  
@@ -21024,7 +21034,7 @@ index 46674d3c2d..1d37f4a8f0 100644
      }
  
      void TerrainMeshManager::OnTerrainDataCreateEnd()
-@@ -710,30 +751,64 @@ namespace Terrain
+@@ -710,30 +754,64 @@ namespace Terrain
              bool gridSizeChanged = UpdateGridSize(m_config.m_firstLodDistance);
  
              // Sectors need to be rebuilt when certain settings change.
@@ -21102,7 +21112,7 @@ index 46674d3c2d..1d37f4a8f0 100644
  
      void TerrainMeshManager::CreateCommonBuffers()
 diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
-index 580478532e..5220ff291b 100644
+index 580478532e..1b2bddd3ec 100644
 --- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
 +++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
 @@ -267,7 +267,7 @@ namespace Terrain
@@ -21133,7 +21143,15 @@ index 580478532e..5220ff291b 100644
  
          AZ::RPI::ShaderSystemInterface::GlobalShaderOptionUpdatedEvent::Handler m_handleGlobalShaderOptionUpdate;
  
-@@ -343,6 +348,8 @@ namespace Terrain
+@@ -319,6 +324,7 @@ namespace Terrain
+ 
+         AZStd::vector<SectorLodGrid> m_sectorLods;
+         AZStd::vector<CandidateSector> m_candidateSectors;
++        bool m_hadCandidateSectors = false;
+         AZStd::vector<Sector*> m_sectorsThatNeedSrgCompiled;
+         uint32_t m_1dSectorCount = 0;
+ 
+@@ -343,6 +349,8 @@ namespace Terrain
          uint16_t m_gridVerts2D = 0; // number of vertices in sector
  
          bool m_isInitialized{ false };

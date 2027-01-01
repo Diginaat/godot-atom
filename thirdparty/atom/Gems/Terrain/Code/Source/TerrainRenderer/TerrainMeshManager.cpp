@@ -582,6 +582,9 @@ namespace Terrain
             m_cameraPosition = mainCameraPosition;
             UpdateCandidateSectors();
         }
+        // Without terrain there are never any sectors, and then cached shadows must not be drawn again every frame.
+        terrainChanged = terrainChanged && (m_hadCandidateSectors || !m_candidateSectors.empty());
+        m_hadCandidateSectors = !m_candidateSectors.empty();
 
         const AZ::RPI::AuxGeomDrawPtr auxGeomPtr = r_debugTerrainAabbs ?
             AZ::RPI::AuxGeomFeatureProcessorInterface::GetDrawQueueForScene(m_parentScene) :
