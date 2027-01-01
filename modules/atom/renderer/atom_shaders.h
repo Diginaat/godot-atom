@@ -32,6 +32,7 @@
 
 #include "atom_shader_translator.h"
 
+#include "core/os/mutex.h"
 #include "core/os/semaphore.h"
 #include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"

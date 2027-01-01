@@ -39,6 +39,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/version.h"
 #include "scene/3d/camera_3d.h"

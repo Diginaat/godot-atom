@@ -32,6 +32,7 @@
 
 #include "atom_material_property.h"
 
+#include "core/os/mutex.h"
 #include "scene/resources/material.h"
 
 // A material type of the Atom renderer with all its properties, which have the names that they have in Atom ("baseColor/textureMap").

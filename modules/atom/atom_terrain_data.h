@@ -32,6 +32,7 @@
 
 #include "core/io/image.h"
 #include "core/io/resource.h"
+#include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/typed_array.h"
