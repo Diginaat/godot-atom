@@ -16,7 +16,7 @@
 			Whether the plants cast shadows. Switching it off for grass saves a lot of time.
 		</member>
 		<member name="collision_distance" type="float" setter="set_collision_distance" getter="get_collision_distance" default="48.0">
-			How far from the camera plants have collision, in meters. Never more than half of [member distance]. Objects that are farther away fall through.
+			How far from the camera plants have collision, in meters. Only where no plants are left out, see [member distance]. Objects that are farther away fall through.
 		</member>
 		<member name="collision_shape" type="Shape3D" setter="set_collision_shape" getter="get_collision_shape">
 			The collision of one plant. Without it, everything goes through the plants.
@@ -28,7 +28,7 @@
 			The average number of plants per square meter, before the rules for the place leave some out.
 		</member>
 		<member name="distance" type="float" setter="set_distance" getter="get_distance" default="128.0">
-			How far from the camera the plants grow, in meters. From half this distance on there are fewer and fewer of them.
+			How far from the camera the plants grow, in meters. From half this distance on there are fewer and fewer of them, or from 80% on with a [member picture_distance].
 		</member>
 		<member name="height_offset" type="float" setter="set_height_offset" getter="get_height_offset" default="0.0">
 			Moves the plants up or down, for example to hide the foot of a tree on a slope. Is multiplied with the size of the plant.
@@ -65,6 +65,11 @@
 		</member>
 		<member name="paint_name" type="StringName" setter="set_paint_name" getter="get_paint_name" default="&amp;&quot;&quot;">
 			The name under which the ground remembers where this plant was painted, see [method AtomTerrainData.paint_plants]. Plants with the same name are painted together. The terrain tools of the editor fill it in when it is empty. With another name, the plant no longer follows what was painted before.
+		</member>
+		<member name="picture_distance" type="float" setter="set_picture_distance" getter="get_picture_distance" default="0.0">
+			From this distance on, in meters, a plant is drawn as a picture of itself on a few triangles. This makes it possible to have forests up to the horizon. The plants become pictures one by one, from 70% of this distance on. With 0, or when it is not below [member distance], there are no pictures.
+			The pictures are made from the mesh and its materials when the plant is first used. They hold the color and the direction of the surface, so light falls on them as on the mesh, but they do not move in the wind and have no metallic or glowing parts. A [ShaderMaterial] is drawn in gray, or in the color of its metadata [code]pxtgi_albedo[/code].
+			A good value is 30 times the height of the plant.
 		</member>
 		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
 			Another number gives another pattern.

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "atom_plant.h"
+#include "atom_plant_picture.h"
 #include "atom_terrain.h"
 #include "atom_wind_mesh.h"
 
@@ -76,14 +77,21 @@ class AtomVegetation : public Node3D {
 		void run();
 	};
 
-	struct Cell {
+	// What is drawn of the plants of one square. Nothing of it is there when none are shown.
+	struct Drawing {
 		RID multimesh;
 		RID instance;
+		int shown = 0;
+	};
+
+	struct Cell {
+		Drawing meshes; // The first plants.
+		Drawing pictures; // The last ones, far away.
 		RID body; // Only near the camera.
+		AABB bounds;
 		Vector<float> buffer;
 		Vector3 origin;
 		int count = 0;
-		int shown = 0;
 		bool is_loading = false;
 		bool is_dirty = true;
 	};
@@ -93,6 +101,7 @@ class AtomVegetation : public Node3D {
 		int cells_per_region = 1; // On each side.
 		float cell_size = 0.0;
 		AtomWindMesh wind_mesh; // Only for plants that move in the wind.
+		AtomPlantPicture picture; // Only for plants with a picture distance.
 	};
 
 	TypedArray<AtomPlant> plants;
@@ -118,7 +127,9 @@ class AtomVegetation : public Node3D {
 	void _update_cells(bool p_wait);
 	Task *_create_task(int p_plant, const Vector2i &p_cell) const;
 	void _finish_task(Task *p_task);
+	static void _free_drawing(Drawing &r_drawing);
 	void _free_cell(Cell &r_cell);
+	void _show(int p_plant, Cell &r_cell, bool p_pictures, int p_shown);
 	void _update_body(const Ref<AtomPlant> &p_plant, Cell &r_cell, bool p_needed);
 	void _update_visibility();
 	void _update_materials();

@@ -45,6 +45,17 @@ static constexpr int MAX_PER_CELL = 1 << 16;
 static constexpr float MIN_CELL_SIZE = 8.0f;
 // From this part of its distance on there are fewer and fewer plants of a kind.
 static constexpr float FULL_DISTANCE = 0.5f;
+static constexpr float FULL_DISTANCE_WITH_PICTURES = 0.8f; // As they cost little.
+// From this part of the picture distance on, more and more plants are pictures. All are at the picture distance.
+static constexpr float PICTURE_START = 0.7f;
+static constexpr int STEPS = 16; // In which the numbers change.
+static constexpr float MAX_CELLS = 24.0f; // On each side of the area around the camera, about.
+// A screen that is 1080 pixels high, with a field of view of 75 degrees and some room for a larger one.
+static constexpr float PICTURE_PIXELS = 1080.0f / (2.0f * 0.767f) * 1.5f;
+
+static bool _has_pictures(const Ref<AtomPlant> &p_plant) {
+	return p_plant->get_picture_distance() > 0.0f && p_plant->get_picture_distance() < p_plant->get_distance();
+}
 
 static int _divide_down(int p_value, int p_by) {
 	return p_value >= 0 ? p_value / p_by : -((-p_value + p_by - 1) / p_by);
@@ -234,20 +245,67 @@ void AtomVegetation::_painted(const StringName &p_paint_name, const Vector2i &p_
 	}
 }
 
-void AtomVegetation::_free_cell(Cell &r_cell) {
-	RenderingServer *server = RenderingServer::get_singleton();
-	if (r_cell.instance.is_valid()) {
-		server->free_rid(r_cell.instance);
-		server->free_rid(r_cell.multimesh);
+void AtomVegetation::_free_drawing(Drawing &r_drawing) {
+	if (r_drawing.instance.is_valid()) {
+		RenderingServer::get_singleton()->free_rid(r_drawing.instance);
+		RenderingServer::get_singleton()->free_rid(r_drawing.multimesh);
 	}
+	r_drawing = Drawing();
+}
+
+void AtomVegetation::_free_cell(Cell &r_cell) {
+	_free_drawing(r_cell.meshes);
+	_free_drawing(r_cell.pictures);
 	if (r_cell.body.is_valid()) {
 		PhysicsServer3D::get_singleton()->free_rid(r_cell.body);
 	}
-	r_cell.instance = RID();
-	r_cell.multimesh = RID();
 	r_cell.body = RID();
 	r_cell.count = 0;
-	r_cell.shown = 0;
+}
+
+void AtomVegetation::_show(int p_plant, Cell &r_cell, bool p_pictures, int p_shown) {
+	Drawing &drawing = p_pictures ? r_cell.pictures : r_cell.meshes;
+	if (drawing.shown == p_shown) {
+		return;
+	}
+	if (p_shown == 0) {
+		_free_drawing(drawing);
+		return;
+	}
+	RenderingServer *server = RenderingServer::get_singleton();
+	if (drawing.instance.is_null()) {
+		const Ref<AtomPlant> plant = plants[p_plant];
+		const Field &field = fields[p_plant];
+		Vector<float> buffer = r_cell.buffer;
+		RID mesh = field.wind_mesh.is_valid() ? field.wind_mesh.get_mesh() : plant->get_mesh()->get_rid();
+		RID material = plant->get_material().is_valid() && !field.wind_mesh.is_valid() ? plant->get_material()->get_rid() : RID();
+		if (p_pictures) {
+			// The other way around, so that a plant is either a mesh or a picture when their numbers change.
+			float *target = buffer.ptrw();
+			for (int i = 0; i < r_cell.count; i++) {
+				memcpy(target + i * FLOATS, r_cell.buffer.ptr() + (r_cell.count - 1 - i) * FLOATS, FLOATS * sizeof(float));
+			}
+			mesh = field.picture.get_mesh();
+			material = field.picture.get_material();
+		}
+		drawing.multimesh = server->multimesh_create();
+		server->multimesh_allocate_data(drawing.multimesh, r_cell.count, RSE::MULTIMESH_TRANSFORM_3D);
+		server->multimesh_set_mesh(drawing.multimesh, mesh);
+		server->multimesh_set_buffer(drawing.multimesh, buffer);
+		server->multimesh_set_custom_aabb(drawing.multimesh, r_cell.bounds);
+		server->multimesh_set_visible_instances(drawing.multimesh, p_shown);
+		drawing.instance = server->instance_create2(drawing.multimesh, get_world_3d()->get_scenario());
+		server->instance_set_transform(drawing.instance, Transform3D(Basis(), r_cell.origin));
+		server->instance_attach_object_instance_id(drawing.instance, get_instance_id());
+		server->instance_geometry_set_cast_shadows_setting(drawing.instance, plant->is_casting_shadow() ? RSE::SHADOW_CASTING_SETTING_ON : RSE::SHADOW_CASTING_SETTING_OFF);
+		if (material.is_valid()) {
+			server->instance_geometry_set_material_override(drawing.instance, material);
+		}
+		server->instance_set_visible(drawing.instance, is_visible_in_tree());
+	} else {
+		server->multimesh_set_visible_instances(drawing.multimesh, p_shown);
+	}
+	drawing.shown = p_shown;
 }
 
 void AtomVegetation::_clear() {
@@ -279,7 +337,7 @@ void AtomVegetation::_build_fields() {
 		}
 		// Small enough to follow the camera, and large enough to have few of them.
 		Field &field = fields[i];
-		const float wanted = MAX(plant->get_distance() * 0.25f, MIN_CELL_SIZE);
+		const float wanted = MAX(_has_pictures(plant) ? MAX(plant->get_picture_distance() * 0.25f, plant->get_distance() * 2.0f / MAX_CELLS) : plant->get_distance() * 0.25f, MIN_CELL_SIZE);
 		while (region_width / (field.cells_per_region * 2) >= wanted && data->get_region_size() / (field.cells_per_region * 2) >= 4) {
 			field.cells_per_region *= 2;
 		}
@@ -291,6 +349,9 @@ void AtomVegetation::_build_fields() {
 		if (plant->get_mesh().is_valid() && (plant->get_wind_bend() > 0.0f || plant->get_wind_flutter() > 0.0f)) {
 			field.wind_mesh.create(plant->get_mesh(), plant->get_material(), plant->get_wind_bend(), plant->get_wind_flutter());
 			field.wind_mesh.set_wind(wind);
+		}
+		if (plant->get_mesh().is_valid() && _has_pictures(plant)) {
+			field.picture.create(plant->get_mesh(), plant->get_material(), plant->get_mesh()->get_aabb().size.length() * plant->get_max_scale() * PICTURE_PIXELS / plant->get_picture_distance());
 		}
 	}
 }
@@ -374,8 +435,6 @@ AtomVegetation::Task *AtomVegetation::_create_task(int p_plant, const Vector2i &
 }
 
 void AtomVegetation::_finish_task(Task *p_task) {
-	RenderingServer *server = RenderingServer::get_singleton();
-	const Ref<AtomPlant> plant = plants[p_task->plant];
 	Cell *cell = fields[p_task->plant].cells.getptr(p_task->cell);
 	if (!cell) {
 		return; // The camera is far away by now.
@@ -384,25 +443,8 @@ void AtomVegetation::_finish_task(Task *p_task) {
 	cell->is_loading = false;
 	cell->buffer = p_task->buffer;
 	cell->origin = p_task->origin;
+	cell->bounds = p_task->bounds;
 	cell->count = p_task->buffer.size() / FLOATS;
-	if (cell->count == 0) {
-		return;
-	}
-	cell->multimesh = server->multimesh_create();
-	server->multimesh_allocate_data(cell->multimesh, cell->count, RSE::MULTIMESH_TRANSFORM_3D);
-	const AtomWindMesh &wind_mesh = fields[p_task->plant].wind_mesh;
-	server->multimesh_set_mesh(cell->multimesh, wind_mesh.is_valid() ? wind_mesh.get_mesh() : plant->get_mesh()->get_rid());
-	server->multimesh_set_buffer(cell->multimesh, p_task->buffer);
-	server->multimesh_set_custom_aabb(cell->multimesh, p_task->bounds);
-	server->multimesh_set_visible_instances(cell->multimesh, 0); // Until the next update.
-	cell->instance = server->instance_create2(cell->multimesh, get_world_3d()->get_scenario());
-	server->instance_set_transform(cell->instance, Transform3D(Basis(), cell->origin));
-	server->instance_attach_object_instance_id(cell->instance, get_instance_id());
-	server->instance_geometry_set_cast_shadows_setting(cell->instance, plant->is_casting_shadow() ? RSE::SHADOW_CASTING_SETTING_ON : RSE::SHADOW_CASTING_SETTING_OFF);
-	if (plant->get_material().is_valid() && !wind_mesh.is_valid()) {
-		server->instance_geometry_set_material_override(cell->instance, plant->get_material()->get_rid());
-	}
-	server->instance_set_visible(cell->instance, false);
 }
 
 void AtomVegetation::_update_body(const Ref<AtomPlant> &p_plant, Cell &r_cell, bool p_needed) {
@@ -458,9 +500,7 @@ void AtomVegetation::_update_cells(bool p_wait) {
 		finished++;
 	}
 
-	RenderingServer *server = RenderingServer::get_singleton();
 	const Vector2 center = Vector2(view.x, view.z);
-	const bool is_visible = is_visible_in_tree();
 	struct Wanted {
 		float distance;
 		int plant;
@@ -476,6 +516,15 @@ void AtomVegetation::_update_cells(bool p_wait) {
 		Field &field = fields[i];
 		const float size = field.cell_size;
 		const float distance = plant->get_distance();
+		const bool has_pictures = _has_pictures(plant);
+		const bool are_pictures_ready = has_pictures && field.picture.update(p_wait);
+		const float picture_distance = plant->get_picture_distance();
+		const float full_distance = distance * (has_pictures ? FULL_DISTANCE_WITH_PICTURES : FULL_DISTANCE);
+		// How many plants there are at a place between where all and none of them are.
+		const auto get_number = [](const Cell &p_cell, float p_distance, float p_all, float p_none) {
+			const float part = CLAMP((p_none - p_distance) / (p_none - p_all), 0.0f, 1.0f);
+			return int(Math::round(Math::ceil(part * STEPS) / STEPS * p_cell.count));
+		};
 		const auto get_distance = [&](const Vector2i &p_cell) {
 			return center.distance_to(center.clamp(Vector2(p_cell) * size, Vector2(p_cell + Vector2i(1, 1)) * size));
 		};
@@ -493,18 +542,13 @@ void AtomVegetation::_update_cells(bool p_wait) {
 			if (cell.count == 0) {
 				continue;
 			}
-			const float part = CLAMP((distance - cell_distance) / (distance * (1.0f - FULL_DISTANCE)), 0.0f, 1.0f);
-			const int shown = Math::round(Math::ceil(part * 16.0f) / 16.0f * cell.count);
-			if (shown != cell.shown) {
-				server->multimesh_set_visible_instances(cell.multimesh, shown);
-				if ((shown > 0) != (cell.shown > 0)) {
-					server->instance_set_visible(cell.instance, shown > 0 && is_visible);
-				}
-				cell.shown = shown;
-			}
+			const int shown = get_number(cell, cell_distance, full_distance, distance);
+			const int meshes = has_pictures ? MIN(shown, get_number(cell, cell_distance, picture_distance * PICTURE_START, picture_distance)) : shown;
+			_show(i, cell, false, meshes);
+			_show(i, cell, true, are_pictures_ready ? MIN(cell.count - meshes, shown) : 0);
 			if (plant->get_collision_shape().is_valid()) {
 				// Never where some of the plants are left out.
-				const float reach = MIN(plant->get_collision_distance(), distance * FULL_DISTANCE);
+				const float reach = MIN(plant->get_collision_distance(), full_distance);
 				_update_body(plant, cell, cell_distance <= (cell.body.is_valid() ? reach + size * 0.25f : reach));
 			}
 		}
@@ -552,8 +596,10 @@ void AtomVegetation::_update_visibility() {
 	const bool is_visible = is_visible_in_tree();
 	for (Field &field : fields) {
 		for (KeyValue<Vector2i, Cell> &E : field.cells) {
-			if (E.value.instance.is_valid()) {
-				RenderingServer::get_singleton()->instance_set_visible(E.value.instance, is_visible && E.value.shown > 0);
+			for (const Drawing *drawing : { &E.value.meshes, &E.value.pictures }) {
+				if (drawing->instance.is_valid()) {
+					RenderingServer::get_singleton()->instance_set_visible(drawing->instance, is_visible);
+				}
 			}
 		}
 	}
@@ -562,7 +608,7 @@ void AtomVegetation::_update_visibility() {
 // Materials do not tell when only a color or another number changes.
 void AtomVegetation::_update_materials() {
 	for (Field &field : fields) {
-		if (!field.wind_mesh.update_materials()) {
+		if (!field.wind_mesh.update_materials() || field.picture.is_outdated()) {
 			plants_changed = true;
 		}
 	}
@@ -590,7 +636,7 @@ int AtomVegetation::get_visible_count() const {
 	int count = 0;
 	for (const Field &field : fields) {
 		for (const KeyValue<Vector2i, Cell> &E : field.cells) {
-			count += E.value.shown;
+			count += E.value.meshes.shown + E.value.pictures.shown;
 		}
 	}
 	return count;
@@ -685,6 +731,13 @@ PackedStringArray AtomVegetation::get_configuration_warnings() const {
 		if (plant.is_null() || plant->get_mesh().is_null()) {
 			warnings.push_back(vformat(RTR("Plant %d has no mesh."), i));
 			continue;
+		}
+		for (int j = 0; _has_pictures(plant) && j < plant->get_mesh()->get_surface_count(); j++) {
+			const Ref<Material> material = plant->get_material().is_valid() ? plant->get_material() : plant->get_mesh()->surface_get_material(j);
+			if (!AtomPlantPicture::can_show(material) && !material->has_meta("pxtgi_albedo")) {
+				warnings.push_back(vformat(RTR("Plant %d is gray far away, as the color of its ShaderMaterial is not known. Give the material a color as metadata named \"pxtgi_albedo\"."), i));
+				break;
+			}
 		}
 		if (plant->get_wind_bend() == 0.0f && plant->get_wind_flutter() == 0.0f) {
 			continue;

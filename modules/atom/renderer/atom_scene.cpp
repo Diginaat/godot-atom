@@ -70,6 +70,9 @@ static constexpr uint32_t MOVING_CHANGES = 4;
 static constexpr int DENSE_INSTANCES = 512;
 static constexpr uint32_t DENSE_MAX_TRIANGLES = 64;
 static constexpr float DENSE_MAX_SIZE = 100.0f;
+// Pictures on a few triangles always cost less than finding out which of them are in sight, such as the trees far away.
+static constexpr uint32_t FLAT_MAX_TRIANGLES = 8;
+static constexpr int FLAT_INSTANCES = 16;
 static constexpr uint64_t MOVING_INTERVAL_FRAMES = 4;
 static constexpr uint32_t MOVES_PER_BATCH = 128; // Moved objects that one thread prepares at a time.
 
@@ -1557,9 +1560,6 @@ bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSce
 // Whether an object for every instance would cost more than drawing the ones that are out of sight.
 static bool _is_dense(const RendererSceneCull::Instance *p_instance, RID p_multimesh, RID p_mesh) {
 	MeshStorage *storage = MeshStorage::get_singleton();
-	if (storage->multimesh_get_instance_count(p_multimesh) < DENSE_INSTANCES || p_instance->transform.xform(p_instance->aabb).get_longest_axis_size() > DENSE_MAX_SIZE) {
-		return false;
-	}
 	uint32_t triangles = 0;
 	for (int i = 0; i < storage->mesh_get_surface_count(p_mesh); i++) {
 		void *surface = storage->mesh_get_surface(p_mesh, uint32_t(i));
@@ -1568,7 +1568,10 @@ static bool _is_dense(const RendererSceneCull::Instance *p_instance, RID p_multi
 		}
 		triangles += storage->mesh_surface_get_vertices_drawn_count(surface) / 3;
 	}
-	return triangles <= DENSE_MAX_TRIANGLES;
+	if (triangles <= FLAT_MAX_TRIANGLES) {
+		return storage->multimesh_get_instance_count(p_multimesh) >= FLAT_INSTANCES;
+	}
+	return triangles <= DENSE_MAX_TRIANGLES && storage->multimesh_get_instance_count(p_multimesh) >= DENSE_INSTANCES && p_instance->transform.xform(p_instance->aabb).get_longest_axis_size() <= DENSE_MAX_SIZE;
 }
 
 void AtomScene::_get_materials(const RendererSceneCull::Instance *p_instance, RID p_mesh, LocalVector<RID> &r_materials) {

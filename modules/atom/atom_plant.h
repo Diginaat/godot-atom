@@ -44,6 +44,7 @@ class AtomPlant : public Resource {
 	Ref<Material> material;
 	float density = 0.1;
 	float distance = 128.0;
+	float picture_distance = 0.0;
 	int seed = 0;
 	bool cast_shadow = true;
 
@@ -79,6 +80,8 @@ public:
 	Ref<Material> get_material() const { return material; }
 	void set_density(float p_density);
 	float get_density() const { return density; }
+	void set_picture_distance(float p_distance);
+	float get_picture_distance() const { return picture_distance; }
 	void set_distance(float p_distance);
 	float get_distance() const { return distance; }
 	void set_seed(int p_seed);

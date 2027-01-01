@@ -63,6 +63,11 @@ void AtomPlant::set_distance(float p_distance) {
 	emit_changed();
 }
 
+void AtomPlant::set_picture_distance(float p_distance) {
+	picture_distance = MAX(p_distance, 0.0f);
+	emit_changed();
+}
+
 void AtomPlant::set_seed(int p_seed) {
 	seed = p_seed;
 	emit_changed();
@@ -162,6 +167,8 @@ void AtomPlant::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_density"), &AtomPlant::get_density);
 	ClassDB::bind_method(D_METHOD("set_distance", "distance"), &AtomPlant::set_distance);
 	ClassDB::bind_method(D_METHOD("get_distance"), &AtomPlant::get_distance);
+	ClassDB::bind_method(D_METHOD("set_picture_distance", "distance"), &AtomPlant::set_picture_distance);
+	ClassDB::bind_method(D_METHOD("get_picture_distance"), &AtomPlant::get_picture_distance);
 	ClassDB::bind_method(D_METHOD("set_seed", "seed"), &AtomPlant::set_seed);
 	ClassDB::bind_method(D_METHOD("get_seed"), &AtomPlant::get_seed);
 	ClassDB::bind_method(D_METHOD("set_cast_shadow", "enabled"), &AtomPlant::set_cast_shadow);
@@ -203,6 +210,7 @@ void AtomPlant::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material", PROPERTY_HINT_RESOURCE_TYPE, "BaseMaterial3D,ShaderMaterial,AtomMaterial"), "set_material", "get_material");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "density", PROPERTY_HINT_RANGE, "0.0001,20,0.0001,or_greater,exp"), "set_density", "get_density");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "distance", PROPERTY_HINT_RANGE, "8,4096,1,or_greater,exp,suffix:m"), "set_distance", "get_distance");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "picture_distance", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:m"), "set_picture_distance", "get_picture_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "cast_shadow"), "set_cast_shadow", "is_casting_shadow");
 	ADD_GROUP("Place", "");
