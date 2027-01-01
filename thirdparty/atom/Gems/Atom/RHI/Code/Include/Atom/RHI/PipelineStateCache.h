@@ -245,6 +245,8 @@ namespace AZ::RHI
 
         void StartBackgroundThreads();
         void CompileInBackground();
+        void CompileForFrames();
+        void CompileNextForFrame(AZStd::unique_lock<AZStd::mutex>& lock);
         void Compile(BackgroundCompile& compile);
         void CompileRequestedPipelineState(const PipelineState& pipelineState);
         bool CanCompileOnDemand() const;
@@ -334,6 +336,7 @@ namespace AZ::RHI
         AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_backgroundQueue;
         AZStd::mutex m_backgroundMutex;
         AZStd::condition_variable m_backgroundCondition;
+        AZStd::condition_variable m_frameQueueCondition; // For the threads that only compile what a frame needs.
         bool m_stopBackgroundThreads = false;
 
         // Pipeline states that the current frame needs. They go before the others, and are guarded by m_backgroundMutex too.

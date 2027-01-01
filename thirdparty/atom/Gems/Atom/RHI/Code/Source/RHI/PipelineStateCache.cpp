@@ -43,6 +43,7 @@ namespace AZ::RHI
             m_onDemandQueue.clear();
         }
         m_backgroundCondition.notify_all();
+        m_frameQueueCondition.notify_all();
         for (AZStd::thread& thread : m_backgroundThreads)
         {
             thread.join();
@@ -59,6 +60,41 @@ namespace AZ::RHI
         for (unsigned int i = 0; i < count; ++i)
         {
             m_backgroundThreads.emplace_back(description, [this]() { CompileInBackground(); });
+        }
+        // A frame that waits has nothing else to do. The thread that waits also compiles.
+        for (unsigned int i = count + 1; i < AZStd::thread::hardware_concurrency(); ++i)
+        {
+            m_backgroundThreads.emplace_back(description, [this]() { CompileForFrames(); });
+        }
+    }
+
+    void PipelineStateCache::CompileForFrames()
+    {
+        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
+        while (true)
+        {
+            m_frameQueueCondition.wait(lock, [this]() { return m_stopBackgroundThreads || !m_frameQueue.empty(); });
+            if (m_stopBackgroundThreads)
+            {
+                return;
+            }
+            CompileNextForFrame(lock);
+        }
+    }
+
+    void PipelineStateCache::CompileNextForFrame(AZStd::unique_lock<AZStd::mutex>& lock)
+    {
+        AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(m_frameQueue.front());
+        m_frameQueue.pop_front();
+
+        lock.unlock();
+        Compile(*compile);
+        compile.reset();
+        lock.lock();
+
+        if (--m_frameCompileCount == 0)
+        {
+            m_frameCondition.notify_all();
         }
     }
 
@@ -157,6 +193,7 @@ namespace AZ::RHI
             ++m_frameCompileCount;
             m_frameQueue.push_back(AZStd::move(compile));
             m_backgroundCondition.notify_one();
+            m_frameQueueCondition.notify_one();
             return;
         }
 
@@ -181,18 +218,7 @@ namespace AZ::RHI
         AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
         while (!m_frameQueue.empty())
         {
-            AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(m_frameQueue.front());
-            m_frameQueue.pop_front();
-
-            lock.unlock();
-            Compile(*compile);
-            compile.reset();
-            lock.lock();
-
-            if (--m_frameCompileCount == 0)
-            {
-                m_frameCondition.notify_all();
-            }
+            CompileNextForFrame(lock);
         }
         m_frameCondition.wait(lock, [this]() { return m_frameCompileCount == 0; });
     }
@@ -672,6 +698,7 @@ namespace AZ::RHI
                 m_frameQueue.push_back(AZStd::move(compile));
             }
             m_backgroundCondition.notify_one();
+            m_frameQueueCondition.notify_one();
             return pipelineState;
         }
 
