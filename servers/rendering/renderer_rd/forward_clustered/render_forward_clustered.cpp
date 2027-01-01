@@ -5443,7 +5443,10 @@ RenderForwardClustered::RenderForwardClustered() {
 
 	taa = memnew(RendererRD::TAA);
 	fsr2_effect = memnew(RendererRD::FSR2Effect);
-	ss_effects = memnew(RendererRD::SSEffects);
+	{
+		PipelineDeferredRD::CompileWhenUsed when_used(compile_effects_when_used);
+		ss_effects = memnew(RendererRD::SSEffects);
+	}
 #ifdef METAL_MFXTEMPORAL_ENABLED
 	motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
 	mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);

@@ -46,6 +46,9 @@ namespace AZ
             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
 
+            // Pass behavior overrides...
+            void RequestPipelineStates() override { }
+
             MotionBlur::SampleQuality m_sampleQuality = MotionBlur::SampleQuality::High;
             const AZ::Name m_sampleQualityShaderVariantOptionName{ "o_sampleQuality" };
             bool m_needToUpdateShaderVariant = true;

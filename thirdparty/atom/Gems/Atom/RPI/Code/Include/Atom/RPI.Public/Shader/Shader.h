@@ -130,6 +130,10 @@ namespace AZ
             //! The same, but returns a null pointer while the pipeline state is being compiled in the background.
             const RHI::PipelineState* AcquirePipelineStateInBackground(const RHI::PipelineStateDescriptor& descriptor) const;
 
+            //! The same, for a pipeline state that may never be used. RHI::PipelineStateCache::RequestPipelineState() has to be called
+            //! before every use.
+            const RHI::PipelineState* AcquirePipelineStateOnDemand(const RHI::PipelineStateDescriptor& descriptor) const;
+
             //! Finds and returns the shader resource group asset with the requested name. Returns an empty handle if no matching group was found.
             const RHI::Ptr<RHI::ShaderResourceGroupLayout>& FindShaderResourceGroupLayout(const Name& shaderResourceGroupName) const;
 

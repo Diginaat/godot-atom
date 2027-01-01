@@ -10,10 +10,12 @@
 #include <Atom/RHI/MultiDeviceObject.h>
 #include <Atom/RHI/DevicePipelineState.h>
 #include <Atom/RHI/PipelineStateDescriptor.h>
+#include <AzCore/std/parallel/atomic.h>
 
 namespace AZ::RHI
 {
     class PipelineLibrary;
+    class PipelineStateCache;
 
     //! PipelineState is a multi-device class (representing a DevicePipelineState on multiple devices).
     //! It holds a map of device-specific DevicePipelineState objects, which can be addressed with a device index.
@@ -50,11 +52,16 @@ namespace AZ::RHI
         PipelineStateType GetType() const;
 
     private:
+        friend class PipelineStateCache;
+
         //! Pipeline states cannot be re-initialized, as they can be cached.
         void Shutdown() override final;
 
         bool ValidateNotInitialized() const;
 
         PipelineStateType m_type = PipelineStateType::Count;
+
+        //! Set from PipelineStateCache::AcquirePipelineStateOnDemand() until the pipeline state is compiled.
+        AZStd::atomic_bool m_isOnDemand = { false };
     };
 } // namespace AZ::RHI

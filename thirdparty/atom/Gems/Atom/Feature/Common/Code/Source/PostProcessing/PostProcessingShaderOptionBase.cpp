@@ -9,6 +9,8 @@
 #include <PostProcessing/PostProcessingShaderOptionBase.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
 #include <Atom/RPI.Public/View.h>
+#include <Atom/RHI/PipelineStateCache.h>
+#include <Atom/RHI/RHISystemInterface.h>
 
 namespace AZ
 {
@@ -36,7 +38,7 @@ namespace AZ
 
             pipelineStateDescriptor.m_inputStreamLayout = inputStreamLayout;
 
-            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineState(pipelineStateDescriptor);
+            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor);
             m_shaderVariantTable[variationKey].m_isFullyBaked = !shaderVariant.UseKeyFallback();
         }
 
@@ -50,7 +52,7 @@ namespace AZ
             auto shaderVariant = shader->GetVariant(shaderOption.GetShaderVariantId());
             shaderVariant.ConfigurePipelineState(pipelineStateDescriptor, shaderOption);
 
-            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineState(pipelineStateDescriptor);
+            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor);
             m_shaderVariantTable[variationKey].m_isFullyBaked = !shaderVariant.UseKeyFallback();
         }
 
@@ -59,6 +61,8 @@ namespace AZ
             m_currentShaderVariantKeyValue = shaderOption.GetShaderVariantId().m_key.to_ullong();
             auto shaderVariant = GetShaderVariant(m_currentShaderVariantKeyValue);
             AZ_Assert(shaderVariant != nullptr, "Couldn't get a shader variation using the shader variant key[0x%llx].", m_currentShaderVariantKeyValue);
+
+            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(shaderVariant->m_pipelineState);
 
             if (!shaderVariant->m_isFullyBaked)
             {

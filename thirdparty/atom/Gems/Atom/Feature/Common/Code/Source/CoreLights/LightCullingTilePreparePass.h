@@ -58,6 +58,9 @@ namespace AZ
             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
 
+            // Pass behavior overrides...
+            void RequestPipelineStates() override { }
+
             RHI::MultisampleState GetMultiSampleState();
             AZ::Name GetMultiSampleName();
 

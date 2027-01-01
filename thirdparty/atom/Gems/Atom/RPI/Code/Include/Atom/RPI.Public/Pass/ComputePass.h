@@ -64,6 +64,7 @@ namespace AZ
 
             // Pass behavior overrides...
             void BuildInternal() override;
+            void RequestPipelineStates() override;
 
             // Scope producer functions...
             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
@@ -97,6 +98,8 @@ namespace AZ
             void OnShaderVariantReinitialized(const ShaderVariant& shaderVariant) override;
 
             void LoadShader(AZ::Name supervariant = AZ::Name(""));
+            void SetPipelineState(const RHI::PipelineStateDescriptorForDispatch& descriptor);
+            RHI::ConstPtr<RHI::PipelineState> m_pipelineState;
             PassDescriptor m_passDescriptor;
 
             // At the end of LoadShader(), this function is called. By default it executes

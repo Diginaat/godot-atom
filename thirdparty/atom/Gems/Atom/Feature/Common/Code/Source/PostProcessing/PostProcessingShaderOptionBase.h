@@ -20,6 +20,8 @@ namespace AZ
     namespace Render
     {
         //! This class provides common code to use shader option.
+        //! The PSOs are compiled when UpdateShaderVariant() chooses them, or in the background. Passes that use this class do not
+        //! need the PSO of their base class, so they override Pass::RequestPipelineStates().
         class PostProcessingShaderOptionBase
         {
         public:

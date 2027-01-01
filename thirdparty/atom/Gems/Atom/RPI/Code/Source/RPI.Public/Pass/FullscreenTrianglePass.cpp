@@ -18,6 +18,8 @@
 #include <Atom/RHI/Factory.h>
 #include <Atom/RHI/FrameScheduler.h>
 #include <Atom/RHI/DevicePipelineState.h>
+#include <Atom/RHI/PipelineStateCache.h>
+#include <Atom/RHI/RHISystemInterface.h>
 
 #include <AzCore/Asset/AssetCommon.h>
 #include <AzCore/Asset/AssetManagerBus.h>
@@ -187,8 +189,19 @@ namespace AZ
             m_geometryView.SetDrawArguments(RHI::DrawLinear(3, 0));
 
             m_item.SetGeometryView(& m_geometryView);
-            m_item.SetPipelineState(m_pipelineStateForDraw.Finalize());
+            // Many passes are never enabled, or get other shader options before they are.
+            const bool isOnDemand = true;
+            m_item.SetPipelineState(m_pipelineStateForDraw.Finalize(isOnDemand));
             m_item.SetStencilRef(static_cast<uint8_t>(m_stencilRef));
+            if (GetPassState() == PassState::Rendering)
+            {
+                RequestPipelineStates();
+            }
+        }
+
+        void FullscreenTrianglePass::RequestPipelineStates()
+        {
+            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(m_pipelineStateForDraw.GetRHIPipelineState());
         }
 
         void FullscreenTrianglePass::UpdateShaderOptions(const ShaderOptionList& shaderOptions)

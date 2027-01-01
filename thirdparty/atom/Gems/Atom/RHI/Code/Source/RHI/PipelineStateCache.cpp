@@ -10,12 +10,19 @@
 #include <Atom/RHI/Factory.h>
 
 #include <AzCore/Debug/Profiler.h>
+#include <AzCore/std/algorithm.h>
 #include <AzCore/std/smart_ptr/make_shared.h>
 #include <AzCore/std/sort.h>
 #include <AzCore/std/parallel/exponential_backoff.h>
 
 namespace AZ::RHI
 {
+    namespace
+    {
+        // So that the threads stay free for what a starting game or a new area needs.
+        constexpr uint32_t IdleFramesBeforeOnDemand = 60;
+    }
+
     Ptr<PipelineStateCache> PipelineStateCache::Create(MultiDevice::DeviceMask deviceMask)
     {
         return aznew PipelineStateCache(deviceMask);
@@ -33,6 +40,7 @@ namespace AZ::RHI
             m_stopBackgroundThreads = true;
             m_backgroundQueue.clear();
             m_frameQueue.clear();
+            m_onDemandQueue.clear();
         }
         m_backgroundCondition.notify_all();
         for (AZStd::thread& thread : m_backgroundThreads)
@@ -60,26 +68,48 @@ namespace AZ::RHI
         while (true)
         {
             m_backgroundCondition.wait(
-                lock, [this]() { return m_stopBackgroundThreads || !m_frameQueue.empty() || !m_backgroundQueue.empty(); });
+                lock,
+                [this]()
+                {
+                    return m_stopBackgroundThreads || !m_frameQueue.empty() || !m_backgroundQueue.empty() || CanCompileOnDemand();
+                });
             if (m_stopBackgroundThreads)
             {
                 return;
             }
-            const bool isForFrame = !m_frameQueue.empty();
-            auto& queue = isForFrame ? m_frameQueue : m_backgroundQueue;
+            const bool isOnDemand = m_frameQueue.empty() && m_backgroundQueue.empty();
+            auto& queue = isOnDemand ? m_onDemandQueue : (m_frameQueue.empty() ? m_backgroundQueue : m_frameQueue);
             AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(queue.front());
             queue.pop_front();
+            if (isOnDemand)
+            {
+                m_onDemandCompile = compile;
+            }
 
             lock.unlock();
             Compile(*compile);
-            compile.reset();
             lock.lock();
 
-            if (isForFrame && --m_frameCompileCount == 0)
+            if (isOnDemand)
+            {
+                m_onDemandCompile.reset();
+            }
+            if (compile->m_isForFrame)
+            {
+                --m_frameCompileCount;
+            }
+            // A request during recording waits for one pipeline state, and a frame for all.
+            if (isOnDemand || m_frameCompileCount == 0)
             {
                 m_frameCondition.notify_all();
             }
         }
+    }
+
+    bool PipelineStateCache::CanCompileOnDemand() const
+    {
+        // One at a time, as the game is running.
+        return !m_onDemandQueue.empty() && !m_onDemandCompile && m_idleFrameCount >= IdleFramesBeforeOnDemand;
     }
 
     void PipelineStateCache::Compile(BackgroundCompile& compile)
@@ -96,7 +126,49 @@ namespace AZ::RHI
             },
             compile.m_entry.m_pipelineStateDescriptorVariant);
         compile.m_pipelineState->SetName(compile.m_name);
+        compile.m_pipelineState->m_isOnDemand = false;
         compile.m_isDone = true;
+    }
+
+    void PipelineStateCache::CompileRequestedPipelineState(const PipelineState& pipelineState)
+    {
+        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
+        m_idleFrameCount = 0;
+        const auto found = AZStd::find_if(
+            m_onDemandQueue.begin(), m_onDemandQueue.end(),
+            [&pipelineState](const AZStd::shared_ptr<BackgroundCompile>& compile)
+            {
+                return compile->m_pipelineState.get() == &pipelineState;
+            });
+        if (found != m_onDemandQueue.end())
+        {
+            AZStd::shared_ptr<BackgroundCompile> compile = *found;
+            m_onDemandQueue.erase(found);
+            if (m_isRecording)
+            {
+                lock.unlock();
+                Compile(*compile);
+                lock.lock();
+                // Another thread can record the same pipeline state.
+                m_frameCondition.notify_all();
+                return;
+            }
+            compile->m_isForFrame = true;
+            ++m_frameCompileCount;
+            m_frameQueue.push_back(AZStd::move(compile));
+            m_backgroundCondition.notify_one();
+            return;
+        }
+
+        if (m_isRecording)
+        {
+            m_frameCondition.wait(lock, [&pipelineState]() { return !pipelineState.m_isOnDemand; });
+        }
+        else if (m_onDemandCompile && m_onDemandCompile->m_pipelineState.get() == &pipelineState && !m_onDemandCompile->m_isForFrame)
+        {
+            m_onDemandCompile->m_isForFrame = true;
+            ++m_frameCompileCount;
+        }
     }
 
     void PipelineStateCache::SetCompilingInParallel(bool isEnabled)
@@ -333,6 +405,13 @@ namespace AZ::RHI
     {
         AZ_PROFILE_SCOPE(RHI, "PipelineStateCache: Compact");
         m_isRecording = false;
+        {
+            AZStd::lock_guard<AZStd::mutex> backgroundLock(m_backgroundMutex);
+            if (m_idleFrameCount < IdleFramesBeforeOnDemand && ++m_idleFrameCount == IdleFramesBeforeOnDemand)
+            {
+                m_backgroundCondition.notify_one();
+            }
+        }
         AZStd::unique_lock<AZStd::shared_mutex> lock(m_mutex);
 
         // Merge the pending cache into the read-only cache.
@@ -413,6 +492,21 @@ namespace AZ::RHI
     const PipelineState* PipelineStateCache::AcquirePipelineState(
         PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name /*= AZ::Name()*/)
     {
+        const PipelineState* pipelineState = AcquirePipelineStateInternal(handle, descriptor, name, false);
+        // It can be known already as one that is compiled on demand.
+        RequestPipelineState(pipelineState);
+        return pipelineState;
+    }
+
+    const PipelineState* PipelineStateCache::AcquirePipelineStateOnDemand(
+        PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name /*= AZ::Name()*/)
+    {
+        return AcquirePipelineStateInternal(handle, descriptor, name, true);
+    }
+
+    const PipelineState* PipelineStateCache::AcquirePipelineStateInternal(
+        PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name, bool isOnDemand)
+    {
         if (handle.IsNull())
         {
             return nullptr;
@@ -462,7 +556,7 @@ namespace AZ::RHI
                 }
 
                 ConstPtr<PipelineState> pipelineState =
-                    CompilePipelineState(globalLibraryEntry, threadLibraryEntry, descriptor, pipelineStateHash, name);
+                    CompilePipelineState(globalLibraryEntry, threadLibraryEntry, descriptor, pipelineStateHash, name, isOnDemand);
 
                 [[maybe_unused]] bool success =
                     InsertPipelineState(threadLocalCache, PipelineStateEntry(pipelineStateHash, pipelineState, descriptor));
@@ -485,6 +579,7 @@ namespace AZ::RHI
         GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[handle.GetIndex()];
         if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_readOnlyCache, descriptor))
         {
+            RequestPipelineState(pipelineState);
             return pipelineState;
         }
 
@@ -493,6 +588,7 @@ namespace AZ::RHI
             AZStd::lock_guard<AZStd::mutex> pendingLock(globalLibraryEntry.m_pendingCacheMutex);
             if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_pendingCache, descriptor))
             {
+                RequestPipelineState(pipelineState);
                 return pipelineState;
             }
             Ptr<PipelineState> pipelineState = aznew PipelineState;
@@ -514,6 +610,7 @@ namespace AZ::RHI
             {
                 StartBackgroundThreads();
             }
+            m_idleFrameCount = 0;
             m_backgroundQueue.push_back(AZStd::move(compile));
         }
         m_backgroundCondition.notify_one();
@@ -525,9 +622,11 @@ namespace AZ::RHI
         ThreadLibraryEntry& threadLibraryEntry,
         const PipelineStateDescriptor& descriptor,
         PipelineStateHash pipelineStateHash,
-        const AZ::Name& name)
+        const AZ::Name& name,
+        bool isOnDemand)
     {
         Ptr<PipelineState> pipelineState;
+        isOnDemand = isOnDemand && m_isCompilingInParallel;
 
         PipelineStateSet& pendingCache = globalLibraryEntry.m_pendingCache;
 
@@ -545,13 +644,14 @@ namespace AZ::RHI
             pipelineState = aznew PipelineState;
 
             pipelineState->PreInitialize(m_deviceMask);
+            pipelineState->m_isOnDemand = isOnDemand;
 
             [[maybe_unused]] bool success =
                 InsertPipelineState(pendingCache, PipelineStateEntry(pipelineStateHash, pipelineState, descriptor));
             AZ_Assert(success, "PipelineStateEntry already exists in the pending cache.");
         }
 
-        if (m_isCompilingInParallel && !m_isRecording)
+        if (isOnDemand || (m_isCompilingInParallel && !m_isRecording))
         {
             auto compile = AZStd::make_shared<BackgroundCompile>(
                 PipelineStateEntry(pipelineStateHash, pipelineState, descriptor), pipelineState, name);
@@ -561,8 +661,15 @@ namespace AZ::RHI
                 {
                     StartBackgroundThreads();
                 }
-                m_frameQueue.push_back(AZStd::move(compile));
+                m_idleFrameCount = 0;
+                if (isOnDemand)
+                {
+                    m_onDemandQueue.push_back(AZStd::move(compile));
+                    return pipelineState;
+                }
+                compile->m_isForFrame = true;
                 ++m_frameCompileCount;
+                m_frameQueue.push_back(AZStd::move(compile));
             }
             m_backgroundCondition.notify_one();
             return pipelineState;

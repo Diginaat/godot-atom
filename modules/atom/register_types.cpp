@@ -48,6 +48,7 @@
 #include "servers/rendering/module_rendering_method.h"
 
 static RendererSceneRenderRD *_create_renderer() {
+	RendererSceneRenderRD::compile_effects_when_used = true;
 	return memnew(RendererSceneRenderImplementation::RenderAtom());
 }
 

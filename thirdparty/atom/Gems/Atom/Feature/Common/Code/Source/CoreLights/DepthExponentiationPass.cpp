@@ -8,7 +8,9 @@
 
 #include <CoreLights/DepthExponentiationPass.h>
 
+#include <Atom/RHI/PipelineStateCache.h>
 #include <Atom/RHI/PipelineStateDescriptor.h>
+#include <Atom/RHI/RHISystemInterface.h>
 #include <Atom/RPI.Reflect/Shader/ShaderOptionGroup.h>
 
 namespace AZ
@@ -75,6 +77,12 @@ namespace AZ
             Base::FrameBeginInternal(params);
         }
 
+        void DepthExponentiationPass::RequestPipelineStates()
+        {
+            const uint32_t typeIndex = aznumeric_cast<uint32_t>(m_shadowmapType);
+            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(m_shaderVariant[typeIndex].m_pipelineState);
+        }
+
         void DepthExponentiationPass::CompileResources(const RHI::FrameGraphCompileContext& context)
         {
             if (m_shaderVariantNeedsUpdate)
@@ -111,7 +119,7 @@ namespace AZ
                 shaderVariant.ConfigurePipelineState(pipelineStateDescriptor, shaderOption);
 
                 ShaderVariantInfo variationInfo{!shaderVariant.UseKeyFallback(),
-                    m_shader->AcquirePipelineState(pipelineStateDescriptor)
+                    m_shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor)
                 };
                 m_shaderVariant.push_back(AZStd::move(variationInfo));
             }

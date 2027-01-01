@@ -56,6 +56,10 @@ protected:
 	RID pipeline;
 	WorkerThreadPool::TaskID task = WorkerThreadPool::INVALID_TASK_ID;
 
+	static inline bool compile_when_used = false; // See CompileWhenUsed.
+	CreationParameters unused_parameters;
+	bool is_unused = false;
+
 	void _create(const CreationParameters &c) {
 		if (c.is_compute) {
 			pipeline = RD::get_singleton()->compute_pipeline_create(c.shader, c.specialization_constants);
@@ -66,6 +70,11 @@ protected:
 
 	void _start(const CreationParameters &c) {
 		free();
+		if (compile_when_used) {
+			unused_parameters = c;
+			is_unused = true;
+			return;
+		}
 		task = WorkerThreadPool::get_singleton()->add_template_task(this, &PipelineDeferredRD::_create, c, true, "PipelineCompilation");
 	}
 
@@ -77,6 +86,19 @@ protected:
 	}
 
 public:
+	// While one of these exists with p_enabled, new pipelines are only compiled when something asks for them. For renderers that
+	// have their own version of an effect, and may never need this one.
+	class CompileWhenUsed {
+		bool previous = false;
+
+	public:
+		explicit CompileWhenUsed(bool p_enabled) :
+				previous(compile_when_used) {
+			compile_when_used = p_enabled;
+		}
+		~CompileWhenUsed() { compile_when_used = previous; }
+	};
+
 	PipelineDeferredRD() {
 		// Default constructor.
 	}
@@ -113,12 +135,17 @@ public:
 	}
 
 	RID get_rid() {
+		if (is_unused) {
+			is_unused = false;
+			_create(unused_parameters);
+		}
 		_wait();
 		return pipeline;
 	}
 
 	void free() {
 		_wait();
+		is_unused = false;
 
 		if (pipeline.is_valid()) {
 #ifdef DEV_ENABLED

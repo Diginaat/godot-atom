@@ -13,6 +13,8 @@
 #include <Atom/RHI/Factory.h>
 #include <Atom/RHI/FrameScheduler.h>
 #include <Atom/RHI/DevicePipelineState.h>
+#include <Atom/RHI/PipelineStateCache.h>
+#include <Atom/RHI/RHISystemInterface.h>
 
 #include <Atom/RPI.Reflect/Pass/ComputePassData.h>
 #include <Atom/RPI.Reflect/Pass/PassTemplate.h>
@@ -161,7 +163,7 @@ namespace AZ
             ShaderOptionGroup options = m_shader->GetDefaultShaderOptions();
             m_shader->GetDefaultVariant().ConfigurePipelineState(pipelineStateDescriptor, options);
 
-            m_dispatchItem.SetPipelineState(m_shader->AcquirePipelineState(pipelineStateDescriptor));
+            SetPipelineState(pipelineStateDescriptor);
             if (m_drawSrg && m_shader->GetDefaultVariant().UseKeyFallback())
             {
                 m_drawSrg->SetShaderVariantKeyFallbackValue(options.GetShaderVariantKeyFallbackValue());
@@ -171,6 +173,22 @@ namespace AZ
 
             ShaderReloadNotificationBus::Handler::BusDisconnect();
             ShaderReloadNotificationBus::Handler::BusConnect(passData->m_shaderReference.m_assetId);
+        }
+
+        void ComputePass::SetPipelineState(const RHI::PipelineStateDescriptorForDispatch& descriptor)
+        {
+            // Many passes are never enabled, or get other shader options before they are.
+            m_pipelineState = m_shader->AcquirePipelineStateOnDemand(descriptor);
+            m_dispatchItem.SetPipelineState(m_pipelineState.get());
+            if (GetPassState() == PassState::Rendering)
+            {
+                RequestPipelineStates();
+            }
+        }
+
+        void ComputePass::RequestPipelineStates()
+        {
+            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(m_pipelineState.get());
         }
 
         // Scope producer functions
@@ -396,7 +414,7 @@ namespace AZ
             RHI::PipelineStateDescriptorForDispatch pipelineStateDescriptor;
             shaderVariant.ConfigurePipelineState(pipelineStateDescriptor, shaderVariantId);
 
-            m_dispatchItem.SetPipelineState(m_shader->AcquirePipelineState(pipelineStateDescriptor));
+            SetPipelineState(pipelineStateDescriptor);
             if (m_drawSrg && shaderVariant.UseKeyFallback())
             {
                 m_drawSrg->SetShaderVariantKeyFallbackValue(shaderVariantId.m_key);

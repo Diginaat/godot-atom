@@ -215,12 +215,11 @@ namespace AZ
                 }
             }
 
-            // create the ray tracing pipeline state object
-            m_rayTracingPipelineState = aznew RHI::RayTracingPipelineState;
-            m_rayTracingPipelineState->Init(RHI::RHISystemInterface::Get()->GetRayTracingSupport(), descriptor);
+            // the ray tracing pipeline state object is created together with the shader table
+            m_rayTracingPipelineState = nullptr;
+            m_rayTracingPipelineStateDescriptor = AZStd::move(descriptor);
 
-            // register the ray tracing and global pipeline state object with the dispatch-item
-            m_dispatchRaysItem.SetRayTracingPipelineState(m_rayTracingPipelineState.get());
+            // register the global pipeline state object with the dispatch-item
             m_dispatchRaysItem.SetPipelineState(m_globalPipelineState.get());
 
             // make sure the shader table rebuilds if we're hotreloading
@@ -495,6 +494,13 @@ namespace AZ
 
                 if (rayTracingFeatureProcessor->HasGeometry())
                 {
+                    if (!m_rayTracingPipelineState)
+                    {
+                        m_rayTracingPipelineState = aznew RHI::RayTracingPipelineState;
+                        m_rayTracingPipelineState->Init(
+                            RHI::RHISystemInterface::Get()->GetRayTracingSupport(), m_rayTracingPipelineStateDescriptor);
+                    }
+
                     // build the ray tracing shader table descriptor
                     descriptor->m_name = Name("RayTracingShaderTable");
                     descriptor->m_rayTracingPipelineState = m_rayTracingPipelineState;
@@ -516,7 +522,10 @@ namespace AZ
                 m_rayTracingShaderTable->Build(descriptor);
 
                 // register the shader-table with the dispatch item
-                m_dispatchRaysItem.SetRayTracingPipelineState(m_rayTracingPipelineState.get());
+                if (m_rayTracingPipelineState)
+                {
+                    m_dispatchRaysItem.SetRayTracingPipelineState(m_rayTracingPipelineState.get());
+                }
                 m_dispatchRaysItem.SetRayTracingShaderTable(m_rayTracingShaderTable.get());
             }
 

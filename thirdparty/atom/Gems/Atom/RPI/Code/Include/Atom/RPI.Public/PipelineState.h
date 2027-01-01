@@ -52,7 +52,8 @@ namespace AZ
 
             //! Re-create the RHI::PipelineState for the input Scene.
             //! The created RHI::PipelineState will be cached and can be acquired by using GetPipelineState()
-            const RHI::PipelineState* Finalize();
+            //! With isOnDemand, RHI::PipelineStateCache::RequestPipelineState() has to be called before every use.
+            const RHI::PipelineState* Finalize(bool isOnDemand = false);
 
             //! Get cached RHI::PipelineState.
             //! It triggers an assert if the pipeline state is dirty.

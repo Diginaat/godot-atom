@@ -10,6 +10,8 @@
 #include <Atom/Feature/ACES/AcesDisplayMapperFeatureProcessor.h>
 
 #include <Atom/RHI/FrameGraphAttachmentInterface.h>
+#include <Atom/RHI/PipelineStateCache.h>
+#include <Atom/RHI/RHISystemInterface.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
 #include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Reflect/Shader/ShaderOptionGroup.h>
@@ -69,7 +71,7 @@ namespace AZ
 
                 ShaderVariantInfo variantInfo{
                     !shaderVariant.UseKeyFallback(),
-                    m_shader->AcquirePipelineState(pipelineStateDescriptor)
+                    m_shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor)
                 };
                 m_shaderVariant.push_back(AZStd::move(variantInfo));
             }
@@ -150,6 +152,12 @@ namespace AZ
                 UpdateCurrentShaderVariant();
             }
 
+            if (m_needToUpdateLut)
+            {
+                RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(
+                    m_shaderVariant[m_currentShaderVariantIndex].m_pipelineState);
+            }
+
             if (m_shaderResourceGroup != nullptr)
             {
                 m_shaderResourceGroup->SetImageView(m_shaderInputBlendedLutImageIndex, m_blendedLut.m_lutImageView.get());
@@ -203,6 +211,11 @@ namespace AZ
 
             BindPassSrg(context, m_shaderResourceGroup);
             m_shaderResourceGroup->Compile();
+        }
+
+        void BlendColorGradingLutsPass::RequestPipelineStates()
+        {
+            // CompileResources() requests it, as this pass rarely has something to do.
         }
 
         void BlendColorGradingLutsPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)

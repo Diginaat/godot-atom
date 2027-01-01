@@ -55,6 +55,7 @@ namespace AZ
             // Pass behavior overrides...
             void InitializeInternal() override;
             void FrameBeginInternal(FramePrepareParams params) override;
+            void RequestPipelineStates() override;
 
             // Scope producer functions...
             void SetupFrameGraphDependencies(RHI::FrameGraphInterface frameGraph) override;

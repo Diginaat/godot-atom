@@ -152,7 +152,7 @@ namespace AZ
             m_descriptor.m_inputStreamLayout = inputStreamLayout;
         }
 
-        const RHI::PipelineState* PipelineStateForDraw::Finalize()
+        const RHI::PipelineState* PipelineStateForDraw::Finalize(bool isOnDemand)
         {
             if (m_dirty)
             {
@@ -167,7 +167,8 @@ namespace AZ
                         RHI::MergeStateInto(m_renderStatesOverlay, descriptor.m_renderStates);
                     }
 
-                    m_pipelineState = m_shader->AcquirePipelineState(descriptor);
+                    m_pipelineState =
+                        isOnDemand ? m_shader->AcquirePipelineStateOnDemand(descriptor) : m_shader->AcquirePipelineState(descriptor);
                 }
                 m_dirty = false;
             }

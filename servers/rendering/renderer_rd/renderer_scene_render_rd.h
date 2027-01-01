@@ -172,6 +172,9 @@ private:
 	bool volumetric_fog_filter_active = true;
 
 public:
+	// Set before creating a renderer that has its own version of most effects. Their pipelines are then only compiled when used.
+	static inline bool compile_effects_when_used = false;
+
 	static RendererSceneRenderRD *get_singleton() { return singleton; }
 
 	/* LIGHTING */

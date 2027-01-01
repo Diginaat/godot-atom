@@ -79,6 +79,9 @@ namespace AZ
             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
 
+            // Pass behavior overrides...
+            void RequestPipelineStates() override { }
+
             Ao::GtaoQualityLevel m_qualityLevel = Ao::GtaoQualityLevel::Medium;
             const AZ::Name m_qualityLevelShaderVariantOptionName{ "o_qualityLevel" };
             bool m_needToUpdateShaderVariant = true;

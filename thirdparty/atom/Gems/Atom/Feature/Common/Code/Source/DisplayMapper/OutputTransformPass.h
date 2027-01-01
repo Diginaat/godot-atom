@@ -58,6 +58,9 @@ namespace AZ
             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
 
             // Pass behavior overrides...
+            void RequestPipelineStates() override { }
+
+            // Pass behavior overrides...
             void FrameBeginInternal(FramePrepareParams params) override;
 
             void InitializeShaderVariant();

@@ -88,6 +88,8 @@ namespace AZ
             Data::Instance<RPI::Shader> m_closestHitShader;
             Data::Instance<RPI::Shader> m_closestHitProceduralShader;
             Data::Instance<RPI::Shader> m_intersectionShader;
+            // Only created when there is something to trace, as compiling it takes the driver seconds and most pipelines never trace.
+            RHI::RayTracingPipelineStateDescriptor m_rayTracingPipelineStateDescriptor;
             RHI::Ptr<RHI::RayTracingPipelineState> m_rayTracingPipelineState;
             RHI::ConstPtr<RHI::PipelineState> m_globalPipelineState;
             RHI::Ptr<RHI::RayTracingShaderTable> m_rayTracingShaderTable;

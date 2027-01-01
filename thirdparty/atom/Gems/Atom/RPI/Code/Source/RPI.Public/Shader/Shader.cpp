@@ -533,6 +533,11 @@ namespace AZ
             return m_asset->GetOutputContract(m_supervariantIndex);
         }
 
+        const RHI::PipelineState* Shader::AcquirePipelineStateOnDemand(const RHI::PipelineStateDescriptor& descriptor) const
+        {
+            return m_pipelineStateCache->AcquirePipelineStateOnDemand(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
+        }
+
         const RHI::PipelineState* Shader::AcquirePipelineState(const RHI::PipelineStateDescriptor& descriptor) const
         {
             return m_pipelineStateCache->AcquirePipelineState(m_pipelineLibraryHandle, descriptor, m_asset->GetName());

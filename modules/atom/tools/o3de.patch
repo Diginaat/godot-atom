@@ -11159,6 +11159,19 @@ index e84797e859..2878aa5d59 100644
  AZ_GFX_BOOL_PARAM(Enabled, m_enabled, false)
  AZ_GFX_ANY_PARAM_BOOL_OVERRIDE(bool, Enabled, m_enabled)
  
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RayTracing/RayTracingPass.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RayTracing/RayTracingPass.h
+index 465b8429e0..f9af2a63db 100644
+--- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RayTracing/RayTracingPass.h
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/RayTracing/RayTracingPass.h
+@@ -88,6 +88,8 @@ namespace AZ
+             Data::Instance<RPI::Shader> m_closestHitShader;
+             Data::Instance<RPI::Shader> m_closestHitProceduralShader;
+             Data::Instance<RPI::Shader> m_intersectionShader;
++            // Only created when there is something to trace, as compiling it takes the driver seconds and most pipelines never trace.
++            RHI::RayTracingPipelineStateDescriptor m_rayTracingPipelineStateDescriptor;
+             RHI::Ptr<RHI::RayTracingPipelineState> m_rayTracingPipelineState;
+             RHI::ConstPtr<RHI::PipelineState> m_globalPipelineState;
+             RHI::Ptr<RHI::RayTracingShaderTable> m_rayTracingShaderTable;
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/ReflectionProbe/ReflectionProbeFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/ReflectionProbe/ReflectionProbeFeatureProcessorInterface.h
 index 5b39c0cbae..cc719e4fbe 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/ReflectionProbe/ReflectionProbeFeatureProcessorInterface.h
@@ -11474,6 +11487,56 @@ index fb06c82f5b..c431b886d4 100644
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<SkyBoxFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<OcclusionCullingPlaneFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<RayTracingDebugFeatureProcessor>();
+diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.cpp
+index 8c820fdc6f..a0b4178eea 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.cpp
+@@ -8,7 +8,9 @@
+ 
+ #include <CoreLights/DepthExponentiationPass.h>
+ 
++#include <Atom/RHI/PipelineStateCache.h>
+ #include <Atom/RHI/PipelineStateDescriptor.h>
++#include <Atom/RHI/RHISystemInterface.h>
+ #include <Atom/RPI.Reflect/Shader/ShaderOptionGroup.h>
+ 
+ namespace AZ
+@@ -75,6 +77,12 @@ namespace AZ
+             Base::FrameBeginInternal(params);
+         }
+ 
++        void DepthExponentiationPass::RequestPipelineStates()
++        {
++            const uint32_t typeIndex = aznumeric_cast<uint32_t>(m_shadowmapType);
++            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(m_shaderVariant[typeIndex].m_pipelineState);
++        }
++
+         void DepthExponentiationPass::CompileResources(const RHI::FrameGraphCompileContext& context)
+         {
+             if (m_shaderVariantNeedsUpdate)
+@@ -111,7 +119,7 @@ namespace AZ
+                 shaderVariant.ConfigurePipelineState(pipelineStateDescriptor, shaderOption);
+ 
+                 ShaderVariantInfo variationInfo{!shaderVariant.UseKeyFallback(),
+-                    m_shader->AcquirePipelineState(pipelineStateDescriptor)
++                    m_shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor)
+                 };
+                 m_shaderVariant.push_back(AZStd::move(variationInfo));
+             }
+diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.h b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.h
+index 14cafaf810..35121ab31b 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DepthExponentiationPass.h
+@@ -53,6 +53,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override;
++
+ 
+             void InitializeShaderOption();
+             void SetShaderVariantKeyFallbackValue();
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
 index ed4f006353..349c9fd349 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
@@ -11794,6 +11857,20 @@ index 3daac109ba..80cebf6c56 100644
  
              [[maybe_unused]] bool setOk = m_shaderResourceGroup->SetConstant(m_constantDataIndex, constantData);
              AZ_Assert(setOk, "LightCullingTilePreparePass::SetConstantData() - could not set constant data");
+diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.h b/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.h
+index 2d046b9b01..e3d3fb13fa 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/LightCullingTilePreparePass.h
+@@ -58,6 +58,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             RHI::MultisampleState GetMultiSampleState();
+             AZ::Name GetMultiSampleName();
+ 
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp
 index 76f8fa6213..56fc86276a 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/QuadLightFeatureProcessor.cpp
@@ -12003,7 +12080,7 @@ index 0e80ca7042..35e865eaa4 100644
                  shaderOption.SetValue(m_toneMapperShaderVariantOptionName, AZ::Name("ToneMapperType::None"));
                  break;
 diff --git a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h
-index d2ac84a859..e2e3d3214f 100644
+index d2ac84a859..770734eef5 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/DisplayMapper/OutputTransformPass.h
 @@ -43,6 +43,7 @@ namespace AZ
@@ -12014,7 +12091,15 @@ index d2ac84a859..e2e3d3214f 100644
  
          protected:
              explicit OutputTransformPass(const RPI::PassDescriptor& descriptor);
-@@ -61,6 +62,7 @@ namespace AZ
+@@ -56,11 +57,15 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             // Pass behavior overrides...
+             void FrameBeginInternal(FramePrepareParams params) override;
  
              void InitializeShaderVariant();
              void UpdateCurrentShaderVariant();
@@ -12022,7 +12107,7 @@ index d2ac84a859..e2e3d3214f 100644
  
              const AZ::Name m_toneMapperShaderVariantOptionName;
              const AZ::Name m_transferFunctionShaderVariantOptionName;
-@@ -72,6 +74,19 @@ namespace AZ
+@@ -72,6 +77,19 @@ namespace AZ
              bool m_needToUpdateShaderVariant = false;
              RHI::ShaderInputConstantIndex m_shaderInputCinemaLimitsIndex;
              RHI::ShaderInputNameIndex m_exposureControlBufferInputIndex = "m_exposureControl";
@@ -14923,6 +15008,67 @@ index c9c6d92480..96d5f53c33 100644
  
              // Generate all getters and override setters.
              // Declare non-override setters, which will be defined in the .cpp
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.cpp b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.cpp
+index 6e71117270..fc8e9ba4cb 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.cpp
+@@ -10,6 +10,8 @@
+ #include <Atom/Feature/ACES/AcesDisplayMapperFeatureProcessor.h>
+ 
+ #include <Atom/RHI/FrameGraphAttachmentInterface.h>
++#include <Atom/RHI/PipelineStateCache.h>
++#include <Atom/RHI/RHISystemInterface.h>
+ #include <Atom/RPI.Public/RenderPipeline.h>
+ #include <Atom/RPI.Public/Scene.h>
+ #include <Atom/RPI.Reflect/Shader/ShaderOptionGroup.h>
+@@ -69,7 +71,7 @@ namespace AZ
+ 
+                 ShaderVariantInfo variantInfo{
+                     !shaderVariant.UseKeyFallback(),
+-                    m_shader->AcquirePipelineState(pipelineStateDescriptor)
++                    m_shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor)
+                 };
+                 m_shaderVariant.push_back(AZStd::move(variantInfo));
+             }
+@@ -150,6 +152,12 @@ namespace AZ
+                 UpdateCurrentShaderVariant();
+             }
+ 
++            if (m_needToUpdateLut)
++            {
++                RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(
++                    m_shaderVariant[m_currentShaderVariantIndex].m_pipelineState);
++            }
++
+             if (m_shaderResourceGroup != nullptr)
+             {
+                 m_shaderResourceGroup->SetImageView(m_shaderInputBlendedLutImageIndex, m_blendedLut.m_lutImageView.get());
+@@ -205,6 +213,11 @@ namespace AZ
+             m_shaderResourceGroup->Compile();
+         }
+ 
++        void BlendColorGradingLutsPass::RequestPipelineStates()
++        {
++            // CompileResources() requests it, as this pass rarely has something to do.
++        }
++
+         void BlendColorGradingLutsPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)
+         {
+             if (m_needToUpdateLut && m_blendedLut.m_lutImage && m_currentShaderVariantIndex <= LookModificationSettings::MaxBlendLuts)
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.h
+index 1d14dc2ab2..538c1d48bc 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BlendColorGradingLutsPass.h
+@@ -60,6 +60,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override;
++
+             void InitializeShaderVariant();
+             void UpdateCurrentShaderVariant();
+ 
 diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomBlurPass.cpp b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomBlurPass.cpp
 index 5065292951..ed0fa85cb7 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/BloomBlurPass.cpp
@@ -15069,6 +15215,76 @@ index e43b8ff22f..b7f872d5e1 100644
  
              float m_threshold = AZ::Render::Bloom::DefaultThreshold;
              float m_knee = AZ::Render::Bloom::DefaultKnee;
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldBokehBlurPass.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldBokehBlurPass.h
+index aaa05fa7be..c3dca49df4 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldBokehBlurPass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldBokehBlurPass.h
+@@ -62,6 +62,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             bool m_needToUpdateShaderVariant = true;
+ 
+             const AZ::Name m_optionName;
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldCompositePass.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldCompositePass.h
+index ec2f21ba54..aa15a48ced 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldCompositePass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/DepthOfFieldCompositePass.h
+@@ -45,6 +45,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             bool m_needToUpdateShaderVariant = true;
+ 
+             bool m_enabledDebugColoring = false;
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/GtaoPasses.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/GtaoPasses.h
+index 71db0a6f8d..230d9f0b97 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/GtaoPasses.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/GtaoPasses.h
+@@ -79,6 +79,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             Ao::GtaoQualityLevel m_qualityLevel = Ao::GtaoQualityLevel::Medium;
+             const AZ::Name m_qualityLevelShaderVariantOptionName{ "o_qualityLevel" };
+             bool m_needToUpdateShaderVariant = true;
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/LookModificationCompositePass.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/LookModificationCompositePass.h
+index 956aabde67..b036bb9192 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/LookModificationCompositePass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/LookModificationCompositePass.h
+@@ -77,6 +77,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             void UpdateExposureFeatureState();
+             void UpdateLookModificationFeatureState();
+ 
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/MotionBlurPass.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/MotionBlurPass.h
+index 2d3cbbd90c..a6036b268a 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/MotionBlurPass.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/MotionBlurPass.h
+@@ -46,6 +46,9 @@ namespace AZ
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+             void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
+ 
++            // Pass behavior overrides...
++            void RequestPipelineStates() override { }
++
+             MotionBlur::SampleQuality m_sampleQuality = MotionBlur::SampleQuality::High;
+             const AZ::Name m_sampleQualityShaderVariantOptionName{ "o_sampleQuality" };
+             bool m_needToUpdateShaderVariant = true;
 diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/NewDepthOfFieldPasses.cpp b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/NewDepthOfFieldPasses.cpp
 index af124e9b9c..c59d90d4c0 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/NewDepthOfFieldPasses.cpp
@@ -15137,6 +15353,59 @@ index 701e02fda5..0820c21aa8 100644
          };
  
  
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.cpp b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.cpp
+index db2d26db75..e4000657af 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.cpp
+@@ -9,6 +9,8 @@
+ #include <PostProcessing/PostProcessingShaderOptionBase.h>
+ #include <Atom/RPI.Public/RenderPipeline.h>
+ #include <Atom/RPI.Public/View.h>
++#include <Atom/RHI/PipelineStateCache.h>
++#include <Atom/RHI/RHISystemInterface.h>
+ 
+ namespace AZ
+ {
+@@ -36,7 +38,7 @@ namespace AZ
+ 
+             pipelineStateDescriptor.m_inputStreamLayout = inputStreamLayout;
+ 
+-            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineState(pipelineStateDescriptor);
++            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor);
+             m_shaderVariantTable[variationKey].m_isFullyBaked = !shaderVariant.UseKeyFallback();
+         }
+ 
+@@ -50,7 +52,7 @@ namespace AZ
+             auto shaderVariant = shader->GetVariant(shaderOption.GetShaderVariantId());
+             shaderVariant.ConfigurePipelineState(pipelineStateDescriptor, shaderOption);
+ 
+-            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineState(pipelineStateDescriptor);
++            m_shaderVariantTable[variationKey].m_pipelineState = shader->AcquirePipelineStateOnDemand(pipelineStateDescriptor);
+             m_shaderVariantTable[variationKey].m_isFullyBaked = !shaderVariant.UseKeyFallback();
+         }
+ 
+@@ -60,6 +62,8 @@ namespace AZ
+             auto shaderVariant = GetShaderVariant(m_currentShaderVariantKeyValue);
+             AZ_Assert(shaderVariant != nullptr, "Couldn't get a shader variation using the shader variant key[0x%llx].", m_currentShaderVariantKeyValue);
+ 
++            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(shaderVariant->m_pipelineState);
++
+             if (!shaderVariant->m_isFullyBaked)
+             {
+                 m_currentShaderVariantKeyFallbackValue = shaderOption.GetShaderVariantKeyFallbackValue();
+diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.h b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.h
+index 5b8bc65a84..3b96e16e26 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.h
++++ b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/PostProcessingShaderOptionBase.h
+@@ -20,6 +20,8 @@ namespace AZ
+     namespace Render
+     {
+         //! This class provides common code to use shader option.
++        //! The PSOs are compiled when UpdateShaderVariant() chooses them, or in the background. Passes that use this class do not
++        //! need the PSO of their base class, so they override Pass::RequestPipelineStates().
+         class PostProcessingShaderOptionBase
+         {
+         public:
 diff --git a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/TaaPass.cpp b/Gems/Atom/Feature/Common/Code/Source/PostProcessing/TaaPass.cpp
 index eaad1914b6..fdbd99401f 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/PostProcessing/TaaPass.cpp
@@ -15151,6 +15420,53 @@ index eaad1914b6..fdbd99401f 100644
          cb.m_weights1 = { m_filterWeights[0], m_filterWeights[1], m_filterWeights[2], m_filterWeights[3] };
          cb.m_weights2 = { m_filterWeights[4], m_filterWeights[5], m_filterWeights[6], m_filterWeights[7] };
          cb.m_weights3 = { m_filterWeights[8], 0.0f, 0.0f, 0.0f };
+diff --git a/Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingPass.cpp b/Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingPass.cpp
+index b869903c5c..3ff6db6c2f 100644
+--- a/Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingPass.cpp
++++ b/Gems/Atom/Feature/Common/Code/Source/RayTracing/RayTracingPass.cpp
+@@ -215,12 +215,11 @@ namespace AZ
+                 }
+             }
+ 
+-            // create the ray tracing pipeline state object
+-            m_rayTracingPipelineState = aznew RHI::RayTracingPipelineState;
+-            m_rayTracingPipelineState->Init(RHI::RHISystemInterface::Get()->GetRayTracingSupport(), descriptor);
++            // the ray tracing pipeline state object is created together with the shader table
++            m_rayTracingPipelineState = nullptr;
++            m_rayTracingPipelineStateDescriptor = AZStd::move(descriptor);
+ 
+-            // register the ray tracing and global pipeline state object with the dispatch-item
+-            m_dispatchRaysItem.SetRayTracingPipelineState(m_rayTracingPipelineState.get());
++            // register the global pipeline state object with the dispatch-item
+             m_dispatchRaysItem.SetPipelineState(m_globalPipelineState.get());
+ 
+             // make sure the shader table rebuilds if we're hotreloading
+@@ -495,6 +494,13 @@ namespace AZ
+ 
+                 if (rayTracingFeatureProcessor->HasGeometry())
+                 {
++                    if (!m_rayTracingPipelineState)
++                    {
++                        m_rayTracingPipelineState = aznew RHI::RayTracingPipelineState;
++                        m_rayTracingPipelineState->Init(
++                            RHI::RHISystemInterface::Get()->GetRayTracingSupport(), m_rayTracingPipelineStateDescriptor);
++                    }
++
+                     // build the ray tracing shader table descriptor
+                     descriptor->m_name = Name("RayTracingShaderTable");
+                     descriptor->m_rayTracingPipelineState = m_rayTracingPipelineState;
+@@ -516,7 +522,10 @@ namespace AZ
+                 m_rayTracingShaderTable->Build(descriptor);
+ 
+                 // register the shader-table with the dispatch item
+-                m_dispatchRaysItem.SetRayTracingPipelineState(m_rayTracingPipelineState.get());
++                if (m_rayTracingPipelineState)
++                {
++                    m_dispatchRaysItem.SetRayTracingPipelineState(m_rayTracingPipelineState.get());
++                }
+                 m_dispatchRaysItem.SetRayTracingShaderTable(m_rayTracingShaderTable.get());
+             }
+ 
 diff --git a/Gems/Atom/Feature/Common/Code/Source/ReflectionProbe/ReflectionProbe.cpp b/Gems/Atom/Feature/Common/Code/Source/ReflectionProbe/ReflectionProbe.cpp
 index b98a5488d2..e2a62d9fc1 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/ReflectionProbe/ReflectionProbe.cpp
@@ -17115,8 +17431,42 @@ index f2a6436d84..d8bfa3e97b 100644
          const DeviceDrawPacket* GetDeviceDrawPacket(int deviceIndex) const
          {
              AZ_Error(
+diff --git a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineState.h b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineState.h
+index 4bcad321af..2c95178524 100644
+--- a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineState.h
++++ b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineState.h
+@@ -10,10 +10,12 @@
+ #include <Atom/RHI/MultiDeviceObject.h>
+ #include <Atom/RHI/DevicePipelineState.h>
+ #include <Atom/RHI/PipelineStateDescriptor.h>
++#include <AzCore/std/parallel/atomic.h>
+ 
+ namespace AZ::RHI
+ {
+     class PipelineLibrary;
++    class PipelineStateCache;
+ 
+     //! PipelineState is a multi-device class (representing a DevicePipelineState on multiple devices).
+     //! It holds a map of device-specific DevicePipelineState objects, which can be addressed with a device index.
+@@ -50,11 +52,16 @@ namespace AZ::RHI
+         PipelineStateType GetType() const;
+ 
+     private:
++        friend class PipelineStateCache;
++
+         //! Pipeline states cannot be re-initialized, as they can be cached.
+         void Shutdown() override final;
+ 
+         bool ValidateNotInitialized() const;
+ 
+         PipelineStateType m_type = PipelineStateType::Count;
++
++        //! Set from PipelineStateCache::AcquirePipelineStateOnDemand() until the pipeline state is compiled.
++        AZStd::atomic_bool m_isOnDemand = { false };
+     };
+ } // namespace AZ::RHI
 diff --git a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
-index 48dcf41194..18a4598ea8 100644
+index 48dcf41194..a325ad7478 100644
 --- a/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
 +++ b/Gems/Atom/RHI/Code/Include/Atom/RHI/PipelineStateCache.h
 @@ -7,6 +7,10 @@
@@ -17130,7 +17480,7 @@ index 48dcf41194..18a4598ea8 100644
  #include <Atom/RHI/PipelineState.h>
  #include <Atom/RHI/PipelineLibrary.h>
  #include <Atom/RHI/ThreadLocalContext.h>
-@@ -178,6 +182,24 @@ namespace AZ::RHI
+@@ -178,6 +182,40 @@ namespace AZ::RHI
          const PipelineState* AcquirePipelineState(
              PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
  
@@ -17138,6 +17488,22 @@ index 48dcf41194..18a4598ea8 100644
 +        //! priority compile it, and the pipeline state can be acquired in one of the next frames.
 +        const PipelineState* AcquirePipelineStateInBackground(
 +            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
++
++        //! The same as AcquirePipelineState(), for a pipeline state that may never be used, such as the one of a pass that is switched
++        //! off. It is compiled by RequestPipelineState(), or by one thread with a low priority after the frames had nothing to compile
++        //! for a while. Without compiling in parallel it is compiled immediately.
++        const PipelineState* AcquirePipelineStateOnDemand(
++            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
++
++        //! Has to be called before a pipeline state of AcquirePipelineStateOnDemand() is used, in every frame that uses it. The pipeline
++        //! state is then ready when command lists are recorded. During recording, this returns after it is compiled.
++        void RequestPipelineState(const PipelineState* pipelineState)
++        {
++            if (pipelineState && pipelineState->m_isOnDemand)
++            {
++                CompileRequestedPipelineState(*pipelineState);
++            }
++        }
 +
 +        //! Lets the threads for AcquirePipelineStateInBackground() also compile the pipeline states of AcquirePipelineState(), all at the
 +        //! same time. It then returns before the pipeline state is compiled, as it already did for a second thread that asked for the
@@ -17155,7 +17521,7 @@ index 48dcf41194..18a4598ea8 100644
          //! This method merges the global pending cache into the global read-only cache and clears all thread-local caches.
          //! This reduces the total memory footprint of the caches and optimizes subsequent fetches. This method should be called
          //! once per frame.
-@@ -188,6 +210,26 @@ namespace AZ::RHI
+@@ -188,6 +226,32 @@ namespace AZ::RHI
  
          void ValidateCacheIntegrity() const;
  
@@ -17173,16 +17539,22 @@ index 48dcf41194..18a4598ea8 100644
 +            Ptr<PipelineState> m_pipelineState;
 +            AZ::Name m_name;
 +            AZStd::atomic_bool m_isDone = { false };
++            bool m_isForFrame = false; // The current frame waits for it. Guarded by m_backgroundMutex.
 +        };
 +
 +        void StartBackgroundThreads();
 +        void CompileInBackground();
 +        void Compile(BackgroundCompile& compile);
++        void CompileRequestedPipelineState(const PipelineState& pipelineState);
++        bool CanCompileOnDemand() const;
++
++        const PipelineState* AcquirePipelineStateInternal(
++            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name, bool isOnDemand);
 +
          struct GlobalLibraryEntry
          {
              // The global, read-only pipeline state set.
-@@ -197,6 +239,10 @@ namespace AZ::RHI
+@@ -197,6 +261,10 @@ namespace AZ::RHI
              PipelineStateSet m_pendingCache;
              AZStd::mutex m_pendingCacheMutex;
  
@@ -17193,7 +17565,17 @@ index 48dcf41194..18a4598ea8 100644
              // Tracks the number of pipeline states actively being compiled across all threads.
              AZStd::atomic_uint32_t m_pendingCompileCount = {0};
  
-@@ -261,6 +307,19 @@ namespace AZ::RHI
+@@ -237,7 +305,8 @@ namespace AZ::RHI
+             ThreadLibraryEntry& threadLibraryEntry,
+             const PipelineStateDescriptor& pipelineStateDescriptor,
+             PipelineStateHash pipelineStateHash,
+-            const AZ::Name& name);
++            const AZ::Name& name,
++            bool isOnDemand);
+ 
+         //! Resets the library without validating the handle or taking a lock.
+         void ResetLibraryImpl(PipelineLibraryHandle handle);
+@@ -261,6 +330,25 @@ namespace AZ::RHI
          /// to recycle slots in m_globalLibrarySet.
          AZStd::fixed_vector<PipelineLibraryHandle, LibraryCountMax> m_libraryFreeList;
  
@@ -17207,6 +17589,12 @@ index 48dcf41194..18a4598ea8 100644
 +        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_frameQueue;
 +        uint32_t m_frameCompileCount = 0; // Including those that a thread is busy with.
 +        AZStd::condition_variable m_frameCondition;
++
++        // Pipeline states that nobody requested yet, and the one of them that is being compiled. Guarded by m_backgroundMutex too.
++        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_onDemandQueue;
++        AZStd::shared_ptr<BackgroundCompile> m_onDemandCompile;
++        uint32_t m_idleFrameCount = 0; // Frames since something else had to be compiled.
++
 +        AZStd::atomic_bool m_isCompilingInParallel = { false };
 +        AZStd::atomic_bool m_isRecording = { false };
 +
@@ -17515,18 +17903,30 @@ index 922b72f7f6..3ae025a6dc 100644
  
          ResultCode resultCode{ ResultCode::Success };
 diff --git a/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp b/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
-index 58013ebdbb..1b479884b1 100644
+index 58013ebdbb..d1557d2103 100644
 --- a/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
 +++ b/Gems/Atom/RHI/Code/Source/RHI/PipelineStateCache.cpp
-@@ -10,6 +10,7 @@
+@@ -10,11 +10,19 @@
  #include <Atom/RHI/Factory.h>
  
  #include <AzCore/Debug/Profiler.h>
++#include <AzCore/std/algorithm.h>
 +#include <AzCore/std/smart_ptr/make_shared.h>
  #include <AzCore/std/sort.h>
  #include <AzCore/std/parallel/exponential_backoff.h>
  
-@@ -25,6 +26,111 @@ namespace AZ::RHI
+ namespace AZ::RHI
+ {
++    namespace
++    {
++        // So that the threads stay free for what a starting game or a new area needs.
++        constexpr uint32_t IdleFramesBeforeOnDemand = 60;
++    }
++
+     Ptr<PipelineStateCache> PipelineStateCache::Create(MultiDevice::DeviceMask deviceMask)
+     {
+         return aznew PipelineStateCache(deviceMask);
+@@ -25,6 +33,176 @@ namespace AZ::RHI
      {
      }
  
@@ -17537,6 +17937,7 @@ index 58013ebdbb..1b479884b1 100644
 +            m_stopBackgroundThreads = true;
 +            m_backgroundQueue.clear();
 +            m_frameQueue.clear();
++            m_onDemandQueue.clear();
 +        }
 +        m_backgroundCondition.notify_all();
 +        for (AZStd::thread& thread : m_backgroundThreads)
@@ -17564,26 +17965,48 @@ index 58013ebdbb..1b479884b1 100644
 +        while (true)
 +        {
 +            m_backgroundCondition.wait(
-+                lock, [this]() { return m_stopBackgroundThreads || !m_frameQueue.empty() || !m_backgroundQueue.empty(); });
++                lock,
++                [this]()
++                {
++                    return m_stopBackgroundThreads || !m_frameQueue.empty() || !m_backgroundQueue.empty() || CanCompileOnDemand();
++                });
 +            if (m_stopBackgroundThreads)
 +            {
 +                return;
 +            }
-+            const bool isForFrame = !m_frameQueue.empty();
-+            auto& queue = isForFrame ? m_frameQueue : m_backgroundQueue;
++            const bool isOnDemand = m_frameQueue.empty() && m_backgroundQueue.empty();
++            auto& queue = isOnDemand ? m_onDemandQueue : (m_frameQueue.empty() ? m_backgroundQueue : m_frameQueue);
 +            AZStd::shared_ptr<BackgroundCompile> compile = AZStd::move(queue.front());
 +            queue.pop_front();
++            if (isOnDemand)
++            {
++                m_onDemandCompile = compile;
++            }
 +
 +            lock.unlock();
 +            Compile(*compile);
-+            compile.reset();
 +            lock.lock();
 +
-+            if (isForFrame && --m_frameCompileCount == 0)
++            if (isOnDemand)
++            {
++                m_onDemandCompile.reset();
++            }
++            if (compile->m_isForFrame)
++            {
++                --m_frameCompileCount;
++            }
++            // A request during recording waits for one pipeline state, and a frame for all.
++            if (isOnDemand || m_frameCompileCount == 0)
 +            {
 +                m_frameCondition.notify_all();
 +            }
 +        }
++    }
++
++    bool PipelineStateCache::CanCompileOnDemand() const
++    {
++        // One at a time, as the game is running.
++        return !m_onDemandQueue.empty() && !m_onDemandCompile && m_idleFrameCount >= IdleFramesBeforeOnDemand;
 +    }
 +
 +    void PipelineStateCache::Compile(BackgroundCompile& compile)
@@ -17600,7 +18023,49 @@ index 58013ebdbb..1b479884b1 100644
 +            },
 +            compile.m_entry.m_pipelineStateDescriptorVariant);
 +        compile.m_pipelineState->SetName(compile.m_name);
++        compile.m_pipelineState->m_isOnDemand = false;
 +        compile.m_isDone = true;
++    }
++
++    void PipelineStateCache::CompileRequestedPipelineState(const PipelineState& pipelineState)
++    {
++        AZStd::unique_lock<AZStd::mutex> lock(m_backgroundMutex);
++        m_idleFrameCount = 0;
++        const auto found = AZStd::find_if(
++            m_onDemandQueue.begin(), m_onDemandQueue.end(),
++            [&pipelineState](const AZStd::shared_ptr<BackgroundCompile>& compile)
++            {
++                return compile->m_pipelineState.get() == &pipelineState;
++            });
++        if (found != m_onDemandQueue.end())
++        {
++            AZStd::shared_ptr<BackgroundCompile> compile = *found;
++            m_onDemandQueue.erase(found);
++            if (m_isRecording)
++            {
++                lock.unlock();
++                Compile(*compile);
++                lock.lock();
++                // Another thread can record the same pipeline state.
++                m_frameCondition.notify_all();
++                return;
++            }
++            compile->m_isForFrame = true;
++            ++m_frameCompileCount;
++            m_frameQueue.push_back(AZStd::move(compile));
++            m_backgroundCondition.notify_one();
++            return;
++        }
++
++        if (m_isRecording)
++        {
++            m_frameCondition.wait(lock, [&pipelineState]() { return !pipelineState.m_isOnDemand; });
++        }
++        else if (m_onDemandCompile && m_onDemandCompile->m_pipelineState.get() == &pipelineState && !m_onDemandCompile->m_isForFrame)
++        {
++            m_onDemandCompile->m_isForFrame = true;
++            ++m_frameCompileCount;
++        }
 +    }
 +
 +    void PipelineStateCache::SetCompilingInParallel(bool isEnabled)
@@ -17638,7 +18103,7 @@ index 58013ebdbb..1b479884b1 100644
      void PipelineStateCache::ValidateCacheIntegrity() const
      {
  #if defined(AZ_ENABLE_TRACING)
-@@ -160,6 +266,7 @@ namespace AZ::RHI
+@@ -160,6 +338,7 @@ namespace AZ::RHI
          libraryEntry.m_readOnlyCache.clear();
          libraryEntry.m_pendingCacheMutex.lock();
          libraryEntry.m_pendingCache.clear();
@@ -17646,15 +18111,22 @@ index 58013ebdbb..1b479884b1 100644
          libraryEntry.m_pendingCacheMutex.unlock();
      }
  
-@@ -225,6 +332,7 @@ namespace AZ::RHI
+@@ -225,6 +404,14 @@ namespace AZ::RHI
      void PipelineStateCache::Compact()
      {
          AZ_PROFILE_SCOPE(RHI, "PipelineStateCache: Compact");
 +        m_isRecording = false;
++        {
++            AZStd::lock_guard<AZStd::mutex> backgroundLock(m_backgroundMutex);
++            if (m_idleFrameCount < IdleFramesBeforeOnDemand && ++m_idleFrameCount == IdleFramesBeforeOnDemand)
++            {
++                m_backgroundCondition.notify_one();
++            }
++        }
          AZStd::unique_lock<AZStd::shared_mutex> lock(m_mutex);
  
          // Merge the pending cache into the read-only cache.
-@@ -233,6 +341,19 @@ namespace AZ::RHI
+@@ -233,6 +420,19 @@ namespace AZ::RHI
          {
              GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[i];
  
@@ -17674,7 +18146,38 @@ index 58013ebdbb..1b479884b1 100644
              // Skip inactive libraries and ones that didn't compile anything this cycle.
              if (m_globalLibraryActiveBits[i] && !globalLibraryEntry.m_pendingCache.empty())
              {
-@@ -352,6 +473,53 @@ namespace AZ::RHI
+@@ -291,6 +491,21 @@ namespace AZ::RHI
+ 
+     const PipelineState* PipelineStateCache::AcquirePipelineState(
+         PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name /*= AZ::Name()*/)
++    {
++        const PipelineState* pipelineState = AcquirePipelineStateInternal(handle, descriptor, name, false);
++        // It can be known already as one that is compiled on demand.
++        RequestPipelineState(pipelineState);
++        return pipelineState;
++    }
++
++    const PipelineState* PipelineStateCache::AcquirePipelineStateOnDemand(
++        PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name /*= AZ::Name()*/)
++    {
++        return AcquirePipelineStateInternal(handle, descriptor, name, true);
++    }
++
++    const PipelineState* PipelineStateCache::AcquirePipelineStateInternal(
++        PipelineLibraryHandle handle, const PipelineStateDescriptor& descriptor, const AZ::Name& name, bool isOnDemand)
+     {
+         if (handle.IsNull())
+         {
+@@ -341,7 +556,7 @@ namespace AZ::RHI
+                 }
+ 
+                 ConstPtr<PipelineState> pipelineState =
+-                    CompilePipelineState(globalLibraryEntry, threadLibraryEntry, descriptor, pipelineStateHash, name);
++                    CompilePipelineState(globalLibraryEntry, threadLibraryEntry, descriptor, pipelineStateHash, name, isOnDemand);
+ 
+                 [[maybe_unused]] bool success =
+                     InsertPipelineState(threadLocalCache, PipelineStateEntry(pipelineStateHash, pipelineState, descriptor));
+@@ -352,14 +567,66 @@ namespace AZ::RHI
          }
      }
  
@@ -17690,6 +18193,7 @@ index 58013ebdbb..1b479884b1 100644
 +        GlobalLibraryEntry& globalLibraryEntry = m_globalLibrarySet[handle.GetIndex()];
 +        if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_readOnlyCache, descriptor))
 +        {
++            RequestPipelineState(pipelineState);
 +            return pipelineState;
 +        }
 +
@@ -17698,6 +18202,7 @@ index 58013ebdbb..1b479884b1 100644
 +            AZStd::lock_guard<AZStd::mutex> pendingLock(globalLibraryEntry.m_pendingCacheMutex);
 +            if (const PipelineState* pipelineState = FindPipelineState(globalLibraryEntry.m_pendingCache, descriptor))
 +            {
++                RequestPipelineState(pipelineState);
 +                return pipelineState;
 +            }
 +            Ptr<PipelineState> pipelineState = aznew PipelineState;
@@ -17719,6 +18224,7 @@ index 58013ebdbb..1b479884b1 100644
 +            {
 +                StartBackgroundThreads();
 +            }
++            m_idleFrameCount = 0;
 +            m_backgroundQueue.push_back(AZStd::move(compile));
 +        }
 +        m_backgroundCondition.notify_one();
@@ -17728,11 +18234,29 @@ index 58013ebdbb..1b479884b1 100644
      ConstPtr<PipelineState> PipelineStateCache::CompilePipelineState(
          GlobalLibraryEntry& globalLibraryEntry,
          ThreadLibraryEntry& threadLibraryEntry,
-@@ -383,6 +551,23 @@ namespace AZ::RHI
+         const PipelineStateDescriptor& descriptor,
+         PipelineStateHash pipelineStateHash,
+-        const AZ::Name& name)
++        const AZ::Name& name,
++        bool isOnDemand)
+     {
+         Ptr<PipelineState> pipelineState;
++        isOnDemand = isOnDemand && m_isCompilingInParallel;
+ 
+         PipelineStateSet& pendingCache = globalLibraryEntry.m_pendingCache;
+ 
+@@ -377,12 +644,37 @@ namespace AZ::RHI
+             pipelineState = aznew PipelineState;
+ 
+             pipelineState->PreInitialize(m_deviceMask);
++            pipelineState->m_isOnDemand = isOnDemand;
+ 
+             [[maybe_unused]] bool success =
+                 InsertPipelineState(pendingCache, PipelineStateEntry(pipelineStateHash, pipelineState, descriptor));
              AZ_Assert(success, "PipelineStateEntry already exists in the pending cache.");
          }
  
-+        if (m_isCompilingInParallel && !m_isRecording)
++        if (isOnDemand || (m_isCompilingInParallel && !m_isRecording))
 +        {
 +            auto compile = AZStd::make_shared<BackgroundCompile>(
 +                PipelineStateEntry(pipelineStateHash, pipelineState, descriptor), pipelineState, name);
@@ -17742,8 +18266,15 @@ index 58013ebdbb..1b479884b1 100644
 +                {
 +                    StartBackgroundThreads();
 +                }
-+                m_frameQueue.push_back(AZStd::move(compile));
++                m_idleFrameCount = 0;
++                if (isOnDemand)
++                {
++                    m_onDemandQueue.push_back(AZStd::move(compile));
++                    return pipelineState;
++                }
++                compile->m_isForFrame = true;
 +                ++m_frameCompileCount;
++                m_frameQueue.push_back(AZStd::move(compile));
 +            }
 +            m_backgroundCondition.notify_one();
 +            return pipelineState;
@@ -18531,7 +19062,7 @@ index e16c1958bc..1723b261ba 100644
              Data::Instance<Material> m_material;
  
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
-index 499053221a..4e8f1acb52 100644
+index 499053221a..c5933a8482 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/ComputePass.h
 @@ -41,6 +41,9 @@ namespace AZ
@@ -18544,6 +19075,50 @@ index 499053221a..4e8f1acb52 100644
              //! Returns the shader resource group
              Data::Instance<ShaderResourceGroup> GetShaderResourceGroup() const;
  
+@@ -61,6 +64,7 @@ namespace AZ
+ 
+             // Pass behavior overrides...
+             void BuildInternal() override;
++            void RequestPipelineStates() override;
+ 
+             // Scope producer functions...
+             void CompileResources(const RHI::FrameGraphCompileContext& context) override;
+@@ -94,6 +98,8 @@ namespace AZ
+             void OnShaderVariantReinitialized(const ShaderVariant& shaderVariant) override;
+ 
+             void LoadShader(AZ::Name supervariant = AZ::Name(""));
++            void SetPipelineState(const RHI::PipelineStateDescriptorForDispatch& descriptor);
++            RHI::ConstPtr<RHI::PipelineState> m_pipelineState;
+             PassDescriptor m_passDescriptor;
+ 
+             // At the end of LoadShader(), this function is called. By default it executes
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/FullscreenTrianglePass.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/FullscreenTrianglePass.h
+index 55882ced1a..f63afdae49 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/FullscreenTrianglePass.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/FullscreenTrianglePass.h
+@@ -55,6 +55,7 @@ namespace AZ
+             // Pass behavior overrides...
+             void InitializeInternal() override;
+             void FrameBeginInternal(FramePrepareParams params) override;
++            void RequestPipelineStates() override;
+ 
+             // Scope producer functions...
+             void SetupFrameGraphDependencies(RHI::FrameGraphInterface frameGraph) override;
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/Pass.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/Pass.h
+index 567611ecbe..f12e9d4b3b 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/Pass.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/Pass.h
+@@ -418,6 +418,10 @@ namespace AZ
+             void FrameBegin(FramePrepareParams params);
+             virtual void FrameBeginInternal([[maybe_unused]] FramePrepareParams params) { }
+ 
++            // Called after FrameBeginInternal, so only while the pass is enabled. Passes that create pipeline states with
++            // AcquirePipelineStateOnDemand() request the one for this frame here, or in CompileResources() at the latest.
++            virtual void RequestPipelineStates() { }
++
+             // Called every frame after the frame has been rendered. Allows the pass
+             // to perform any post-frame cleanup, such as resetting per-frame state.            
+             void FrameEnd();
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
 index f74709cce5..f8a5c147ec 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Pass/PassAttachment.h
@@ -18589,6 +19164,20 @@ index 598e21bd6b..893b1b992a 100644
              // The device index the pass ran on during the last frame, necessary to read the queries.
              int m_lastDeviceIndex = RHI::MultiDevice::InvalidDeviceIndex;
  
+diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/PipelineState.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/PipelineState.h
+index a668a574e8..254436f4a8 100644
+--- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/PipelineState.h
++++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/PipelineState.h
+@@ -52,7 +52,8 @@ namespace AZ
+ 
+             //! Re-create the RHI::PipelineState for the input Scene.
+             //! The created RHI::PipelineState will be cached and can be acquired by using GetPipelineState()
+-            const RHI::PipelineState* Finalize();
++            //! With isOnDemand, RHI::PipelineStateCache::RequestPipelineState() has to be called before every use.
++            const RHI::PipelineState* Finalize(bool isOnDemand = false);
+ 
+             //! Get cached RHI::PipelineState.
+             //! It triggers an assert if the pipeline state is dirty.
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h
 index 8998e58a0d..4d9dd7f170 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Scene.h
@@ -18637,15 +19226,19 @@ index 8998e58a0d..4d9dd7f170 100644
  
          // --- Template functions ---
 diff --git a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h
-index 9d74213657..9fc6475086 100644
+index 9d74213657..c271cc59c3 100644
 --- a/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h
 +++ b/Gems/Atom/RPI/Code/Include/Atom/RPI.Public/Shader/Shader.h
-@@ -127,6 +127,9 @@ namespace AZ
+@@ -127,6 +127,13 @@ namespace AZ
              //! Acquires a pipeline state directly from a descriptor.
              const RHI::PipelineState* AcquirePipelineState(const RHI::PipelineStateDescriptor& descriptor) const;
  
 +            //! The same, but returns a null pointer while the pipeline state is being compiled in the background.
 +            const RHI::PipelineState* AcquirePipelineStateInBackground(const RHI::PipelineStateDescriptor& descriptor) const;
++
++            //! The same, for a pipeline state that may never be used. RHI::PipelineStateCache::RequestPipelineState() has to be called
++            //! before every use.
++            const RHI::PipelineState* AcquirePipelineStateOnDemand(const RHI::PipelineStateDescriptor& descriptor) const;
 +
              //! Finds and returns the shader resource group asset with the requested name. Returns an empty handle if no matching group was found.
              const RHI::Ptr<RHI::ShaderResourceGroupLayout>& FindShaderResourceGroupLayout(const Name& shaderResourceGroupName) const;
@@ -19441,10 +20034,51 @@ index 6ab23552a7..89232fda26 100644
                  iter = defaultUv;
              }
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp
-index bf8a70a2d6..3db7c86f37 100644
+index bf8a70a2d6..511c98bc10 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/ComputePass.cpp
-@@ -247,6 +247,20 @@ namespace AZ
+@@ -13,6 +13,8 @@
+ #include <Atom/RHI/Factory.h>
+ #include <Atom/RHI/FrameScheduler.h>
+ #include <Atom/RHI/DevicePipelineState.h>
++#include <Atom/RHI/PipelineStateCache.h>
++#include <Atom/RHI/RHISystemInterface.h>
+ 
+ #include <Atom/RPI.Reflect/Pass/ComputePassData.h>
+ #include <Atom/RPI.Reflect/Pass/PassTemplate.h>
+@@ -161,7 +163,7 @@ namespace AZ
+             ShaderOptionGroup options = m_shader->GetDefaultShaderOptions();
+             m_shader->GetDefaultVariant().ConfigurePipelineState(pipelineStateDescriptor, options);
+ 
+-            m_dispatchItem.SetPipelineState(m_shader->AcquirePipelineState(pipelineStateDescriptor));
++            SetPipelineState(pipelineStateDescriptor);
+             if (m_drawSrg && m_shader->GetDefaultVariant().UseKeyFallback())
+             {
+                 m_drawSrg->SetShaderVariantKeyFallbackValue(options.GetShaderVariantKeyFallbackValue());
+@@ -173,6 +175,22 @@ namespace AZ
+             ShaderReloadNotificationBus::Handler::BusConnect(passData->m_shaderReference.m_assetId);
+         }
+ 
++        void ComputePass::SetPipelineState(const RHI::PipelineStateDescriptorForDispatch& descriptor)
++        {
++            // Many passes are never enabled, or get other shader options before they are.
++            m_pipelineState = m_shader->AcquirePipelineStateOnDemand(descriptor);
++            m_dispatchItem.SetPipelineState(m_pipelineState.get());
++            if (GetPassState() == PassState::Rendering)
++            {
++                RequestPipelineStates();
++            }
++        }
++
++        void ComputePass::RequestPipelineStates()
++        {
++            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(m_pipelineState.get());
++        }
++
+         // Scope producer functions
+ 
+         void ComputePass::CompileResources(const RHI::FrameGraphCompileContext& context)
+@@ -247,6 +265,20 @@ namespace AZ
              commandList->Submit(m_dispatchItem.GetDeviceDispatchItem(context.GetDeviceIndex()));
          }
  
@@ -19465,6 +20099,61 @@ index bf8a70a2d6..3db7c86f37 100644
          void ComputePass::SetTargetThreadCounts(uint32_t targetThreadCountX, uint32_t targetThreadCountY, uint32_t targetThreadCountZ)
          {
              auto arguments{m_dispatchItem.GetArguments()};
+@@ -382,7 +414,7 @@ namespace AZ
+             RHI::PipelineStateDescriptorForDispatch pipelineStateDescriptor;
+             shaderVariant.ConfigurePipelineState(pipelineStateDescriptor, shaderVariantId);
+ 
+-            m_dispatchItem.SetPipelineState(m_shader->AcquirePipelineState(pipelineStateDescriptor));
++            SetPipelineState(pipelineStateDescriptor);
+             if (m_drawSrg && shaderVariant.UseKeyFallback())
+             {
+                 m_drawSrg->SetShaderVariantKeyFallbackValue(shaderVariantId.m_key);
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/FullscreenTrianglePass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/FullscreenTrianglePass.cpp
+index f77ee7827c..e691dd837e 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/FullscreenTrianglePass.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/FullscreenTrianglePass.cpp
+@@ -18,6 +18,8 @@
+ #include <Atom/RHI/Factory.h>
+ #include <Atom/RHI/FrameScheduler.h>
+ #include <Atom/RHI/DevicePipelineState.h>
++#include <Atom/RHI/PipelineStateCache.h>
++#include <Atom/RHI/RHISystemInterface.h>
+ 
+ #include <AzCore/Asset/AssetCommon.h>
+ #include <AzCore/Asset/AssetManagerBus.h>
+@@ -187,8 +189,19 @@ namespace AZ
+             m_geometryView.SetDrawArguments(RHI::DrawLinear(3, 0));
+ 
+             m_item.SetGeometryView(& m_geometryView);
+-            m_item.SetPipelineState(m_pipelineStateForDraw.Finalize());
++            // Many passes are never enabled, or get other shader options before they are.
++            const bool isOnDemand = true;
++            m_item.SetPipelineState(m_pipelineStateForDraw.Finalize(isOnDemand));
+             m_item.SetStencilRef(static_cast<uint8_t>(m_stencilRef));
++            if (GetPassState() == PassState::Rendering)
++            {
++                RequestPipelineStates();
++            }
++        }
++
++        void FullscreenTrianglePass::RequestPipelineStates()
++        {
++            RHI::RHISystemInterface::Get()->GetPipelineStateCache()->RequestPipelineState(m_pipelineStateForDraw.GetRHIPipelineState());
+         }
+ 
+         void FullscreenTrianglePass::UpdateShaderOptions(const ShaderOptionList& shaderOptions)
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Pass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Pass.cpp
+index 7851515233..3ba3906504 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Pass.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/Pass.cpp
+@@ -1501,6 +1501,7 @@ namespace AZ
+             // FrameBeginInternal needs to be the last function be called in FrameBegin because its implementation expects 
+             // all the attachments are imported to database (for example, ImageAttachmentPreview)
+             FrameBeginInternal(params);
++            RequestPipelineStates();
+             
+             // readback attachment with output state
+             UpdateReadbackAttachment(params, false);
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
 index c652ce07f3..bab748ddeb 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Pass/RenderPass.cpp
@@ -19499,6 +20188,29 @@ index c652ce07f3..bab748ddeb 100644
          }
  
          void RenderPass::BuildCommandList(const RHI::FrameGraphExecuteContext& context)
+diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/PipelineState.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/PipelineState.cpp
+index 554376ba29..26aefdbe73 100644
+--- a/Gems/Atom/RPI/Code/Source/RPI.Public/PipelineState.cpp
++++ b/Gems/Atom/RPI/Code/Source/RPI.Public/PipelineState.cpp
+@@ -152,7 +152,7 @@ namespace AZ
+             m_descriptor.m_inputStreamLayout = inputStreamLayout;
+         }
+ 
+-        const RHI::PipelineState* PipelineStateForDraw::Finalize()
++        const RHI::PipelineState* PipelineStateForDraw::Finalize(bool isOnDemand)
+         {
+             if (m_dirty)
+             {
+@@ -167,7 +167,8 @@ namespace AZ
+                         RHI::MergeStateInto(m_renderStatesOverlay, descriptor.m_renderStates);
+                     }
+ 
+-                    m_pipelineState = m_shader->AcquirePipelineState(descriptor);
++                    m_pipelineState =
++                        isOnDemand ? m_shader->AcquirePipelineStateOnDemand(descriptor) : m_shader->AcquirePipelineState(descriptor);
+                 }
+                 m_dirty = false;
+             }
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
 index c54f2d4557..8b90ac008b 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Scene.cpp
@@ -19638,10 +20350,20 @@ index c54f2d4557..8b90ac008b 100644
          }
  
 diff --git a/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp b/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp
-index 1d6f82b3ec..2f1a6740cc 100644
+index 1d6f82b3ec..6ebb5c0823 100644
 --- a/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp
 +++ b/Gems/Atom/RPI/Code/Source/RPI.Public/Shader/Shader.cpp
-@@ -538,6 +538,11 @@ namespace AZ
+@@ -533,11 +533,21 @@ namespace AZ
+             return m_asset->GetOutputContract(m_supervariantIndex);
+         }
+ 
++        const RHI::PipelineState* Shader::AcquirePipelineStateOnDemand(const RHI::PipelineStateDescriptor& descriptor) const
++        {
++            return m_pipelineStateCache->AcquirePipelineStateOnDemand(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
++        }
++
+         const RHI::PipelineState* Shader::AcquirePipelineState(const RHI::PipelineStateDescriptor& descriptor) const
+         {
              return m_pipelineStateCache->AcquirePipelineState(m_pipelineLibraryHandle, descriptor, m_asset->GetName());
          }
  

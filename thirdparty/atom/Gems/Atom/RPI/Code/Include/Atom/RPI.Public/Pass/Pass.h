@@ -418,6 +418,10 @@ namespace AZ
             void FrameBegin(FramePrepareParams params);
             virtual void FrameBeginInternal([[maybe_unused]] FramePrepareParams params) { }
 
+            // Called after FrameBeginInternal, so only while the pass is enabled. Passes that create pipeline states with
+            // AcquirePipelineStateOnDemand() request the one for this frame here, or in CompileResources() at the latest.
+            virtual void RequestPipelineStates() { }
+
             // Called every frame after the frame has been rendered. Allows the pass
             // to perform any post-frame cleanup, such as resetting per-frame state.            
             void FrameEnd();

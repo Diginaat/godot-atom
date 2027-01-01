@@ -1813,6 +1813,7 @@ void RendererSceneRenderRD::init() {
 	/* GI */
 
 	if (is_dynamic_gi_supported()) {
+		PipelineDeferredRD::CompileWhenUsed when_used(compile_effects_when_used);
 		gi.init(&sky);
 	}
 
@@ -1874,7 +1875,13 @@ void RendererSceneRenderRD::init() {
 		}
 	}
 
-	bokeh_dof = memnew(RendererRD::BokehDOF(!can_use_storage));
+	{
+		PipelineDeferredRD::CompileWhenUsed when_used(compile_effects_when_used);
+		bokeh_dof = memnew(RendererRD::BokehDOF(!can_use_storage));
+		if (can_use_storage) {
+			fsr = memnew(RendererRD::FSR);
+		}
+	}
 	copy_effects = memnew(RendererRD::CopyEffects(raster_effects));
 	debug_effects = memnew(RendererRD::DebugEffects);
 	luminance = memnew(RendererRD::Luminance(!can_use_storage));
@@ -1882,9 +1889,6 @@ void RendererSceneRenderRD::init() {
 	tone_mapper = memnew(RendererRD::ToneMapper(!can_use_storage));
 	if (can_use_vrs) {
 		vrs = memnew(RendererRD::VRS);
-	}
-	if (can_use_storage) {
-		fsr = memnew(RendererRD::FSR);
 	}
 #ifdef METAL_ENABLED
 	mfx_spatial = memnew(RendererRD::MFXSpatialEffect);

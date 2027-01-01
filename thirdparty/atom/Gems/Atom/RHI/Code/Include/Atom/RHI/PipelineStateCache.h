@@ -187,6 +187,22 @@ namespace AZ::RHI
         const PipelineState* AcquirePipelineStateInBackground(
             PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
 
+        //! The same as AcquirePipelineState(), for a pipeline state that may never be used, such as the one of a pass that is switched
+        //! off. It is compiled by RequestPipelineState(), or by one thread with a low priority after the frames had nothing to compile
+        //! for a while. Without compiling in parallel it is compiled immediately.
+        const PipelineState* AcquirePipelineStateOnDemand(
+            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name = AZ::Name());
+
+        //! Has to be called before a pipeline state of AcquirePipelineStateOnDemand() is used, in every frame that uses it. The pipeline
+        //! state is then ready when command lists are recorded. During recording, this returns after it is compiled.
+        void RequestPipelineState(const PipelineState* pipelineState)
+        {
+            if (pipelineState && pipelineState->m_isOnDemand)
+            {
+                CompileRequestedPipelineState(*pipelineState);
+            }
+        }
+
         //! Lets the threads for AcquirePipelineStateInBackground() also compile the pipeline states of AcquirePipelineState(), all at the
         //! same time. It then returns before the pipeline state is compiled, as it already did for a second thread that asked for the
         //! same one: only its pointer can be used until command lists are recorded. Off by default. The threads do not use pipeline libraries.
@@ -224,11 +240,17 @@ namespace AZ::RHI
             Ptr<PipelineState> m_pipelineState;
             AZ::Name m_name;
             AZStd::atomic_bool m_isDone = { false };
+            bool m_isForFrame = false; // The current frame waits for it. Guarded by m_backgroundMutex.
         };
 
         void StartBackgroundThreads();
         void CompileInBackground();
         void Compile(BackgroundCompile& compile);
+        void CompileRequestedPipelineState(const PipelineState& pipelineState);
+        bool CanCompileOnDemand() const;
+
+        const PipelineState* AcquirePipelineStateInternal(
+            PipelineLibraryHandle library, const PipelineStateDescriptor& descriptor, const AZ::Name& name, bool isOnDemand);
 
         struct GlobalLibraryEntry
         {
@@ -283,7 +305,8 @@ namespace AZ::RHI
             ThreadLibraryEntry& threadLibraryEntry,
             const PipelineStateDescriptor& pipelineStateDescriptor,
             PipelineStateHash pipelineStateHash,
-            const AZ::Name& name);
+            const AZ::Name& name,
+            bool isOnDemand);
 
         //! Resets the library without validating the handle or taking a lock.
         void ResetLibraryImpl(PipelineLibraryHandle handle);
@@ -317,6 +340,12 @@ namespace AZ::RHI
         AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_frameQueue;
         uint32_t m_frameCompileCount = 0; // Including those that a thread is busy with.
         AZStd::condition_variable m_frameCondition;
+
+        // Pipeline states that nobody requested yet, and the one of them that is being compiled. Guarded by m_backgroundMutex too.
+        AZStd::deque<AZStd::shared_ptr<BackgroundCompile>> m_onDemandQueue;
+        AZStd::shared_ptr<BackgroundCompile> m_onDemandCompile;
+        uint32_t m_idleFrameCount = 0; // Frames since something else had to be compiled.
+
         AZStd::atomic_bool m_isCompilingInParallel = { false };
         AZStd::atomic_bool m_isRecording = { false };
 
