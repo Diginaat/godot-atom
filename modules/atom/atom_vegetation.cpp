@@ -102,24 +102,34 @@ void AtomVegetation::Task::run() {
 			const float slope_x = is_first ? corner[1] - corner[0] : corner[points + 1] - corner[points];
 			const float slope_z = is_first ? corner[points] - corner[0] : corner[points + 1] - corner[1];
 			const float ground = is_first ? corner[0] + slope_x * right + slope_z * down : corner[points + 1] - slope_x * (1.0f - right) - slope_z * (1.0f - down);
-			if (Math::is_nan(ground) || ground < min_height || ground > max_height) {
+			if (Math::is_nan(ground)) {
 				continue;
 			}
 			const Vector3 normal = Vector3(-slope_x, spacing, -slope_z).normalized();
-			if (normal.y < min_up || normal.y > max_up) {
-				continue;
-			}
 			const float chance = random.get(0.0f, 1.0f);
-			if (!allowed_layers.is_empty()) {
+			bool is_allowed = !only_painted && ground >= min_height && ground <= max_height && normal.y >= min_up && normal.y <= max_up;
+			if (is_allowed && !allowed_layers.is_empty()) {
 				const uint8_t *point = mix + ((row + (down > 0.5f ? 1 : 0)) * points + column + (right > 0.5f ? 1 : 0)) * 3;
 				float amount = 0.0f;
 				for (const int layer : allowed_layers) {
 					amount += (point[0] == layer ? 255 - point[2] : 0) + (point[1] == layer ? point[2] : 0);
 				}
 				// Fewer plants where the ground changes into another layer.
-				if (chance * 255.0f >= amount) {
-					continue;
+				is_allowed = chance * 255.0f < amount;
+			}
+			if (!paint.is_empty()) {
+				const uint8_t *value = paint.ptr() + row * points + column;
+				const float painted = Math::lerp(Math::lerp(float(value[0]), float(value[1]), right), Math::lerp(float(value[points]), float(value[points + 1]), right), down) - AtomTerrainRegion::PLANTS_BY_RULES;
+				// Of its own, so that plants keep their places and sizes when something is painted elsewhere.
+				const float paint_chance = PlaceRandom(seed + 2, pattern_x, pattern_z).get(0.0f, 1.0f);
+				if (painted < 0.0f) {
+					is_allowed = is_allowed && paint_chance < 1.0f + painted / AtomTerrainRegion::PLANTS_BY_RULES;
+				} else if (painted > 0.0f) {
+					is_allowed = is_allowed || paint_chance < painted / (255 - AtomTerrainRegion::PLANTS_BY_RULES);
 				}
+			}
+			if (!is_allowed) {
+				continue;
 			}
 			Basis basis = Basis(Vector3(0, 1, 0), random.get(0.0f, float(Math::TAU)));
 			if (align_to_ground > 0.0f) {
@@ -179,31 +189,47 @@ void AtomVegetation::_connect_plants(bool p_connect) {
 void AtomVegetation::_set_data(const Ref<AtomTerrainData> &p_data) {
 	const Callable changed = callable_mp(this, &AtomVegetation::_plants_changed);
 	const Callable region_changed = callable_mp(this, &AtomVegetation::_region_changed);
+	const Callable painted = callable_mp(this, &AtomVegetation::_painted);
 	if (data.is_valid()) {
 		data->disconnect_changed(changed);
 		data->disconnect(SNAME("region_changed"), region_changed);
+		data->disconnect(SNAME("plants_changed"), painted);
 	}
 	data = p_data;
 	if (data.is_valid()) {
 		data->connect_changed(changed); // Another spacing or region size.
 		data->connect(SNAME("region_changed"), region_changed);
+		data->connect(SNAME("plants_changed"), painted);
 	}
 	plants_changed = true;
 }
 
-void AtomVegetation::_region_changed(const Vector2i &p_location, const Rect2i &p_points) {
+void AtomVegetation::_set_dirty(Field &r_field, const Vector2i &p_location, const Rect2i &p_points) {
 	const int region_size = data->get_region_size();
 	// The squares before these points use them too.
 	const Rect2i points = Rect2i(p_location * region_size + p_points.position, p_points.size).grow(1);
-	for (Field &field : fields) {
-		const int cell_points = region_size / field.cells_per_region;
-		const Vector2i last_point = points.get_end() - Vector2i(1, 1);
-		for (int z = _divide_down(points.position.y, cell_points); z <= _divide_down(last_point.y, cell_points); z++) {
-			for (int x = _divide_down(points.position.x, cell_points); x <= _divide_down(last_point.x, cell_points); x++) {
-				if (Cell *cell = field.cells.getptr(Vector2i(x, z))) {
-					cell->is_dirty = true;
-				}
+	const int cell_points = region_size / r_field.cells_per_region;
+	const Vector2i last_point = points.get_end() - Vector2i(1, 1);
+	for (int z = _divide_down(points.position.y, cell_points); z <= _divide_down(last_point.y, cell_points); z++) {
+		for (int x = _divide_down(points.position.x, cell_points); x <= _divide_down(last_point.x, cell_points); x++) {
+			if (Cell *cell = r_field.cells.getptr(Vector2i(x, z))) {
+				cell->is_dirty = true;
 			}
+		}
+	}
+}
+
+void AtomVegetation::_region_changed(const Vector2i &p_location, const Rect2i &p_points) {
+	for (Field &field : fields) {
+		_set_dirty(field, p_location, p_points);
+	}
+}
+
+void AtomVegetation::_painted(const StringName &p_paint_name, const Vector2i &p_location, const Rect2i &p_points) {
+	for (uint32_t i = 0; i < fields.size(); i++) {
+		const Ref<AtomPlant> plant = plants[i];
+		if (plant.is_valid() && plant->get_paint_name() == p_paint_name) {
+			_set_dirty(fields[i], p_location, p_points);
 		}
 	}
 }
@@ -284,6 +310,7 @@ AtomVegetation::Task *AtomVegetation::_create_task(int p_plant, const Vector2i &
 	task->step = 1.0 / Math::sqrt(double(plant->get_density()));
 	task->seed = hash_murmur3_one_32(uint32_t(p_plant), uint32_t(plant->get_seed()));
 	task->allowed_layers = plant->get_layers();
+	task->only_painted = plant->is_only_painted();
 	task->min_up = Math::cos(Math::deg_to_rad(plant->get_max_slope())) - 0.00001f;
 	task->max_up = Math::cos(Math::deg_to_rad(plant->get_min_slope())) + 0.00001f;
 	task->min_height = plant->get_min_height();
@@ -297,10 +324,16 @@ AtomVegetation::Task *AtomVegetation::_create_task(int p_plant, const Vector2i &
 	// A worker thread must not read the regions, as they can change.
 	const Vector2i location = Vector2i(_divide_down(p_cell.x, field.cells_per_region), _divide_down(p_cell.y, field.cells_per_region));
 	Ref<AtomTerrainRegion> regions[2][2];
+	Ref<Image> painted[2][2];
+	bool is_painted = false;
 	for (int z = 0; z < 2; z++) {
 		for (int x = 0; x < 2; x++) {
 			const Ref<AtomTerrainRegion> region = data->get_region(location + Vector2i(x, z));
 			regions[z][x] = region.is_valid() && region->has_size(region_size) ? region : Ref<AtomTerrainRegion>();
+			if (regions[z][x].is_valid() && !plant->get_paint_name().is_empty()) {
+				painted[z][x] = region->get_plant_image(plant->get_paint_name(), region_size);
+				is_painted = is_painted || painted[z][x].is_valid();
+			}
 		}
 	}
 	const Vector2i start = task->first_point - location * region_size;
@@ -308,6 +341,11 @@ AtomVegetation::Task *AtomVegetation::_create_task(int p_plant, const Vector2i &
 	task->layers.resize(task->points * task->points * 3);
 	float *heights = task->heights.ptrw();
 	uint8_t *layers = task->layers.ptrw();
+	uint8_t *paint = nullptr;
+	if (is_painted) {
+		task->paint.resize(task->points * task->points);
+		paint = task->paint.ptrw();
+	}
 	for (int z = 0; z < task->points; z++) {
 		for (int x = 0; x < task->points; x++) {
 			Vector2i point = start + Vector2i(x, z);
@@ -326,6 +364,10 @@ AtomVegetation::Task *AtomVegetation::_create_task(int p_plant, const Vector2i &
 			*layers++ = mix[0];
 			*layers++ = mix[1];
 			*layers++ = mix[2];
+			if (paint) {
+				const Ref<Image> &image = painted[beside_z][beside_x];
+				*paint++ = image.is_valid() ? image->ptr()[index] : AtomTerrainRegion::PLANTS_BY_RULES;
+			}
 		}
 	}
 	return task;

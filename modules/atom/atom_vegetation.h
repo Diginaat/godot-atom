@@ -52,6 +52,8 @@ class AtomVegetation : public Node3D {
 		float spacing = 1.0;
 		Vector<float> heights; // NaN in a hole.
 		Vector<uint8_t> layers; // The first one, the second one, how much there is of the second one.
+		Vector<uint8_t> paint; // See AtomTerrainRegion::PLANTS_BY_RULES. Empty when nothing is painted.
+		bool only_painted = false;
 
 		double cell_size = 0.0;
 		double step = 0.0; // The average distance between two plants.
@@ -107,7 +109,9 @@ class AtomVegetation : public Node3D {
 	void _plants_changed() { plants_changed = true; }
 	void _connect_plants(bool p_connect);
 	void _set_data(const Ref<AtomTerrainData> &p_data);
+	void _set_dirty(Field &r_field, const Vector2i &p_location, const Rect2i &p_points);
 	void _region_changed(const Vector2i &p_location, const Rect2i &p_points);
+	void _painted(const StringName &p_paint_name, const Vector2i &p_location, const Rect2i &p_points);
 
 	void _clear();
 	void _build_fields();

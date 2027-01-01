@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="AtomPlant" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="AtomPlant" inherits="Resource" api_type="core" experimental="The terrain and its plants can still change in ways that break saved terrains and scripts." xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		A kind of plant or stone for an [AtomVegetation].
 	</brief_description>
@@ -59,6 +59,12 @@
 		</member>
 		<member name="min_slope" type="float" setter="set_min_slope" getter="get_min_slope" default="0.0">
 			The least steep ground on which the plant grows, in degrees.
+		</member>
+		<member name="only_painted" type="bool" setter="set_only_painted" getter="is_only_painted" default="false">
+			If [code]true[/code], the plant only grows where it was painted, see [method AtomTerrainData.paint_plants]. The layers, heights and slopes are then not used.
+		</member>
+		<member name="paint_name" type="StringName" setter="set_paint_name" getter="get_paint_name" default="&amp;&quot;&quot;">
+			The name under which the ground remembers where this plant was painted, see [method AtomTerrainData.paint_plants]. Plants with the same name are painted together. The terrain tools of the editor fill it in when it is empty. With another name, the plant no longer follows what was painted before.
 		</member>
 		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
 			Another number gives another pattern.

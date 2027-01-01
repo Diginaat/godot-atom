@@ -57,6 +57,39 @@ void AtomTerrainRegion::set_color(const Ref<Texture2D> &p_color) {
 	emit_changed();
 }
 
+void AtomTerrainRegion::set_plants(const TypedDictionary<StringName, Image> &p_plants) {
+	plants.clear();
+	for (const KeyValue<Variant, Variant> &E : p_plants) {
+		const Ref<Image> image = E.value;
+		ERR_CONTINUE_MSG(image.is_null() || image->get_format() != Image::FORMAT_L8 || image->has_mipmaps(), "The plants of a terrain region need images in FORMAT_L8 without mipmaps.");
+		plants[E.key] = image;
+	}
+	emit_changed();
+}
+
+TypedDictionary<StringName, Image> AtomTerrainRegion::get_plants() const {
+	TypedDictionary<StringName, Image> result;
+	for (const KeyValue<StringName, Ref<Image>> &E : plants) {
+		result[E.key] = E.value;
+	}
+	return result;
+}
+
+Ref<Image> AtomTerrainRegion::get_plant_image(const StringName &p_paint_name, int p_size) const {
+	const Ref<Image> *image = plants.getptr(p_paint_name);
+	return image && (*image)->get_size() == Size2i(p_size, p_size) ? *image : Ref<Image>();
+}
+
+Ref<Image> AtomTerrainRegion::create_plant_image(const StringName &p_paint_name, int p_size) {
+	Ref<Image> image = get_plant_image(p_paint_name, p_size);
+	if (image.is_null()) {
+		image = Image::create_empty(p_size, p_size, false, Image::FORMAT_L8);
+		memset(image->ptrw(), PLANTS_BY_RULES, size_t(p_size) * p_size);
+		plants[p_paint_name] = image;
+	}
+	return image;
+}
+
 Vector2 AtomTerrainRegion::get_height_range() const {
 	float lowest = Math::INF;
 	float highest = -Math::INF;
@@ -85,11 +118,14 @@ void AtomTerrainRegion::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_layers"), &AtomTerrainRegion::get_layers);
 	ClassDB::bind_method(D_METHOD("set_color", "color"), &AtomTerrainRegion::set_color);
 	ClassDB::bind_method(D_METHOD("get_color"), &AtomTerrainRegion::get_color);
+	ClassDB::bind_method(D_METHOD("set_plants", "plants"), &AtomTerrainRegion::set_plants);
+	ClassDB::bind_method(D_METHOD("get_plants"), &AtomTerrainRegion::get_plants);
 	ClassDB::bind_method(D_METHOD("get_height_range"), &AtomTerrainRegion::get_height_range);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "heights", PROPERTY_HINT_RESOURCE_TYPE, "Image"), "set_heights", "get_heights");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "layers", PROPERTY_HINT_RESOURCE_TYPE, "Image"), "set_layers", "get_layers");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "color", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D"), "set_color", "get_color");
+	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "plants", PROPERTY_HINT_DICTIONARY_TYPE, vformat("%d/%d:;%d/%d:Image", Variant::STRING_NAME, PROPERTY_HINT_NONE, Variant::OBJECT, PROPERTY_HINT_RESOURCE_TYPE)), "set_plants", "get_plants");
 
 	BIND_ENUM_CONSTANT(FLAG_HOLE);
 }
@@ -98,12 +134,16 @@ Vector2i AtomTerrainData::_get_location(const Vector2i &p_point) const {
 	return Vector2i(_divide(p_point.x, region_size), _divide(p_point.y, region_size));
 }
 
+void AtomTerrainData::_set_unsaved(const Vector2i &p_location) {
+	unsaved_regions.insert(p_location);
+#ifdef TOOLS_ENABLED
+	set_edited(true); // As it has the list of all regions.
+#endif
+}
+
 void AtomTerrainData::_region_changed(const Vector2i &p_location, const Rect2i &p_points) {
 	if (!is_loading) {
-		unsaved_regions.insert(p_location);
-#ifdef TOOLS_ENABLED
-		set_edited(true); // As it has the list of all regions.
-#endif
+		_set_unsaved(p_location);
 	}
 	emit_signal(SNAME("region_changed"), p_location, p_points);
 }
@@ -619,6 +659,52 @@ void AtomTerrainData::apply_brush(Brush p_brush, const Vector3 &p_position, floa
 	}
 }
 
+void AtomTerrainData::paint_plants(const StringName &p_paint_name, const Vector3 &p_position, float p_radius, float p_strength, float p_amount) {
+	ERR_FAIL_COND_MSG(p_paint_name.is_empty(), "Only plants with a paint name can be painted.");
+	ERR_FAIL_COND(!p_position.is_finite() || !Math::is_finite(p_radius) || !Math::is_finite(p_strength) || !Math::is_finite(p_amount));
+	const float radius = MAX(p_radius / spacing, 0.5f);
+	const Vector2 center = Vector2(p_position.x, p_position.z) / spacing;
+	const Vector2i first = Vector2i(Math::ceil(center.x - radius), Math::ceil(center.y - radius));
+	const Vector2i last = Vector2i(Math::floor(center.x + radius), Math::floor(center.y + radius));
+	const Rect2i area = Rect2i(first, last - first + Vector2i(1, 1));
+	if (!area.has_area()) {
+		return;
+	}
+	constexpr int BY_RULES = AtomTerrainRegion::PLANTS_BY_RULES;
+	const float amount = CLAMP(p_amount, -1.0f, 1.0f);
+	const int target = Math::round(BY_RULES + amount * (amount < 0.0f ? BY_RULES : 255 - BY_RULES));
+
+	const Vector2i first_region = _get_location(first);
+	const Vector2i last_region = _get_location(last);
+	for (int region_z = first_region.y; region_z <= last_region.y; region_z++) {
+		for (int region_x = first_region.x; region_x <= last_region.x; region_x++) {
+			const Vector2i location = Vector2i(region_x, region_z);
+			const Ref<AtomTerrainRegion> region = get_region(location);
+			if (region.is_null() || (target == BY_RULES && region->get_plant_image(p_paint_name, region_size).is_null())) {
+				continue;
+			}
+			const Vector2i start = location * region_size;
+			const Rect2i part = Rect2i(first - start, area.size).intersection(Rect2i(0, 0, region_size, region_size));
+			const Ref<Image> image = region->create_plant_image(p_paint_name, region_size);
+			uint8_t *values = image->ptrw();
+			for (int z = part.position.y; z < part.get_end().y; z++) {
+				for (int x = part.position.x; x < part.get_end().x; x++) {
+					const float distance = Vector2(start + Vector2i(x, z)).distance_to(center) / radius;
+					if (distance > 1.0f) {
+						continue;
+					}
+					const float weight = CLAMP(p_strength * (1.0f - Math::smoothstep(0.0f, 1.0f, distance)), 0.0f, 1.0f);
+					const int step = Math::round(weight * 255.0f);
+					uint8_t &value = values[z * region_size + x];
+					value = target > value ? MIN(value + step, target) : MAX(value - step, target);
+				}
+			}
+			_set_unsaved(location);
+			emit_signal(SNAME("plants_changed"), p_paint_name, location, part);
+		}
+	}
+}
+
 float AtomTerrainData::get_height(const Vector3 &p_position) const {
 	const float x = p_position.x / spacing;
 	const float z = p_position.z / spacing;
@@ -719,6 +805,7 @@ void AtomTerrainData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_point_layers", "point", "first", "second", "amount"), &AtomTerrainData::set_point_layers);
 	ClassDB::bind_method(D_METHOD("set_point_hole", "point", "hole"), &AtomTerrainData::set_point_hole);
 	ClassDB::bind_method(D_METHOD("apply_brush", "brush", "position", "radius", "strength", "value"), &AtomTerrainData::apply_brush, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("paint_plants", "paint_name", "position", "radius", "strength", "amount"), &AtomTerrainData::paint_plants, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("get_height", "position"), &AtomTerrainData::get_height);
 	ClassDB::bind_method(D_METHOD("get_normal", "position"), &AtomTerrainData::get_normal);
 	ClassDB::bind_method(D_METHOD("get_height_range"), &AtomTerrainData::get_height_range);
@@ -740,4 +827,5 @@ void AtomTerrainData::_bind_methods() {
 	BIND_ENUM_CONSTANT(BRUSH_FILL_HOLE);
 
 	ADD_SIGNAL(MethodInfo("region_changed", PropertyInfo(Variant::VECTOR2I, "location"), PropertyInfo(Variant::RECT2I, "points")));
+	ADD_SIGNAL(MethodInfo("plants_changed", PropertyInfo(Variant::STRING_NAME, "paint_name"), PropertyInfo(Variant::VECTOR2I, "location"), PropertyInfo(Variant::RECT2I, "points")));
 }

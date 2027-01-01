@@ -40,20 +40,39 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/spin_box.h"
 
+static TypedDictionary<StringName, Image> _copy_plants(const Ref<AtomTerrainRegion> &p_region) {
+	TypedDictionary<StringName, Image> result;
+	for (const KeyValue<Variant, Variant> &E : p_region->get_plants()) {
+		result[E.key] = Ref<Image>(E.value)->duplicate();
+	}
+	return result;
+}
+
+// The one that is selected, or the one with the plants that are.
+AtomTerrain *AtomTerrainEditorPlugin::_find_terrain(Object *p_object) {
+	const AtomVegetation *vegetation = Object::cast_to<AtomVegetation>(p_object);
+	return Object::cast_to<AtomTerrain>(vegetation ? vegetation->get_parent() : p_object);
+}
+
 AtomTerrainEditorPlugin::Tool AtomTerrainEditorPlugin::_get_tool() const {
 	return Tool(tool_button->get_selected_id());
 }
 
 void AtomTerrainEditorPlugin::_tool_selected(int p_index) {
 	const Tool tool = _get_tool();
-	const bool has_brush = tool >= TOOL_RAISE && tool <= TOOL_FILL_HOLE;
-	const bool has_strength = has_brush && tool < TOOL_HOLE;
+	const bool has_brush = tool >= TOOL_RAISE && tool <= TOOL_RESET_PLANTS;
+	const bool has_strength = has_brush && tool != TOOL_HOLE && tool != TOOL_FILL_HOLE;
 	radius_label->set_visible(has_brush);
 	radius_box->set_visible(has_brush);
 	strength_label->set_visible(has_strength);
 	strength_box->set_visible(has_strength);
 	layer_label->set_visible(tool == TOOL_PAINT);
 	layer_button->set_visible(tool == TOOL_PAINT);
+	plant_label->set_visible(_is_plant_tool(tool));
+	plant_button->set_visible(_is_plant_tool(tool));
+	if (_is_plant_tool(tool)) {
+		_update_plants();
+	}
 	has_cursor = false;
 	update_overlays();
 }
@@ -77,6 +96,74 @@ void AtomTerrainEditorPlugin::_update_layers() {
 	if (layer_button->get_item_count() > 0) {
 		layer_button->select(CLAMP(selected, 0, layer_button->get_item_count() - 1));
 	}
+}
+
+void AtomTerrainEditorPlugin::_update_plants() {
+	const AtomTerrain *terrain = _get_terrain();
+	const Ref<AtomPlant> selected = _get_plant();
+	plant_button->clear();
+	if (!terrain) {
+		return;
+	}
+	for (int i = 0; i < terrain->get_child_count(); i++) {
+		const AtomVegetation *vegetation = Object::cast_to<AtomVegetation>(terrain->get_child(i));
+		if (!vegetation) {
+			continue;
+		}
+		const TypedArray<AtomPlant> plants = vegetation->get_plants();
+		for (int j = 0; j < plants.size(); j++) {
+			const Ref<AtomPlant> plant = plants[j];
+			if (plant.is_null()) {
+				continue;
+			}
+			String name = plant->get_paint_name();
+			if (name.is_empty()) {
+				name = plant->get_name();
+			}
+			if (name.is_empty() && plant->get_mesh().is_valid()) {
+				const Ref<Mesh> mesh = plant->get_mesh();
+				name = mesh->get_name().is_empty() && !mesh->is_built_in() ? mesh->get_path().get_file().get_basename() : mesh->get_name();
+			}
+			plant_button->add_item(name.is_empty() ? vformat(TTR("Plant %d"), j) : name);
+			plant_button->set_item_metadata(-1, plant);
+			if (plant == selected) {
+				plant_button->select(plant_button->get_item_count() - 1);
+			}
+		}
+	}
+}
+
+Ref<AtomPlant> AtomTerrainEditorPlugin::_get_plant() const {
+	return plant_button->get_selected() >= 0 ? Ref<AtomPlant>(plant_button->get_selected_metadata()) : Ref<AtomPlant>();
+}
+
+// Gives the plant a name that no other plant here has. Returns false when there is no plant.
+bool AtomTerrainEditorPlugin::_name_plant() {
+	const Ref<AtomPlant> plant = _get_plant();
+	if (plant.is_null()) {
+		return false;
+	}
+	if (!plant->get_paint_name().is_empty()) {
+		return true;
+	}
+	HashSet<StringName> used;
+	for (int i = 0; i < plant_button->get_item_count(); i++) {
+		used.insert(Ref<AtomPlant>(plant_button->get_item_metadata(i))->get_paint_name());
+	}
+	// Nor a name of plants that were there before.
+	for (const KeyValue<Vector2i, Ref<AtomTerrainRegion>> &E : _get_terrain()->get_data()->get_region_map()) {
+		for (const KeyValue<Variant, Variant> &F : E.value->get_plants()) {
+			used.insert(F.key);
+		}
+	}
+	const String base = plant_button->get_item_text(plant_button->get_selected());
+	String name = base;
+	for (int i = 2; used.has(name); i++) {
+		name = vformat("%s %d", base, i);
+	}
+	plant->set_paint_name(name);
+	named_plant = plant;
+	return true;
 }
 
 void AtomTerrainEditorPlugin::_move_cursor(Camera3D *p_camera, const Vector2 &p_position) {
@@ -117,7 +204,7 @@ void AtomTerrainEditorPlugin::_apply(float p_delta) {
 			const Vector2i location = Vector2i(x, z);
 			const Ref<AtomTerrainRegion> region = ground->get_region(location);
 			if (region.is_valid() && region->has_size(ground->get_region_size()) && !stroke.has(location)) {
-				stroke[location] = { region->get_heights()->duplicate(), region->get_layers()->duplicate() };
+				stroke[location] = { region->get_heights()->duplicate(), region->get_layers()->duplicate(), _copy_plants(region) };
 			}
 		}
 	}
@@ -146,6 +233,14 @@ void AtomTerrainEditorPlugin::_apply(float p_delta) {
 			const bool digs = (_get_tool() == TOOL_HOLE) != is_inverted;
 			ground->apply_brush(digs ? AtomTerrainData::BRUSH_HOLE : AtomTerrainData::BRUSH_FILL_HOLE, cursor, radius, 1.0f);
 		} break;
+		case TOOL_ADD_PLANTS:
+		case TOOL_REMOVE_PLANTS:
+		case TOOL_RESET_PLANTS: {
+			if (const Ref<AtomPlant> plant = _get_plant(); plant.is_valid()) {
+				const float amount = _get_tool() == TOOL_RESET_PLANTS ? 0.0f : ((_get_tool() == TOOL_ADD_PLANTS) != is_inverted ? 1.0f : -1.0f);
+				ground->paint_plants(plant->get_paint_name(), cursor, radius, part, amount);
+			}
+		} break;
 		default: {
 		} break;
 	}
@@ -157,20 +252,33 @@ void AtomTerrainEditorPlugin::_end_stroke() {
 	AtomTerrain *terrain = _get_terrain();
 	if (!terrain || terrain->get_data().is_null() || stroke.is_empty()) {
 		stroke.clear();
+		named_plant.unref();
 		return;
 	}
 	const Ref<AtomTerrainData> ground = terrain->get_data();
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Change Terrain"), UndoRedo::MERGE_DISABLE, terrain);
+	const bool has_plants = _is_plant_tool(_get_tool());
+	undo_redo->create_action(has_plants ? TTR("Paint Plants") : TTR("Change Terrain"), UndoRedo::MERGE_DISABLE, terrain);
+	if (named_plant.is_valid()) {
+		undo_redo->add_do_property(named_plant.ptr(), "paint_name", named_plant->get_paint_name());
+		undo_redo->add_undo_property(named_plant.ptr(), "paint_name", StringName());
+		named_plant->set_edited(true);
+		named_plant.unref();
+	}
 	for (const KeyValue<Vector2i, Before> &E : stroke) {
 		const Ref<AtomTerrainRegion> region = ground->get_region(E.key);
 		if (region.is_null()) {
 			continue;
 		}
-		undo_redo->add_do_property(region.ptr(), "heights", region->get_heights()->duplicate());
-		undo_redo->add_do_property(region.ptr(), "layers", region->get_layers()->duplicate());
-		undo_redo->add_undo_property(region.ptr(), "heights", E.value.heights);
-		undo_redo->add_undo_property(region.ptr(), "layers", E.value.layers);
+		if (has_plants) {
+			undo_redo->add_do_property(region.ptr(), "plants", _copy_plants(region));
+			undo_redo->add_undo_property(region.ptr(), "plants", E.value.plants);
+		} else {
+			undo_redo->add_do_property(region.ptr(), "heights", region->get_heights()->duplicate());
+			undo_redo->add_do_property(region.ptr(), "layers", region->get_layers()->duplicate());
+			undo_redo->add_undo_property(region.ptr(), "heights", E.value.heights);
+			undo_redo->add_undo_property(region.ptr(), "layers", E.value.layers);
+		}
 		region->set_edited(true);
 	}
 	ground->set_edited(true); // So that saving the scene also saves a terrain in a file of its own.
@@ -224,10 +332,11 @@ void AtomTerrainEditorPlugin::edit(Object *p_object) {
 	if (is_painting) {
 		_end_stroke();
 	}
-	const AtomTerrain *terrain = Object::cast_to<AtomTerrain>(p_object);
+	const AtomTerrain *terrain = _find_terrain(p_object);
 	terrain_id = terrain ? terrain->get_instance_id() : ObjectID();
 	has_cursor = false;
 	_update_layers();
+	_update_plants();
 }
 
 void AtomTerrainEditorPlugin::make_visible(bool p_visible) {
@@ -277,6 +386,12 @@ EditorPlugin::AfterGUIInput AtomTerrainEditorPlugin::forward_3d_gui_input(Camera
 		return AFTER_GUI_INPUT_STOP;
 	}
 	_update_layers(); // The materials can have changed.
+	if (_is_plant_tool(tool)) {
+		_update_plants();
+		if (_get_terrain()->get_data().is_null() || !_name_plant()) {
+			return AFTER_GUI_INPUT_STOP;
+		}
+	}
 	flatten_height = cursor.y;
 	is_painting = true;
 	set_process(true);
@@ -316,7 +431,7 @@ void AtomTerrainEditorPlugin::forward_3d_draw_over_viewport(Control *p_overlay) 
 		const float height = ground->get_height(point);
 		point.y = Math::is_nan(height) ? cursor.y : height;
 	}
-	const Color color = tool == TOOL_REMOVE_REGION || tool == TOOL_HOLE ? Color(1.0, 0.35, 0.3) : Color(1.0, 0.85, 0.3);
+	const Color color = tool == TOOL_REMOVE_REGION || tool == TOOL_HOLE || tool == TOOL_REMOVE_PLANTS ? Color(1.0, 0.35, 0.3) : Color(1.0, 0.85, 0.3);
 	for (uint32_t i = 0; i < outline.size(); i++) {
 		const Vector3 &from = outline[i];
 		const Vector3 &to = outline[(i + 1) % outline.size()];
@@ -330,7 +445,7 @@ AtomTerrainEditorPlugin::AtomTerrainEditorPlugin() {
 	toolbar = memnew(HBoxContainer);
 	tool_button = memnew(OptionButton);
 	tool_button->set_accessibility_name(TTRC("Terrain Tool"));
-	tool_button->add_item(TTRC("Terrain: Select"), TOOL_SELECT);
+	tool_button->add_item(TTRC("Terrain (Experimental): Select"), TOOL_SELECT);
 	tool_button->add_item(TTRC("Raise"), TOOL_RAISE);
 	tool_button->add_item(TTRC("Lower"), TOOL_LOWER);
 	tool_button->add_item(TTRC("Smooth"), TOOL_SMOOTH);
@@ -338,9 +453,12 @@ AtomTerrainEditorPlugin::AtomTerrainEditorPlugin() {
 	tool_button->add_item(TTRC("Paint Layer"), TOOL_PAINT);
 	tool_button->add_item(TTRC("Make Hole"), TOOL_HOLE);
 	tool_button->add_item(TTRC("Fill Hole"), TOOL_FILL_HOLE);
+	tool_button->add_item(TTRC("Add Plants"), TOOL_ADD_PLANTS);
+	tool_button->add_item(TTRC("Remove Plants"), TOOL_REMOVE_PLANTS);
+	tool_button->add_item(TTRC("Plants by Their Rules"), TOOL_RESET_PLANTS);
 	tool_button->add_item(TTRC("Add Region"), TOOL_ADD_REGION);
 	tool_button->add_item(TTRC("Remove Region"), TOOL_REMOVE_REGION);
-	tool_button->set_tooltip_text(TTRC("Hold Shift to do the opposite when raising, lowering, making or filling holes."));
+	tool_button->set_tooltip_text(TTRC("Hold Shift to do the opposite when raising, lowering, making or filling holes, and adding or removing plants."));
 	tool_button->connect(SceneStringName(item_selected), callable_mp(this, &AtomTerrainEditorPlugin::_tool_selected));
 	toolbar->add_child(tool_button);
 
@@ -366,6 +484,14 @@ AtomTerrainEditorPlugin::AtomTerrainEditorPlugin() {
 	layer_button = memnew(OptionButton);
 	layer_button->set_accessibility_name(TTRC("Layer"));
 	toolbar->add_child(layer_button);
+
+	plant_label = memnew(Label);
+	plant_label->set_text(TTRC("Plant"));
+	toolbar->add_child(plant_label);
+	plant_button = memnew(OptionButton);
+	plant_button->set_accessibility_name(TTRC("Plant"));
+	plant_button->set_tooltip_text(TTRC("The plants of every AtomVegetation below the terrain."));
+	toolbar->add_child(plant_button);
 
 	add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU, toolbar);
 	toolbar->hide();

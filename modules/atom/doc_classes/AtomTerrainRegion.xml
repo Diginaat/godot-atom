@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="AtomTerrainRegion" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="AtomTerrainRegion" inherits="Resource" api_type="core" experimental="The terrain and its plants can still change in ways that break saved terrains and scripts." xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
 		A square part of an [AtomTerrainData].
 	</brief_description>
@@ -26,6 +26,9 @@
 		</member>
 		<member name="layers" type="Image" setter="set_layers" getter="get_layers">
 			The layers of each point, as an image in [constant Image.FORMAT_RGBA8]. Red and green are the numbers of two layers in [member AtomTerrain.layers], blue is how much of the second one is visible, and alpha is a [enum Flag].
+		</member>
+		<member name="plants" type="Dictionary[StringName, Image]" setter="set_plants" getter="get_plants" default="{}">
+			Where plants were painted, by their [member AtomPlant.paint_name], as images in [constant Image.FORMAT_L8] with one pixel for each point. [code]128[/code] means as the rules of the plant say, [code]0[/code] no plants, and [code]255[/code] plants everywhere. A plant without an image grows by its rules. See [method AtomTerrainData.paint_plants].
 		</member>
 	</members>
 	<constants>

@@ -47,6 +47,8 @@ class AtomPlant : public Resource {
 	int seed = 0;
 	bool cast_shadow = true;
 
+	StringName paint_name;
+	bool only_painted = false;
 	PackedInt32Array layers;
 	float min_slope = 0.0;
 	float max_slope = 35.0;
@@ -83,6 +85,11 @@ public:
 	int get_seed() const { return seed; }
 	void set_cast_shadow(bool p_enabled);
 	bool is_casting_shadow() const { return cast_shadow; }
+	// For AtomTerrainData::paint_plants(). Plants with the same name are painted together.
+	void set_paint_name(const StringName &p_name);
+	StringName get_paint_name() const { return paint_name; }
+	void set_only_painted(bool p_enabled);
+	bool is_only_painted() const { return only_painted; }
 	void set_layers(const PackedInt32Array &p_layers);
 	PackedInt32Array get_layers() const { return layers; }
 	void set_min_slope(float p_degrees);

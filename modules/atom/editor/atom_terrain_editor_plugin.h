@@ -31,6 +31,7 @@
 #pragma once
 
 #include "../atom_terrain.h"
+#include "../atom_vegetation.h"
 
 #include "editor/plugins/editor_plugin.h"
 
@@ -53,6 +54,9 @@ class AtomTerrainEditorPlugin : public EditorPlugin {
 		TOOL_PAINT,
 		TOOL_HOLE,
 		TOOL_FILL_HOLE,
+		TOOL_ADD_PLANTS,
+		TOOL_REMOVE_PLANTS,
+		TOOL_RESET_PLANTS,
 		TOOL_ADD_REGION,
 		TOOL_REMOVE_REGION,
 	};
@@ -60,6 +64,7 @@ class AtomTerrainEditorPlugin : public EditorPlugin {
 	struct Before {
 		Ref<Image> heights;
 		Ref<Image> layers;
+		TypedDictionary<StringName, Image> plants;
 	};
 
 	ObjectID terrain_id;
@@ -72,6 +77,8 @@ class AtomTerrainEditorPlugin : public EditorPlugin {
 	SpinBox *strength_box = nullptr;
 	Label *layer_label = nullptr;
 	OptionButton *layer_button = nullptr;
+	Label *plant_label = nullptr;
+	OptionButton *plant_button = nullptr;
 
 	bool has_cursor = false;
 	Vector3 cursor;
@@ -79,11 +86,17 @@ class AtomTerrainEditorPlugin : public EditorPlugin {
 	bool is_inverted = false; // Shift: lower instead of raise, and so on.
 	float flatten_height = 0.0f;
 	HashMap<Vector2i, Before> stroke; // The regions that it changed, as they were.
+	Ref<AtomPlant> named_plant; // That got its paint name in this stroke.
 
 	AtomTerrain *_get_terrain() const { return ObjectDB::get_instance<AtomTerrain>(terrain_id); }
 	Tool _get_tool() const;
 	void _tool_selected(int p_index);
+	static bool _is_plant_tool(Tool p_tool) { return p_tool >= TOOL_ADD_PLANTS && p_tool <= TOOL_RESET_PLANTS; }
 	void _update_layers();
+	void _update_plants();
+	Ref<AtomPlant> _get_plant() const;
+	bool _name_plant();
+	static AtomTerrain *_find_terrain(Object *p_object);
 	void _move_cursor(Camera3D *p_camera, const Vector2 &p_position);
 	void _apply(float p_delta);
 	void _end_stroke();
@@ -94,7 +107,7 @@ protected:
 
 public:
 	virtual String get_plugin_name() const override { return "AtomTerrain"; }
-	virtual bool handles(Object *p_object) const override { return Object::cast_to<AtomTerrain>(p_object) != nullptr; }
+	virtual bool handles(Object *p_object) const override { return _find_terrain(p_object) != nullptr; }
 	virtual void edit(Object *p_object) override;
 	virtual void make_visible(bool p_visible) override;
 	virtual void save_external_data() override;

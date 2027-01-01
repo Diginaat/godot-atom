@@ -46,6 +46,7 @@ class AtomTerrainRegion : public Resource {
 	Ref<Image> heights;
 	Ref<Image> layers;
 	Ref<Texture2D> color;
+	HashMap<StringName, Ref<Image>> plants;
 
 protected:
 	static void _bind_methods();
@@ -65,6 +66,14 @@ public:
 	// Of the whole region. Null = the colors of the layers.
 	void set_color(const Ref<Texture2D> &p_color);
 	Ref<Texture2D> get_color() const { return color; }
+
+	// FORMAT_L8, by the paint name of an AtomPlant. Without an image they grow by their rules everywhere.
+	static constexpr int PLANTS_BY_RULES = 128; // Below it fewer, to none at 0. Above it also where the rules allow none, to everywhere at 255.
+	void set_plants(const TypedDictionary<StringName, Image> &p_plants);
+	TypedDictionary<StringName, Image> get_plants() const;
+	// Null when nothing is painted.
+	Ref<Image> get_plant_image(const StringName &p_paint_name, int p_size) const;
+	Ref<Image> create_plant_image(const StringName &p_paint_name, int p_size);
 
 	bool has_size(int p_size) const;
 	Vector2 get_height_range() const;
@@ -90,6 +99,7 @@ class AtomTerrainData : public Resource {
 
 	Vector2i _get_location(const Vector2i &p_point) const;
 	Vector2i _get_local(const Vector2i &p_point) const { return p_point - _get_location(p_point) * region_size; }
+	void _set_unsaved(const Vector2i &p_location);
 	void _region_changed(const Vector2i &p_location, const Rect2i &p_points);
 	void _changed_all();
 	void _region_resource_changed(const Vector2i &p_location);
@@ -159,6 +169,8 @@ public:
 
 	// Changes all points in a circle, the ones in the middle the most. Strength is in metres for raising and lowering, else from 0 to 1.
 	void apply_brush(Brush p_brush, const Vector3 &p_position, float p_radius, float p_strength, float p_value = 0.0f);
+	// The same for the plants with a paint name. Amount: -1 for none, 0 for what their rules say, 1 for everywhere.
+	void paint_plants(const StringName &p_paint_name, const Vector3 &p_position, float p_radius, float p_strength, float p_amount = 1.0f);
 
 	// On the triangles between the points.
 	float get_height(const Vector3 &p_position) const;

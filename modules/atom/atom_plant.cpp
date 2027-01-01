@@ -73,6 +73,16 @@ void AtomPlant::set_cast_shadow(bool p_enabled) {
 	emit_changed();
 }
 
+void AtomPlant::set_paint_name(const StringName &p_name) {
+	paint_name = p_name;
+	emit_changed();
+}
+
+void AtomPlant::set_only_painted(bool p_enabled) {
+	only_painted = p_enabled;
+	emit_changed();
+}
+
 void AtomPlant::set_layers(const PackedInt32Array &p_layers) {
 	layers = p_layers;
 	emit_changed();
@@ -156,6 +166,10 @@ void AtomPlant::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_seed"), &AtomPlant::get_seed);
 	ClassDB::bind_method(D_METHOD("set_cast_shadow", "enabled"), &AtomPlant::set_cast_shadow);
 	ClassDB::bind_method(D_METHOD("is_casting_shadow"), &AtomPlant::is_casting_shadow);
+	ClassDB::bind_method(D_METHOD("set_paint_name", "name"), &AtomPlant::set_paint_name);
+	ClassDB::bind_method(D_METHOD("get_paint_name"), &AtomPlant::get_paint_name);
+	ClassDB::bind_method(D_METHOD("set_only_painted", "enabled"), &AtomPlant::set_only_painted);
+	ClassDB::bind_method(D_METHOD("is_only_painted"), &AtomPlant::is_only_painted);
 	ClassDB::bind_method(D_METHOD("set_layers", "layers"), &AtomPlant::set_layers);
 	ClassDB::bind_method(D_METHOD("get_layers"), &AtomPlant::get_layers);
 	ClassDB::bind_method(D_METHOD("set_min_slope", "degrees"), &AtomPlant::set_min_slope);
@@ -192,6 +206,8 @@ void AtomPlant::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "cast_shadow"), "set_cast_shadow", "is_casting_shadow");
 	ADD_GROUP("Place", "");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "paint_name"), "set_paint_name", "get_paint_name");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "only_painted"), "set_only_painted", "is_only_painted");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "layers"), "set_layers", "get_layers");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "min_slope", PROPERTY_HINT_RANGE, "0,90,0.1,degrees"), "set_min_slope", "get_min_slope");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_slope", PROPERTY_HINT_RANGE, "0,90,0.1,degrees"), "set_max_slope", "get_max_slope");
