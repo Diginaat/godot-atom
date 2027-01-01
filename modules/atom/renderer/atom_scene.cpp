@@ -1509,14 +1509,16 @@ static void _store_transform(const Transform3D &p_transform, float *r_to) {
 	}
 }
 
+// For meshes, MultiMeshes and particles.
 static uint32_t _get_shadow_flags(const RendererSceneCull::Instance *p_instance) {
+	const uint32_t animated = static_cast<const RendererSceneCull::InstanceGeometryData *>(p_instance->base_data)->material_is_animated ? SPEED_ATOM_INSTANCE_ANIMATED : 0;
 	switch (p_instance->cast_shadows) {
 		case RSE::SHADOW_CASTING_SETTING_OFF:
 			return SPEED_ATOM_INSTANCE_NO_SHADOW;
 		case RSE::SHADOW_CASTING_SETTING_SHADOWS_ONLY:
-			return SPEED_ATOM_INSTANCE_SHADOW_ONLY;
+			return animated | SPEED_ATOM_INSTANCE_SHADOW_ONLY;
 		default:
-			return 0;
+			return animated;
 	}
 }
 

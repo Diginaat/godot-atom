@@ -2135,6 +2135,11 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
         }
         descriptor.m_layers = entry.layers;
         entry.handle = m_meshFp->AcquireMesh(descriptor);
+        if (entry.flags & SPEED_ATOM_INSTANCE_ANIMATED)
+        {
+            // Not in the descriptor, as that also makes it draw motion vectors.
+            m_meshFp->SetIsAlwaysDynamic(entry.handle, true);
+        }
         m_meshFp->SetLightingChannelMask(entry.handle, entry.layers);
         m_transformFp->SetHostInstanceDataForId(m_meshFp->GetObjectId(entry.handle), entry.shaderData);
         ApplyLods(entry, mesh->second);

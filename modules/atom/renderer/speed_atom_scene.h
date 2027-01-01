@@ -272,6 +272,7 @@ typedef struct SpeedAtomScenePose {
 /* Drawn as the copies of speed_atom_scene_instance_set_gpu_copies, so not at all until that is called. Cannot be mirrored or have a
  * pose. */
 #define SPEED_ATOM_INSTANCE_GPU_COPIES 0x4u
+#define SPEED_ATOM_INSTANCE_ANIMATED 0x8u /* its shaders move it or cut it out by the time, so its shadows cannot be kept */
 
 /* transform holds the rows of a 3x4 local-to-world matrix. Mirroring is supported, shear is dropped.
  * materials has one id per surface of the mesh (missing or 0 = default material). */
