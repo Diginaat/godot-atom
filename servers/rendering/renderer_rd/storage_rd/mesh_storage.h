@@ -261,6 +261,7 @@ private:
 		Vector<float> data_cache; //used if individual setting is used
 		Vector<float> cpu_buffer; // The last buffer that was set, see keep_multimesh_buffers. Unused with a data_cache.
 		uint64_t change_version = 0; // Increases with every change of the instances or the mesh.
+		uint64_t visible_changes = 0; // Those of `change_version` that only changed how many instances are shown.
 		bool *data_cache_dirty_regions = nullptr;
 		uint32_t data_cache_dirty_region_count = 0;
 		bool *previous_data_cache_dirty_regions = nullptr;
@@ -688,6 +689,8 @@ public:
 	// For renderers that need the instances on the CPU. Without it, buffers that were set at once are only on the GPU.
 	bool keep_multimesh_buffers = false;
 	uint64_t multimesh_get_change_version(RID p_multimesh) const;
+	// The same, but without the changes of the number of visible instances.
+	uint64_t multimesh_get_data_version(RID p_multimesh) const;
 	// The instances, `r_stride` floats apart. Null if none were set yet. Valid until the next change.
 	const float *multimesh_get_cpu_data(RID p_multimesh, uint32_t &r_stride) const;
 

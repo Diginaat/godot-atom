@@ -46,6 +46,10 @@ static constexpr uint32_t MAX_TASKS = 64;
 static constexpr int MAX_STARTED = 8;
 static constexpr int MAX_FINISHED = 6;
 static constexpr int MAX_FINISHED_PLANTS = 4096; // Or one square with more.
+// So many plants get or lose their objects in a frame, or one square with more. The others wait, unless that would leave a gap.
+static constexpr int MAX_CHANGED_PLANTS = 768;
+static constexpr uint32_t SIMPLE_TRIANGLES = 64; // Atom draws many copies of such a mesh as one object,
+static constexpr int SIMPLE_WORK = 32; // which costs about as much as this many plants.
 static constexpr int MAX_PER_CELL = 1 << 16;
 static constexpr float MIN_CELL_SIZE = 8.0f;
 // From this part of its distance on there are fewer and fewer plants of a kind.
@@ -268,10 +272,21 @@ void AtomVegetation::_free_cell(Cell &r_cell) {
 	r_cell.count = 0;
 }
 
-void AtomVegetation::_show(int p_plant, Cell &r_cell, bool p_pictures, int p_shown) {
+// How much it takes to show or hide a square, in plants.
+int AtomVegetation::_get_work(int p_plant, const Cell &p_cell, bool p_pictures) const {
+	return p_pictures || fields[p_plant].is_simple ? MIN(p_cell.count, SIMPLE_WORK) : p_cell.count;
+}
+
+void AtomVegetation::_show(int p_plant, Cell &r_cell, bool p_pictures, int p_shown, bool p_can_wait) {
 	Drawing &drawing = p_pictures ? r_cell.pictures : r_cell.meshes;
 	if (drawing.shown == p_shown) {
 		return;
+	}
+	if (p_shown == 0 || drawing.instance.is_null()) {
+		if (p_can_wait && changed_plants >= MAX_CHANGED_PLANTS) {
+			return;
+		}
+		changed_plants += _get_work(p_plant, r_cell, p_pictures);
 	}
 	if (p_shown == 0) {
 		_free_drawing(drawing);
@@ -348,6 +363,14 @@ void AtomVegetation::_build_fields() {
 			field.cells_per_region *= 2;
 		}
 		field.cell_size = region_width / field.cells_per_region;
+		if (plant->get_mesh().is_valid()) {
+			uint32_t corners = 0;
+			for (int j = 0; j < plant->get_mesh()->get_surface_count(); j++) {
+				const int indices = plant->get_mesh()->surface_get_array_index_len(j);
+				corners += indices > 0 ? indices : plant->get_mesh()->surface_get_array_len(j);
+			}
+			field.is_simple = corners <= SIMPLE_TRIANGLES * 3;
+		}
 		const bool has_pictures = _has_pictures(plant);
 		if (plant->get_mesh().is_valid() && (!has_pictures || plant->get_wind_bend() > 0.0f || plant->get_wind_flutter() > 0.0f || plant->get_ground_light() > 0.0f)) {
 			AtomWindMesh::Settings settings;
@@ -513,6 +536,7 @@ void AtomVegetation::_update_cells(bool p_wait) {
 		tasks.remove_at(i);
 	}
 
+	changed_plants = 0;
 	const Vector2 center = Vector2(view.x, view.z);
 	struct Wanted {
 		float distance;
@@ -569,7 +593,12 @@ void AtomVegetation::_update_cells(bool p_wait) {
 		for (KeyValue<Vector2i, Cell> &E : field.cells) {
 			const float cell_distance = get_distance(E.key);
 			const Vector2i location = Vector2i(_divide_down(E.key.x, field.cells_per_region), _divide_down(E.key.y, field.cells_per_region));
-			if (cell_distance > distance + size * 0.5f || data->get_region(location).is_null()) {
+			const bool is_ground_gone = data->get_region(location).is_null();
+			if (cell_distance > distance + size * 0.5f || is_ground_gone) {
+				if (!p_wait && !is_ground_gone && changed_plants >= MAX_CHANGED_PLANTS) {
+					continue;
+				}
+				changed_plants += (E.value.meshes.instance.is_valid() ? _get_work(i, E.value, false) : 0) + (E.value.pictures.instance.is_valid() ? _get_work(i, E.value, true) : 0);
 				_free_cell(E.value);
 				gone.push_back(E.key);
 				continue;
@@ -579,11 +608,13 @@ void AtomVegetation::_update_cells(bool p_wait) {
 				continue;
 			}
 			const int shown = get_number(cell, cell_distance);
-			_show(i, cell, false, !has_pictures || cell_distance < picture_distance ? shown : 0);
+			// A little earlier than needed, so that there is time to spread them over several frames. Atom does not draw them yet.
+			const float mesh_distance = cell_distance - size * (cell.meshes.instance.is_valid() ? 0.5f : 0.25f);
+			_show(i, cell, false, !has_pictures || mesh_distance < picture_distance ? shown : 0, !p_wait && !(has_pictures && cell_distance < picture_distance));
 			const Vector2 farthest = (center - (Vector2(E.key) + Vector2(0.5, 0.5)) * size).abs() + Vector2(0.5, 0.5) * size;
 			const float height = view.y - cell.origin.y;
 			const bool has_far_plants = farthest.length_squared() + height * height > picture_distance * picture_distance * AtomPlantPicture::START * AtomPlantPicture::START * 0.9f;
-			_show(i, cell, true, are_pictures_ready && has_far_plants ? shown : 0);
+			_show(i, cell, true, are_pictures_ready && has_far_plants ? shown : 0, !p_wait);
 			if (plant->get_collision_shape().is_valid()) {
 				// Never where some of the plants are left out.
 				const float reach = MIN(plant->get_collision_distance(), full_distance);

@@ -46,6 +46,7 @@
 #include <windows.h>
 
 #include <d3d12.h>
+#include <dxgi1_4.h>
 #include <wrl/client.h>
 
 #include "atom_gpu_timeline.h"
@@ -97,6 +98,7 @@ struct AtomBridgeData {
 	decltype(&speed_atom_scene_viewport_effect_values) viewport_effect_values = nullptr;
 	decltype(&speed_atom_scene_viewport_reserve_frame) viewport_reserve_frame = nullptr;
 	HashMap<void *, uint32_t> msaa_samples; // Of every viewport.
+	ComPtr<IDXGIAdapter3> adapter;
 
 	// For indirect light, see AtomLightImages::device.
 	RenderingDevice *light_device = nullptr;
@@ -363,6 +365,10 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 	const LUID luid = data.device->GetAdapterLuid();
 	data.luid.low = luid.LowPart;
 	data.luid.high = luid.HighPart;
+	ComPtr<IDXGIFactory4> factory;
+	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+		factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&data.adapter)); // Without it, the memory is never seen as low.
+	}
 
 	if (!data.load_symbol(data.use_device, "speed_atom_scene_use_device") ||
 			!data.load_symbol(data.create, "speed_atom_probe_create_ex") ||
@@ -440,6 +446,12 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 
 void AtomBridge::wait_idle() {
 	data->wait_idle();
+}
+
+bool AtomBridge::is_video_memory_low() const {
+	constexpr double LOW = 0.8;
+	DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+	return data->adapter && SUCCEEDED(data->adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) && info.CurrentUsage > info.Budget * LOW;
 }
 
 void *AtomBridge::get_instance() const {
@@ -1058,6 +1070,10 @@ Ref<AtomBridge> AtomBridge::create(const Size2i &p_viewport_size, const AtomCame
 }
 
 void AtomBridge::wait_idle() {}
+
+bool AtomBridge::is_video_memory_low() const {
+	return false;
+}
 
 void *AtomBridge::get_instance() const {
 	return nullptr;

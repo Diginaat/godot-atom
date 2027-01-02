@@ -100,6 +100,7 @@ class AtomVegetation : public Node3D {
 		HashMap<Vector2i, Cell> cells; // Also the ones without plants.
 		int cells_per_region = 1; // On each side.
 		float cell_size = 0.0;
+		bool is_simple = false; // The mesh has so few triangles that a whole square is drawn as one.
 		AtomWindMesh wind_mesh; // Not for plants with a ShaderMaterial or an AtomMaterial, and with pictures only when it is needed.
 		AtomPlantPicture picture; // Only for plants with a picture distance.
 	};
@@ -113,6 +114,7 @@ class AtomVegetation : public Node3D {
 	LocalVector<Task *> tasks;
 	Ref<AtomTerrainData> data; // That the fields are made from.
 	bool plants_changed = true;
+	int changed_plants = 0; // In this frame, see MAX_CHANGED_PLANTS.
 
 	AtomTerrain *_get_terrain() const { return Object::cast_to<AtomTerrain>(get_parent()); }
 	void _plants_changed() { plants_changed = true; }
@@ -129,7 +131,8 @@ class AtomVegetation : public Node3D {
 	void _finish_task(Task *p_task);
 	static void _free_drawing(Drawing &r_drawing);
 	void _free_cell(Cell &r_cell);
-	void _show(int p_plant, Cell &r_cell, bool p_pictures, int p_shown);
+	int _get_work(int p_plant, const Cell &p_cell, bool p_pictures) const;
+	void _show(int p_plant, Cell &r_cell, bool p_pictures, int p_shown, bool p_can_wait);
 	void _update_body(const Ref<AtomPlant> &p_plant, Cell &r_cell, bool p_needed);
 	void _update_visibility();
 	void _update_materials();

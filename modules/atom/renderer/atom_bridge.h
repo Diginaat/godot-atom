@@ -94,6 +94,9 @@ public:
 	// Hands everything Godot recorded to the GPU, and makes the next frame of Atom wait for it.
 	bool submit_textures();
 
+	// Little is left of the video memory that the system lets this program use.
+	bool is_video_memory_low() const;
+
 	void *get_instance() const;
 	void *get_symbol(const char *p_name) const;
 

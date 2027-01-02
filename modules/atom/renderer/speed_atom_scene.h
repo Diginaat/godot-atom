@@ -300,7 +300,7 @@ typedef struct SpeedAtomSceneCopies {
     uint32_t count;           /* 0..SPEED_ATOM_SCENE_MAX_COPIES */
     const float* transforms;
     uint32_t stride;          /* floats from one transform to the next; at least 12 */
-    uint32_t reserved;        /* 0 */
+    uint32_t unchanged;       /* so many at the start are the same as the last time, and the object too; 0 when not known */
     SpeedAtomSceneInstance object;
 } SpeedAtomSceneCopies;
 

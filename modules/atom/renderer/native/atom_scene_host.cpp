@@ -2420,7 +2420,7 @@ SpeedAtomStatus SceneHost::SetInstancePose(uint64_t id, const SpeedAtomScenePose
 SpeedAtomStatus SceneHost::SetCopies(uint64_t id, const SpeedAtomSceneCopies& copies)
 {
     const SpeedAtomSceneInstance& object = copies.object;
-    if (object.struct_size != sizeof(object) || copies.reserved != 0 || copies.count > SPEED_ATOM_SCENE_MAX_COPIES ||
+    if (object.struct_size != sizeof(object) || copies.count > SPEED_ATOM_SCENE_MAX_COPIES ||
         (copies.count > 0 && (!copies.transforms || copies.stride < 12)))
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid description of copies");
@@ -2435,6 +2435,10 @@ SpeedAtomStatus SceneHost::SetCopies(uint64_t id, const SpeedAtomSceneCopies& co
     }
 
     CopiesEntry& group = m_copies[id];
+    // Those that are there already, unless the mesh was replaced in the meantime.
+    const bool sameMesh = !group.copies.empty() && group.copies.front().mesh == object.mesh &&
+        group.copies.front().meshVersion == m_assets->meshes[object.mesh].version;
+    const uint32_t first = sameMesh ? AZStd::min(AZStd::min(copies.unchanged, copies.count), uint32_t(group.copies.size())) : 0;
     for (size_t i = copies.count; i < group.copies.size(); ++i)
     {
         m_meshFp->ReleaseMesh(group.copies[i].handle);
@@ -2442,7 +2446,7 @@ SpeedAtomStatus SceneHost::SetCopies(uint64_t id, const SpeedAtomSceneCopies& co
     group.copies.resize(copies.count);
 
     const AZStd::vector<uint64_t> materials(object.materials, object.materials + object.material_count);
-    for (uint32_t i = 0; i < copies.count; ++i)
+    for (uint32_t i = first; i < copies.count; ++i)
     {
         const float* local = copies.transforms + size_t(i) * copies.stride;
         float world[12];

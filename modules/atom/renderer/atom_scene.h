@@ -230,6 +230,10 @@ class AtomScene {
 		uint32_t flags = 0;
 		uint32_t shader_data = 0;
 		bool only_transform = false; // Nothing but the transform has to be sent when it moves.
+		// Only for a MultiMesh.
+		uint64_t data_version = 0;
+		Transform3D transform;
+		float range_end = 0.0f;
 	};
 
 	struct LightEntry {
@@ -274,6 +278,7 @@ class AtomScene {
 
 	struct MultiMeshState {
 		uint64_t version = 0; // Of what was sent last.
+		uint64_t data_version = 0; // The same, without how many instances are shown.
 		uint64_t last_change_frame = 0;
 		uint32_t changes = 0; // In a row.
 		bool moves = false;
@@ -369,6 +374,7 @@ class AtomScene {
 	uint64_t next_texture_id = 1;
 	bool has_new_host_textures = false; // Godot's work on them has not been submitted yet.
 	bool has_unused = false;
+	bool has_kept = false; // Unused, but still there for when it is shown again.
 	uint64_t last_cleanup_frame = 0;
 
 	static void _mesh_changed(Dependency::DependencyChangedNotification p_notification, DependencyTracker *p_tracker);
@@ -409,7 +415,7 @@ class AtomScene {
 	void _free_live_textures();
 	void _remove_texture(const TextureKey &p_key, uint64_t p_id);
 	void _update_billboards();
-	bool _send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object);
+	bool _send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object, bool p_same);
 	void _remove_instance(RID p_instance);
 	void _set_visible(RID p_instance, bool p_visible);
 	void _update_range_state(RID p_instance, const RendererSceneCull::Instance *p_source);
@@ -422,6 +428,7 @@ class AtomScene {
 	void _update_environment(const AtomEnvironment &p_environment);
 	void _update_color_correction(RID p_texture, bool p_1d);
 	void _remove_changed_textures();
+	bool _has_outdated() const;
 	void _remove_unused();
 	bool _select_world(World *p_world);
 	bool _find_world(RID p_scenario);

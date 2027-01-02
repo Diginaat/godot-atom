@@ -2281,6 +2281,12 @@ uint64_t MeshStorage::multimesh_get_change_version(RID p_multimesh) const {
 	return multimesh->change_version;
 }
 
+uint64_t MeshStorage::multimesh_get_data_version(RID p_multimesh) const {
+	const MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
+	ERR_FAIL_NULL_V(multimesh, 0);
+	return multimesh->change_version - multimesh->visible_changes;
+}
+
 const float *MeshStorage::multimesh_get_cpu_data(RID p_multimesh, uint32_t &r_stride) const {
 	const MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
 	ERR_FAIL_NULL_V(multimesh, nullptr);
@@ -2344,6 +2350,7 @@ void MeshStorage::_multimesh_set_visible_instances(RID p_multimesh, int p_visibl
 
 	multimesh->visible_instances = p_visible;
 	multimesh->change_version++;
+	multimesh->visible_changes++;
 
 	if (multimesh->indirect) { //we have to update the command buffer for the instance counts, in each stride this will be the second integer.
 		Mesh *mesh = mesh_owner.get_or_null(multimesh->mesh);

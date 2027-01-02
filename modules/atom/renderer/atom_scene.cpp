@@ -1531,7 +1531,8 @@ static uint32_t _get_instance_uniforms(const RendererSceneCull::Instance *p_inst
 	return MAX(p_instance->instance_uniforms.location(), 0); // -1 without any, or when there is no space left.
 }
 
-bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object) {
+// With p_same only the number of copies can be another one than the last time.
+bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSceneInstance &p_object, bool p_same) {
 	const MeshStorage *storage = MeshStorage::get_singleton();
 	if (storage->multimesh_uses_indirect(p_multimesh)) {
 		WARN_PRINT_ONCE("Atom cannot draw a MultiMesh that uses indirect rendering: its instances are only known to the GPU.");
@@ -1541,6 +1542,7 @@ bool AtomScene::_send_copies(RID p_instance, RID p_multimesh, const SpeedAtomSce
 	description.object = p_object;
 	description.transforms = storage->multimesh_get_cpu_data(p_multimesh, description.stride);
 	description.count = description.transforms ? storage->multimesh_get_instances_to_draw(p_multimesh) : 0;
+	description.unchanged = p_same ? description.count : 0;
 
 	LocalVector<float> transforms;
 	if (description.count > 0 && storage->multimesh_get_transform_format(p_multimesh) == RSE::MULTIMESH_TRANSFORM_2D) {
@@ -1855,10 +1857,13 @@ void AtomScene::_update_instance(RID p_instance) {
 	if (multimesh.is_valid()) {
 		// Also when it cannot be shown yet: it may get a mesh later.
 		const uint64_t version = MeshStorage::get_singleton()->multimesh_get_change_version(multimesh);
-		if (version != state.version) {
+		state.version = version;
+		// Showing more or fewer of them moves nothing.
+		const uint64_t data_version = MeshStorage::get_singleton()->multimesh_get_data_version(multimesh);
+		if (data_version != state.data_version) {
 			state.changes = known_multimesh && frame - state.last_change_frame <= MOVING_INTERVAL_FRAMES ? state.changes + 1 : 0;
 			state.moves = state.moves || state.changes >= MOVING_CHANGES;
-			state.version = version;
+			state.data_version = data_version;
 			state.last_change_frame = frame;
 		}
 		world->multimesh_instances[p_instance] = state;
@@ -1920,11 +1925,11 @@ void AtomScene::_update_instance(RID p_instance) {
 	_update_range_state(p_instance, instance);
 
 	const InstanceEntry *entry = world->instances.getptr(p_instance);
-	bool only_moved = entry && multimesh.is_null() && entry->mesh == mesh_rid && entry->lod_bias == instance->lod_bias && entry->bone_count == pose.bone_count && entry->shape_count == pose.shape_count && entry->layers == description.layers && entry->flags == description.flags && entry->shader_data == description.shader_data && entry->materials.size() == used_materials.size();
-	for (uint32_t i = 0; only_moved && i < used_materials.size(); i++) {
-		only_moved = entry->materials[i] == used_materials[i];
+	bool same_object = entry && entry->mesh == mesh_rid && entry->lod_bias == instance->lod_bias && entry->bone_count == pose.bone_count && entry->shape_count == pose.shape_count && entry->layers == description.layers && entry->flags == description.flags && entry->shader_data == description.shader_data && entry->materials.size() == used_materials.size();
+	for (uint32_t i = 0; same_object && i < used_materials.size(); i++) {
+		same_object = entry->materials[i] == used_materials[i];
 	}
-	if (only_moved) {
+	if (same_object && multimesh.is_null()) {
 		_check(api->instance_set_transform(api->instance, p_instance.get_id(), description.transform), "transform");
 		if (posed) {
 			_check(api->instance_set_pose(api->instance, p_instance.get_id(), &pose), "pose");
@@ -1942,7 +1947,8 @@ void AtomScene::_update_instance(RID p_instance) {
 	description.lod_bias = MAX(instance->lod_bias, 0.001f);
 	description.pose = posed ? &pose : nullptr;
 	description.range_end = multimesh.is_valid() ? AtomCopyRanges::get(multimesh) : 0.0f;
-	const bool sent = multimesh.is_valid() ? _send_copies(p_instance, multimesh, description) : _check(api->instance_set(api->instance, p_instance.get_id(), &description), "mesh instance");
+	const bool same_copies = same_object && entry->multimesh == multimesh && entry->data_version == state.data_version && entry->transform == instance->transform && entry->range_end == description.range_end;
+	const bool sent = multimesh.is_valid() ? _send_copies(p_instance, multimesh, description, same_copies) : _check(api->instance_set(api->instance, p_instance.get_id(), &description), "mesh instance");
 	if (!sent) {
 		_remove_instance(p_instance);
 		return;
@@ -1958,6 +1964,9 @@ void AtomScene::_update_instance(RID p_instance) {
 	stored.layers = description.layers;
 	stored.flags = description.flags;
 	stored.shader_data = description.shader_data;
+	stored.data_version = state.data_version;
+	stored.transform = instance->transform;
+	stored.range_end = description.range_end;
 	stored.only_transform = multimesh.is_null() && !posed && instance->skeleton.is_null() && instance->mesh_instance.is_null() && !placement.follows_camera();
 }
 
@@ -2809,7 +2818,29 @@ bool AtomScene::mirrors(RID p_scenario) const {
 	return false;
 }
 
+// Whether something that is only kept has to go: Godot has freed it, or its memory is needed.
+bool AtomScene::_has_outdated() const {
+	if (!has_kept) {
+		return false;
+	}
+	for (const KeyValue<RID, MeshEntry *> &E : meshes) {
+		if (!MeshStorage::get_singleton()->owns_mesh(E.key)) {
+			return true;
+		}
+	}
+	for (const KeyValue<RID, MaterialEntry> &E : materials) {
+		if (!MaterialStorage::get_singleton()->owns_material(E.key)) {
+			return true;
+		}
+	}
+	return bridge->is_video_memory_low();
+}
+
+// Meshes and materials stay as long as Godot has them, as making them again takes too long for one frame: in a large world the same
+// plants and houses come and go all the time.
 void AtomScene::_remove_unused() {
+	const bool can_keep = !bridge->is_video_memory_low();
+	has_kept = false;
 	HashSet<RID> used_meshes;
 	HashSet<RID> used_materials;
 	HashSet<TextureKey> used_textures;
@@ -2845,7 +2876,12 @@ void AtomScene::_remove_unused() {
 
 	LocalVector<RID> removed;
 	for (const KeyValue<RID, MeshEntry *> &E : meshes) {
-		if (!used_meshes.has(E.key)) {
+		if (used_meshes.has(E.key)) {
+			continue;
+		}
+		if (can_keep && !E.value->dirty && MeshStorage::get_singleton()->owns_mesh(E.key)) {
+			has_kept = true;
+		} else {
 			removed.push_back(E.key);
 		}
 	}
@@ -2858,8 +2894,15 @@ void AtomScene::_remove_unused() {
 	removed.clear();
 	for (const KeyValue<RID, MaterialEntry> &E : materials) {
 		if (!used_materials.has(E.key)) {
-			removed.push_back(E.key);
-			continue;
+			bool is_kept = can_keep && MaterialStorage::get_singleton()->owns_material(E.key);
+			for (const TextureKey &texture : E.value.textures) {
+				is_kept = is_kept && !live_textures.has(texture); // Those are drawn in every frame.
+			}
+			if (!is_kept) {
+				removed.push_back(E.key);
+				continue;
+			}
+			has_kept = true;
 		}
 		for (const TextureKey &texture : E.value.textures) {
 			used_textures.insert(texture);
@@ -3098,9 +3141,11 @@ bool AtomScene::sync(RID p_scenario, uint64_t p_viewer, const Transform3D &p_cam
 		world->probes->update(p_exposure, p_frame);
 	}
 
-	if (has_unused && p_frame - last_cleanup_frame >= CLEANUP_INTERVAL_FRAMES) {
+	if (p_frame - last_cleanup_frame >= CLEANUP_INTERVAL_FRAMES) {
 		last_cleanup_frame = p_frame;
-		_remove_unused();
+		if (has_unused || _has_outdated()) {
+			_remove_unused();
+		}
 	}
 	if (has_new_host_textures) {
 		has_new_host_textures = false;
