@@ -92,7 +92,7 @@ Terrain and plants are **experimental**: the terrain and its plants can still ch
 
 **Terrain (experimental).** Add an `AtomTerrain` node with a new `AtomTerrainData`. Choose the region size and the spacing first, as they cannot change once there are regions. Put
 materials in `layers`, then add regions, shape and paint them with the tools above the 3D view, or call `import_heights()` and `import_layer()` with images from another
-program. For a big world, set `region_folder`: every region gets its own file, and a game only keeps those within `streaming_distance` in memory. An export then needs Call `finish_loading()` behind a loading screen or after moving the camera far away: it waits until all ground and plants around the camera are there, so nothing appears while the player looks.
+program. For a big world, set `region_folder`: every region gets its own file, and a game only keeps those within `streaming_distance` in memory. Call `finish_loading()` behind a loading screen or after moving the camera far away: it waits until all ground and plants around the camera are there, so nothing appears while the player looks. An export then needs
 "Export all resources", as the files are found by name.
 
 **Plants (experimental).** Make an `AtomVegetation` a child of the terrain, with an `AtomPlant` for each kind: a mesh, how many per square meter, and on which layers, slopes and heights
