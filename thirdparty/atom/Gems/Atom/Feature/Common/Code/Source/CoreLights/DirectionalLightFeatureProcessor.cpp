@@ -26,6 +26,7 @@
 #include <AzCore/Math/MatrixUtils.h>
 #include <AzCore/Math/Obb.h>
 #include <PostProcessing/FastDepthAwareBlurPasses.h>
+#include <Shadows/ContactShadowPass.h>
 #include <Shadows/FullscreenShadowPass.h>
 
 namespace AZ
@@ -713,6 +714,13 @@ namespace AZ
             property.m_fullscreenBlurEnabled = enable;
         }
 
+        void DirectionalLightFeatureProcessor::SetContactShadow(LightHandle handle, float length, float thickness)
+        {
+            ShadowProperty& property = m_shadowProperties.GetData(handle.GetIndex());
+            property.m_contactShadowLength = length;
+            property.m_contactShadowThickness = thickness;
+        }
+
         void DirectionalLightFeatureProcessor::SetFullscreenBlurConstFalloff(LightHandle handle, float blurConstFalloff)
         {
             ShadowProperty& property = m_shadowProperties.GetData(handle.GetIndex());
@@ -818,6 +826,17 @@ namespace AZ
                     if (pipeline->GetDefaultView())
                     {
                         m_fullscreenShadowPasses.push_back(shadowPass);
+                    }
+                    return RPI::PassFilterExecutionFlow::ContinueVisitingPasses;
+                });
+
+            m_contactShadowPasses.clear();
+            RPI::PassFilter contactPassFilter = RPI::PassFilter::CreateWithTemplateName(Name("ContactShadowTemplate"), GetParentScene());
+            RPI::PassSystemInterface::Get()->ForEachPass(contactPassFilter, [this](RPI::Pass* pass) -> RPI::PassFilterExecutionFlow
+                {
+                    if (pass->GetRenderPipeline()->GetDefaultView())
+                    {
+                        m_contactShadowPasses.push_back(azrtti_cast<ContactShadowPass*>(pass));
                     }
                     return RPI::PassFilterExecutionFlow::ContinueVisitingPasses;
                 });
@@ -1922,6 +1941,10 @@ namespace AZ
             }
             if (!enabled) // otherwise it depends on the light, see SetFullscreenPassSettings
             {
+                for (ContactShadowPass* contactPass : m_contactShadowPasses)
+                {
+                    contactPass->SetEnabled(false);
+                }
                 for (RPI::ParentPass* blurPass : m_fullscreenShadowBlurPasses)
                 {
                     blurPass->SetEnabled(false);
@@ -1932,6 +1955,14 @@ namespace AZ
         void DirectionalLightFeatureProcessor::SetFullscreenPassSettings()
         {
             ShadowProperty& shadowProperty = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
+
+            const bool contactShadowEnabled = shadowProperty.m_contactShadowLength > 0.0f;
+            const Vector3 lightDirection = Vector3::CreateFromFloat3(m_lightData.GetData(m_shadowingLightHandle.GetIndex()).m_direction.data());
+            for (ContactShadowPass* contactPass : m_contactShadowPasses)
+            {
+                contactPass->SetEnabled(contactShadowEnabled);
+                contactPass->SetLight(lightDirection, shadowProperty.m_contactShadowLength, shadowProperty.m_contactShadowThickness);
+            }
 
             for (FullscreenShadowPass* shadowPass : m_fullscreenShadowPasses)
             {

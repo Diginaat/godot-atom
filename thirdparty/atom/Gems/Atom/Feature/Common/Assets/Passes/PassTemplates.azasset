@@ -253,6 +253,10 @@
                 "Path": "Passes/EsmShadowmaps.pass"
             },
             {
+                "Name": "ContactShadowTemplate",
+                "Path": "Passes/ContactShadow.pass"
+            },
+            {
                 "Name": "FullscreenShadowTemplate",
                 "Path": "Passes/FullscreenShadow.pass"
             },

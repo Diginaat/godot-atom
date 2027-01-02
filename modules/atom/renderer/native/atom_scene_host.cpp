@@ -2820,7 +2820,8 @@ SpeedAtomStatus SceneHost::SetLight(uint64_t id, const SpeedAtomSceneLight& ligh
         !AllFinite(light.cascade_ends, 4) || !AllFinite(&light.angular_diameter, 1) || !AllFinite(&light.shadow_bias, 1) ||
         !AllFinite(&light.shadow_normal_bias, 1) || !AllFinite(light.intensity, 3) || !AllFinite(light.position, 3) ||
         !AllFinite(light.direction, 3) || !AllFinite(&light.range, 1) || !AllFinite(&light.radius, 1) || !AllFinite(&light.cone_inner, 1) ||
-        !AllFinite(&light.cone_outer, 1) || !AllFinite(&light.shadow_distance, 1) || !AllFinite(&light.fog_energy, 1) || light.fog_energy < 0.0f)
+        !AllFinite(&light.cone_outer, 1) || !AllFinite(&light.shadow_distance, 1) || !AllFinite(&light.fog_energy, 1) || light.fog_energy < 0.0f ||
+        !AllFinite(&light.contact_shadow_length, 1) || !AllFinite(&light.contact_shadow_thickness, 1))
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid light description");
     }
@@ -2865,6 +2866,7 @@ SpeedAtomStatus SceneHost::SetLight(uint64_t id, const SpeedAtomSceneLight& ligh
         m_directionalFp->SetCascadeBlendingEnabled(entry.directional, (light.flags & SPEED_ATOM_LIGHT_BLEND_CASCADES) != 0);
         m_directionalFp->SetShadowBias(entry.directional, 0.0015f * light.shadow_bias);
         m_directionalFp->SetNormalShadowBias(entry.directional, 2.5f * light.shadow_normal_bias);
+        m_directionalFp->SetContactShadow(entry.directional, light.contact_shadow_length, light.contact_shadow_thickness);
         m_directionalFp->SetAngularDiameter(entry.directional, light.angular_diameter);
         m_directionalFp->SetLightingChannelMask(entry.directional, light.layers);
         m_directionalFp->SetAffectsGIFactor(entry.directional, light.fog_energy);

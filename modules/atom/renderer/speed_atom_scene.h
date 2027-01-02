@@ -347,6 +347,8 @@ typedef struct SpeedAtomSceneLight {
     float shadow_bias;        /* scale of the default biases; directional. 1 = default */
     float shadow_normal_bias;
     float fog_energy;         /* how much the light shows in volumetric fog; 1 = as bright as it is, 0 = not */
+    float contact_shadow_length;    /* pixels, 0..60; directional, with a shadow. 0 = none */
+    float contact_shadow_thickness; /* of what casts it, relative to its distance from the camera */
 } SpeedAtomSceneLight;
 
 /* A picture that is projected on what is inside a box. The axes of the box are those of the host: the picture lies on its x and z,

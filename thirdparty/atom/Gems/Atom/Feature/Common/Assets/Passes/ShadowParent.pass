@@ -84,7 +84,7 @@
                 {
                     "LocalSlot": "FullscreenShadow",
                     "AttachmentRef": {
-                        "Pass": "FullscreenShadowBlur",
+                        "Pass": "ContactShadowPass",
                         "Attachment": "Output"
                     }
                 }
@@ -224,8 +224,21 @@
                             }
                         }
                     ]
+                },
+                {
+                    "Name": "ContactShadowPass",
+                    "TemplateName": "ContactShadowTemplate",
+                    "Enabled": false, // DirectionalLightFeatureProcessor enables it
+                    "Connections": [
+                        {
+                            "LocalSlot": "Shadow",
+                            "AttachmentRef": {
+                                "Pass": "FullscreenShadowBlur",
+                                "Attachment": "Output"
+                            }
+                        }
+                    ]
                 }
-
             ]
         }
     }

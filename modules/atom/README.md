@@ -76,6 +76,12 @@ are saved in O3DE's format. New files with that extension get Godot's format, an
 
 **Decals** work with all their textures, fades, layers and the sorting offset. When the contents of a texture change, the decal changes with it.
 
+**Contact shadows:** the project setting `rendering/atom/contact_shadows` adds the small shadows that the shadow map of the sun misses: of
+grass, stones, and where an object touches the ground. It is off by default and costs 0.3 to 0.9 ms in 1920x1080 on an RTX 3060. The sun
+needs a shadow for it. `contact_shadow_length` is the longest shadow in pixels. `contact_shadow_thickness` is how thick objects are taken
+to be: higher fills holes in the shadows of large objects, but makes those of thin ones too wide. They only come from what is on the
+screen. Changes are visible at once. Lamps and orthogonal cameras do not have them yet.
+
 **Speed:** Atom prepares its frame on a thread of its own, while Godot does the rest of its work. `rendering/atom/render_thread` can switch
 that off, to find out whether a problem has to do with it. Views with a `CompositorEffect` do not use the thread.
 Atom uses Godot's D3D12 device, so that the GPU can work for both at the same time. The indirect light (PXTGI) runs on a compute

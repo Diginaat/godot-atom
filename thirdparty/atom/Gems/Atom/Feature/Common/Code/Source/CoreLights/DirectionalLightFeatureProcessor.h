@@ -31,6 +31,7 @@ namespace AZ
     {
         class CascadedShadowmapsPass;
         class EsmShadowmapsPass;
+        class ContactShadowPass;
         class FullscreenShadowPass;
 
         //! Cascaded shadow specific camera configuration.
@@ -218,6 +219,10 @@ namespace AZ
                 //! How much the difference in depth slopes between pixels affects the blur falloff.
                 //! The higher this value, the sharper edges will appear
                 float m_fullscreenBlurDepthFalloffStrength = 50.0f;
+
+                // See SetContactShadow()
+                float m_contactShadowLength = 0.0f;
+                float m_contactShadowThickness = 0.01f;
             };
 
             static void Reflect(ReflectContext* context);
@@ -262,6 +267,7 @@ namespace AZ
             void SetShadowBias(LightHandle handle, float bias) override;
             void SetNormalShadowBias(LightHandle handle, float normalShadowBias) override;
             void SetFullscreenBlurEnabled(LightHandle handle, bool enable) override;
+            void SetContactShadow(LightHandle handle, float length, float thickness) override;
             void SetFullscreenBlurConstFalloff(LightHandle handle, float blurConstFalloff) override;
             void SetFullscreenBlurDepthFalloffStrength(LightHandle handle, float blurDepthFalloffStrength) override;
             void SetAffectsGI(LightHandle handle, bool affectsGI) override;
@@ -424,6 +430,7 @@ namespace AZ
             RPI::AuxGeomFeatureProcessorInterface* m_auxGeomFeatureProcessor = nullptr;
             AZStd::vector<const RPI::View*> m_viewsRetainingAuxGeomDraw;
             AZStd::vector<FullscreenShadowPass*> m_fullscreenShadowPasses; // one for every render pipeline
+            AZStd::vector<ContactShadowPass*> m_contactShadowPasses; // idem
 
             AZStd::vector<RPI::ParentPass*> m_fullscreenShadowBlurPasses;
 

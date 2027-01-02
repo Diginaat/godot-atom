@@ -179,6 +179,11 @@ namespace AZ
             //! Sets the strength of the depth falloff on the fullscreen shadow blur
             virtual void SetFullscreenBlurDepthFalloffStrength(LightHandle handle, float blurDepthFalloffStrength) = 0;
 
+            //! Adds the small shadows that shadow maps miss, found in the depth on the screen. Only for the light that has shadows.
+            //! @param length in pixels, at most 60. 0 turns them off.
+            //! @param thickness of what casts such a shadow, relative to its distance from the camera
+            virtual void SetContactShadow(LightHandle handle, float length, float thickness) = 0;
+
             //! Specifies if this light affects the diffuse global illumination in the scene.
             virtual void SetAffectsGI(LightHandle handle, bool affectsGI) = 0;
 

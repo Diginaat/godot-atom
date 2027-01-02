@@ -240,6 +240,7 @@ class AtomScene {
 		uint64_t version = 0;
 		Transform3D transform;
 		float exposure = 0.0f;
+		Vector2 contact_shadow; // Length and thickness.
 		bool physical = false;
 	};
 

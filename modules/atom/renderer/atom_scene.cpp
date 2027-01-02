@@ -2061,9 +2061,14 @@ void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const V
 	const uint64_t version = storage->light_get_change_version(light);
 	const bool physical = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units");
 	const bool visible = (instance->layer_mask & p_visible_layers) != 0;
+	Vector2 contact_shadow;
+	if (GLOBAL_GET_CACHED(bool, "rendering/atom/contact_shadows")) {
+		contact_shadow.x = GLOBAL_GET_CACHED(float, "rendering/atom/contact_shadow_length");
+		contact_shadow.y = GLOBAL_GET_CACHED(float, "rendering/atom/contact_shadow_thickness") * 0.01f;
+	}
 	// A light with a distance fade also depends on the camera.
 	if (p_entry.visible == visible && p_entry.light == light && p_entry.version == version && p_entry.transform == instance->transform && p_entry.exposure == p_exposure &&
-			p_entry.physical == physical && !storage->light_is_distance_fade_enabled(light)) {
+			p_entry.physical == physical && p_entry.contact_shadow == contact_shadow && !storage->light_is_distance_fade_enabled(light)) {
 		return;
 	}
 	p_entry.visible = visible;
@@ -2072,6 +2077,7 @@ void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const V
 	p_entry.transform = instance->transform;
 	p_entry.exposure = p_exposure;
 	p_entry.physical = physical;
+	p_entry.contact_shadow = contact_shadow;
 
 	const RSE::LightType type = storage->light_get_type(light);
 	const auto param = [&](RSE::LightParam p_param) { return storage->light_get_param(light, p_param); };
@@ -2114,6 +2120,8 @@ void AtomScene::_update_light(RID p_light_instance, LightEntry &p_entry, const V
 			const RSE::LightDirectionalShadowMode mode = storage->light_directional_get_shadow_mode(light);
 			description.cascade_count = mode == RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL ? 1 : (mode == RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS ? 2 : 4);
 			description.shadow_distance = MAX(description.shadow_distance, 1.0f);
+			description.contact_shadow_length = contact_shadow.x;
+			description.contact_shadow_thickness = contact_shadow.y;
 			float end = 0.0;
 			for (uint32_t i = 0; i < description.cascade_count; i++) {
 				const float part = i + 1 == description.cascade_count ? 1.0f : param(RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i));

@@ -223,6 +223,13 @@ Comment: Open 3D Engine, Atom renderer. The libraries in thirdparty/atom/librari
 Copyright: Contributors to the Open 3D Engine Project
 License: Apache-2.0 or Expat
 
+Files: thirdparty/atom/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.azsl
+ thirdparty/atom/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.cpp
+Comment: Screen space shadows of Bend Studio, changed for Atom
+Copyright: 2023, Sony Interactive Entertainment
+ Contributors to the Open 3D Engine Project
+License: Apache-2.0
+
 Files: thirdparty/basis_universal/*
 Comment: Basis Universal
 Copyright: 2019-2025, Binomial LLC.

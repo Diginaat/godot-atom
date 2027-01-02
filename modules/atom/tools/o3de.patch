@@ -1499,6 +1499,88 @@ index df652a4757..440ff7cb0d 100644
                          {
                              "LocalSlot": "DepthStencil",
                              "AttachmentRef": {
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ContactShadow.pass b/Gems/Atom/Feature/Common/Assets/Passes/ContactShadow.pass
+new file mode 100644
+index 0000000000..f80bc0f106
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Passes/ContactShadow.pass
+@@ -0,0 +1,76 @@
++{
++    "Type": "JsonSerialization",
++    "Version": 1,
++    "ClassName": "PassAsset",
++    "ClassData": {
++        "PassTemplate": {
++            "Name": "ContactShadowTemplate",
++            "PassClass": "ContactShadowPass",
++            "Slots": [
++                {
++                    "Name": "DepthLinear",
++                    "SlotType": "Input",
++                    "ShaderInputName": "m_depthLinear",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "Shadow",
++                    "SlotType": "Input",
++                    "ShaderInputName": "m_shadow",
++                    "ScopeAttachmentUsage": "Shader"
++                },
++                {
++                    "Name": "Output",
++                    "SlotType": "Output",
++                    "ShaderInputName": "m_output",
++                    "ScopeAttachmentUsage": "Shader",
++                    "LoadStoreAction": {
++                        "LoadAction": "DontCare"
++                    }
++                }
++            ],
++            "ImageAttachments": [
++                {
++                    "Name": "Result",
++                    "SizeSource": {
++                        "Source": {
++                            "Pass": "This",
++                            "Attachment": "DepthLinear"
++                        }
++                    },
++                    "ImageDescriptor": {
++                        "Format": "R8_UNORM"
++                    }
++                }
++            ],
++            "Connections": [
++                {
++                    "LocalSlot": "DepthLinear",
++                    "AttachmentRef": {
++                        "Pass": "PipelineGlobal",
++                        "Attachment": "DepthLinear"
++                    }
++                },
++                {
++                    "LocalSlot": "Output",
++                    "AttachmentRef": {
++                        "Pass": "This",
++                        "Attachment": "Result"
++                    }
++                }
++            ],
++            "PassData": {
++                "$type": "ComputePassData",
++                "ShaderAsset": {
++                    "FilePath": "Shaders/Shadow/ContactShadow.shader"
++                }
++            },
++            "FallbackConnections": [
++                {
++                    "Input": "Shadow",
++                    "Output": "Output"
++                }
++            ]
++        }
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass b/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass
 index 0fcab4e495..7068ace635 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/DepthDownsample.pass
@@ -3062,7 +3144,7 @@ index 4340cbc72b..58bbab9acc 100644
              ]
          }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
-index d482cd402b..25a20680f5 100644
+index d482cd402b..206d84cc2a 100644
 --- a/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 +++ b/Gems/Atom/Feature/Common/Assets/Passes/PassTemplates.azasset
 @@ -60,6 +60,42 @@
@@ -3119,7 +3201,18 @@ index d482cd402b..25a20680f5 100644
              {
                  "Name": "SkinningPassTemplate",
                  "Path": "Passes/Skinning.pass"
-@@ -252,6 +292,50 @@
+@@ -212,6 +252,10 @@
+                 "Name": "EsmShadowmapsTemplate",
+                 "Path": "Passes/EsmShadowmaps.pass"
+             },
++            {
++                "Name": "ContactShadowTemplate",
++                "Path": "Passes/ContactShadow.pass"
++            },
+             {
+                 "Name": "FullscreenShadowTemplate",
+                 "Path": "Passes/FullscreenShadow.pass"
+@@ -252,6 +296,50 @@
                  "Name": "DepthToLinearTemplate",
                  "Path": "Passes/DepthToLinearDepth.pass"
              },
@@ -3170,7 +3263,7 @@ index d482cd402b..25a20680f5 100644
              {
                  "Name": "DeferredFogPassTemplate",
                  "Path": "Passes/DeferredFog.pass"
-@@ -332,6 +416,18 @@
+@@ -332,6 +420,18 @@
                  "Name": "ReflectionGlobalFullscreenPassTemplate",
                  "Path": "Passes/ReflectionGlobalFullscreen.pass"
              },
@@ -3189,7 +3282,7 @@ index d482cd402b..25a20680f5 100644
              {
                  "Name": "ReflectionProbeRenderOuterPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderOuter.pass"
-@@ -340,6 +436,10 @@
+@@ -340,6 +440,10 @@
                  "Name": "ReflectionProbeRenderInnerPassTemplate",
                  "Path": "Passes/ReflectionProbeRenderInner.pass"
              },
@@ -3627,6 +3720,42 @@ index ece263ae9d..6300703f0c 100644
      "EdgeDetectionMode": 2,
      "OutputMode": 0,
      "Quality": 3
+diff --git a/Gems/Atom/Feature/Common/Assets/Passes/ShadowParent.pass b/Gems/Atom/Feature/Common/Assets/Passes/ShadowParent.pass
+index 515b28c31c..008ba0d4a4 100644
+--- a/Gems/Atom/Feature/Common/Assets/Passes/ShadowParent.pass
++++ b/Gems/Atom/Feature/Common/Assets/Passes/ShadowParent.pass
+@@ -84,7 +84,7 @@
+                 {
+                     "LocalSlot": "FullscreenShadow",
+                     "AttachmentRef": {
+-                        "Pass": "FullscreenShadowBlur",
++                        "Pass": "ContactShadowPass",
+                         "Attachment": "Output"
+                     }
+                 }
+@@ -224,8 +224,21 @@
+                             }
+                         }
+                     ]
++                },
++                {
++                    "Name": "ContactShadowPass",
++                    "TemplateName": "ContactShadowTemplate",
++                    "Enabled": false, // DirectionalLightFeatureProcessor enables it
++                    "Connections": [
++                        {
++                            "LocalSlot": "Shadow",
++                            "AttachmentRef": {
++                                "Pass": "FullscreenShadowBlur",
++                                "Attachment": "Output"
++                            }
++                        }
++                    ]
+                 }
+-
+             ]
+         }
+     }
 diff --git a/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereApply.pass b/Gems/Atom/Feature/Common/Assets/Passes/SkyAtmosphereApply.pass
 new file mode 100644
 index 0000000000..db4affcfa2
@@ -9983,6 +10112,230 @@ index 5d28927e44..fd3c7610cf 100644
      float linearDepth;
      
  #if HAS_LINEAR_DEPTH
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.azsl
+new file mode 100644
+index 0000000000..f034b114cc
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.azsl
+@@ -0,0 +1,198 @@
++/*
++ * Copyright 2023 Sony Interactive Entertainment.
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
++ * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Changed from bend_sss_gpu.h of Bend Studio (https://www.bendstudio.com/blog/inside-bend-screen-space-shadows/):
++ * only for directional lights, with linear depth and a length that can be set. Rays start at the centers of pixels, pass smoothly from
++ * one row of pixels to the next, and know the slope of the surface.
++ */
++
++#include <Atom/Features/SrgSemantics.azsli>
++
++// Every group walks along one line towards the light and reads each depth on it once, so that all its pixels share them. That gives
++// every pixel all samples of its ray, without noise. See BuildDispatches() of ContactShadowPass.cpp for how the lines fill the screen.
++#define GROUP_SIZE 64
++#define SAMPLE_COUNT 60        // for every pixel, a multiple of 4; ContactShadowPass::MaxLength
++#define HARD_SAMPLE_COUNT 4    // a multiple of 4. The nearest samples make a full shadow on their own. The others are averaged in 4 sets.
++#define FADE_SAMPLE_COUNT 8    // at the end of the shadow
++#define CONTRAST 4.0           // of the edges of the shadow
++#define READ_COUNT (SAMPLE_COUNT / GROUP_SIZE + 2)
++
++ShaderResourceGroup PassSrg : SRG_PerPass
++{
++    struct Constants
++    {
++        float2 m_lightPosition; // in pixels; where the light is on the screen, or would be
++        float m_lightSide;      // 1 when the light is in front of the camera, -1 behind it
++        float m_thickness;      // of what casts a shadow, relative to its distance from the camera
++        float m_length;         // in pixels
++        float m_skyDepth;       // of pixels without an object
++        float2 m_pad;
++    };
++    Constants m_constants;
++    Texture2D<float> m_depthLinear;
++    Texture2D<float> m_shadow; // of the shadow maps
++    RWTexture2D<float> m_output;
++}
++
++rootconstant int2 s_offset; // of the groups of this dispatch, in pixels from the light
++
++// All are divided by the distance to the light: in that space the rays are parallel.
++groupshared float g_depths[READ_COUNT * GROUP_SIZE];       // of the pixels on the line
++groupshared float g_depthsBefore[READ_COUNT * GROUP_SIZE]; // and of their neighbors across the line
++groupshared float g_depthsAfter[READ_COUNT * GROUP_SIZE];
++groupshared float g_across[READ_COUNT * GROUP_SIZE];       // from the centers of those pixels to the line, -0.5 to 0.5 before the division
++
++// On a straight line in the world 1 / depth changes linearly over the screen. 0 is infinitely far away: the sky,
++// and everything outside of the screen, where the texture gives 0.
++float LoadInverseDepth(int2 pixel)
++{
++    const float depth = PassSrg::m_depthLinear.Load(int3(pixel, 0));
++    return depth > 0.0 && depth < PassSrg::m_constants.m_skyDepth ? rcp(depth) : 0.0;
++}
++
++// The pixel of this thread, its distance to the light along the longest axis, and the step to the same thread of the next group.
++void GetPixelOnRay(int3 groupId, uint threadIndex, out float2 pixel, out float2 groupStep, out float distanceToLight, out bool alongX)
++{
++    int2 xy = groupId.yz * GROUP_SIZE + s_offset;
++    const float2 light = floor(PassSrg::m_constants.m_lightPosition) + 0.5;
++    const float2 lightFraction = PassSrg::m_constants.m_lightPosition - light;
++
++    const int2 signs = sign(xy);
++    const bool horizontal = abs(xy.x + signs.y) < abs(xy.y - signs.x);
++    const int2 axis = int2(horizontal ? signs.y : 0, horizontal ? 0 : -signs.x);
++    xy += axis * groupId.x;
++
++    const float2 position = float2(xy);
++    alongX = abs(position.x) > abs(position.y);
++    const float major = alongX ? position.x : position.y;
++    const float start = abs(major);
++    float fraction = alongX ? lightFraction.x : lightFraction.y;
++    fraction = major > 0.0 ? -fraction : fraction;
++
++    const float2 startPixel = position + light;
++    const float2 endPixel = lerp(PassSrg::m_constants.m_lightPosition, startPixel, (start - GROUP_SIZE + fraction) / (start + fraction));
++    const uint ordered = PassSrg::m_constants.m_lightSide > 0.0 ? threadIndex : (threadIndex ^ (GROUP_SIZE - 1));
++    pixel = lerp(startPixel, endPixel, ordered / float(GROUP_SIZE));
++    groupStep = startPixel - endPixel;
++    distanceToLight = start - ordered + fraction;
++}
++
++[numthreads(GROUP_SIZE, 1, 1)]
++void MainCS(uint3 groupId : SV_GroupID, uint threadIndex : SV_GroupIndex)
++{
++    const float side = -PassSrg::m_constants.m_lightSide;
++    float2 position;
++    float2 groupStep;
++    float distanceToLight;
++    bool alongX;
++    GetPixelOnRay(int3(groupId), threadIndex, position, groupStep, distanceToLight, alongX);
++
++    const int2 pixel = int2(floor(position));
++    const int2 neighbor = alongX ? int2(0, 1) : int2(1, 0);
++    float3 startDepths = 0.0; // of the pixel of this thread, and of its neighbors before and after it
++    float startAcross = 0.0;
++    [unroll] for (uint read = 0; read < READ_COUNT; ++read)
++    {
++        // Along its longest axis the line goes through the centers of pixels. Across it is somewhere between two of them.
++        const int2 texel = int2(floor(position));
++        const float3 depths = float3(LoadInverseDepth(texel), LoadInverseDepth(texel - neighbor), LoadInverseDepth(texel + neighbor));
++        const float across = frac(alongX ? position.y : position.x) - 0.5;
++        const float toLight = rcp(distanceToLight + GROUP_SIZE * read * side);
++        const uint index = read * GROUP_SIZE + threadIndex;
++        g_depths[index] = depths.x * toLight;
++        g_depthsBefore[index] = depths.y * toLight;
++        g_depthsAfter[index] = depths.z * toLight;
++        g_across[index] = across * toLight;
++        if (read == 0)
++        {
++            startDepths = depths;
++            startAcross = across;
++        }
++        position += groupStep * side;
++    }
++    GroupMemoryBarrierWithGroupSync();
++
++    const float pixelDepth = startDepths.x;
++    const float shadow = PassSrg::m_shadow.Load(int3(pixel, 0));
++    if (pixelDepth <= 0.0 || shadow <= 0.0)
++    {
++        PassSrg::m_output[pixel] = shadow;
++        return;
++    }
++
++    // How the depth of this surface changes across the line, which is exact when it is flat. At an edge one neighbor is another object.
++    const float slopeBefore = pixelDepth - startDepths.y;
++    const float slopeAfter = startDepths.z - pixelDepth;
++    const bool beforeIsFlatter = abs(slopeBefore) < abs(slopeAfter);
++    float slope = beforeIsFlatter ? slopeBefore : slopeAfter;
++    const float otherSlope = beforeIsFlatter ? slopeAfter : slopeBefore;
++    if (slope * otherSlope < 0.0 && abs(slope) > 0.25 * abs(otherSlope))
++    {
++        slope = 0.0; // a thin object between two others
++    }
++
++    // Close to the light a caster is never thinner than what the nearest pixel can show.
++    const float thicknessInverse = min(distanceToLight + side, rcp(PassSrg::m_constants.m_thickness)) * distanceToLight / pixelDepth;
++    const float rayDepth = pixelDepth / distanceToLight;
++    const float middleOfCaster = rayDepth + rcp(thicknessInverse);
++    // From the line to the ray that starts at the center of this pixel. They meet at the light.
++    const float lineToRay = startAcross / distanceToLight;
++    const float fadeScale = CONTRAST / (FADE_SAMPLE_COUNT + 1);
++
++    float hard = 1.0;
++    float4 soft = 1.0;
++    [loop] for (uint first = 0; first < SAMPLE_COUNT; first += 4)
++    {
++        const float4 number = first + float4(1.0, 2.0, 3.0, 4.0);
++        const float4 fade = max(number - (PassSrg::m_constants.m_length - FADE_SAMPLE_COUNT), 0.0) * fadeScale;
++        const float4 sampleDistance = distanceToLight + number * side;
++        if (fade.x >= CONTRAST || sampleDistance.x <= 0.0)
++        {
++            break; // at the end of the shadow, or past the light
++        }
++        if (hard <= 0.0 || !any(soft > 0.0))
++        {
++            break; // it cannot get darker
++        }
++        const uint4 index = threadIndex + first + uint4(1, 2, 3, 4);
++        const float4 depths = float4(g_depths[index.x], g_depths[index.y], g_depths[index.z], g_depths[index.w]);
++        const float4 before = float4(g_depthsBefore[index.x], g_depthsBefore[index.y], g_depthsBefore[index.z], g_depthsBefore[index.w]);
++        const float4 after = float4(g_depthsAfter[index.x], g_depthsAfter[index.y], g_depthsAfter[index.z], g_depthsAfter[index.w]);
++        // Between two rows of pixels. Nearly the same for all four, except beside the light.
++        const float rowStep = rcp(max(sampleDistance.x + 1.5 * side, 1.0));
++        [branch] if (all(max(depths, max(before, after)) + 1.5 * abs(slope) * rowStep < rayDepth))
++        {
++            continue; // everything here is behind the ray
++        }
++        const float4 across = float4(g_across[index.x], g_across[index.y], g_across[index.z], g_across[index.w]) - lineToRay;
++
++        // The depths of the two pixels nearest to the ray, moved along the slope of this surface to the ray: that surface never shadows
++        // itself.
++        const float4 casters = depths + slope * across;
++        const float4 isBefore = float4(across < 0.0);
++        const float4 otherCasters = lerp(after, before, isBefore) + slope * (across + (2.0 * isBefore - 1.0) * rowStep);
++        // 0 for a caster that the ray goes through the middle of, until CONTRAST for one that the ray misses. It does not have to be exact.
++        const float4 lit = saturate(abs(middleOfCaster - casters) * (thicknessInverse * CONTRAST) + fade + 1.0 - CONTRAST);
++        const float4 otherLit = saturate(abs(middleOfCaster - otherCasters) * (thicknessInverse * CONTRAST) + fade + 1.0 - CONTRAST);
++        const float4 isPastLight = float4(sampleDistance <= 0.0);
++        const float4 visible = max(lerp(lit, otherLit, saturate(abs(across * sampleDistance))), isPastLight);
++        if (first < HARD_SAMPLE_COUNT)
++        {
++            hard = min(min(visible.x, visible.y), min(visible.z, visible.w));
++        }
++        else
++        {
++            soft = min(soft, visible);
++        }
++    }
++    PassSrg::m_output[pixel] = min(shadow, min(hard, dot(soft, 0.25)));
++}
+diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.shader b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.shader
+new file mode 100644
+index 0000000000..33ff024bb1
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/ContactShadow.shader
+@@ -0,0 +1,14 @@
++{
++    "Source": "ContactShadow.azsl",
++
++    "ProgramSettings":
++    {
++      "EntryPoints":
++      [
++        {
++          "name": "MainCS",
++          "type": "Compute"
++        }
++      ]
++    }
++}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl
 index 0a1d21e45a..e29814cbf0 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Shadow/FullscreenShadow.azsl
@@ -11910,7 +12263,7 @@ index 0000000000..10c415fb71
 +    }
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
-index 89be0f5315..6021855dc1 100644
+index 89be0f5315..67ac2188ee 100644
 --- a/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 +++ b/Gems/Atom/Feature/Common/Assets/atom_feature_common_asset_files.cmake
 @@ -74,6 +74,13 @@ set(FILES
@@ -11953,7 +12306,12 @@ index 89be0f5315..6021855dc1 100644
      Passes/DepthToLinearDepth.pass
      Passes/DepthUpsample.pass
      Passes/DiffuseGlobalFullscreen.pass
-@@ -146,6 +165,14 @@ set(FILES
+@@ -142,10 +161,19 @@ set(FILES
+     Passes/ForwardSubsurface.pass
+     Passes/FullscreenCopy.pass
+     Passes/FullscreenOutputOnly.pass
++    Passes/ContactShadow.pass
+     Passes/FullscreenShadow.pass
      Passes/GtaoCompute.pass
      Passes/GtaoParent.pass
      Passes/HDRColorGrading.pass
@@ -11968,7 +12326,7 @@ index 89be0f5315..6021855dc1 100644
      Passes/ImGui.pass
      Passes/KawaseShadowBlur.pass
      Passes/LightAdaptationParent.pass
-@@ -207,6 +234,10 @@ set(FILES
+@@ -207,6 +235,10 @@ set(FILES
      Passes/ReflectionComposite.pass
      Passes/ReflectionCopyFrameBuffer.pass
      Passes/ReflectionGlobalFullscreen.pass
@@ -11979,7 +12337,7 @@ index 89be0f5315..6021855dc1 100644
      Passes/ReflectionProbeBlendWeight.pass
      Passes/ReflectionProbeRenderInner.pass
      Passes/ReflectionProbeRenderOuter.pass
-@@ -228,6 +259,7 @@ set(FILES
+@@ -228,6 +260,7 @@ set(FILES
      Passes/ShadowParent.pass
      Passes/Silhouette.pass
      Passes/SilhouetteGather.pass
@@ -11987,7 +12345,7 @@ index 89be0f5315..6021855dc1 100644
      Passes/Skinning.pass
      Passes/SkyBox.pass
      Passes/SkyBox_TwoOutputs.pass
-@@ -366,6 +398,8 @@ set(FILES
+@@ -366,6 +399,8 @@ set(FILES
      ShaderLib/Atom/Features/PostProcessing/PostProcessUtil.azsli
      ShaderLib/Atom/Features/PostProcessing/Shapers.azsli
      ShaderLib/Atom/Features/PostProcessing/Tonemap.azsli
@@ -11996,7 +12354,7 @@ index 89be0f5315..6021855dc1 100644
      ShaderLib/Atom/Features/RayTracing/RayTracingGlobalSrg.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingIntersectionAttributes.azsli
      ShaderLib/Atom/Features/RayTracing/RayTracingSceneSrg.azsli
-@@ -424,6 +458,9 @@ set(FILES
+@@ -424,6 +459,9 @@ set(FILES
      Shaders/Depth/DepthPass.shader
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.azsl
      Shaders/DiffuseGlobalIllumination/DiffuseGlobalFullscreen.shader
@@ -12006,7 +12364,7 @@ index 89be0f5315..6021855dc1 100644
      Shaders/ForwardPassSrg.azsl
      Shaders/ForwardPassSrg.shader
      Shaders/ImGui/ImGui.azsl
-@@ -500,6 +537,8 @@ set(FILES
+@@ -500,6 +538,8 @@ set(FILES
      Shaders/Materials/Skin/Skin_SurfaceEval.azsli
      Shaders/Materials/Skin/Skin_VertexData.azsli
      Shaders/Materials/Skin/Skin_VertexEval.azsli
@@ -12015,7 +12373,7 @@ index 89be0f5315..6021855dc1 100644
      Shaders/Materials/StandardPBR/StandardPBR_LightingBrdf.azsli
      Shaders/Materials/StandardPBR/StandardPBR_LightingEval.azsli
      Shaders/Materials/StandardPBR/StandardPBR_MaterialInputs.azsli
-@@ -598,6 +637,20 @@ set(FILES
+@@ -598,6 +638,20 @@ set(FILES
      Shaders/PostProcessing/MotionBlurTileFilter.azsl
      Shaders/PostProcessing/MotionBlurTileFilter.shader
      Shaders/PostProcessing/MSAAResolveCustom.azsl
@@ -12036,7 +12394,7 @@ index 89be0f5315..6021855dc1 100644
      Shaders/PostProcessing/MSAAResolveCustom.shader
      Shaders/PostProcessing/MSAAResolveDepth.azsl
      Shaders/PostProcessing/MSAAResolveDepth.shader
-@@ -646,8 +699,17 @@ set(FILES
+@@ -646,8 +700,17 @@ set(FILES
      Shaders/Reflections/ReflectionComposite.shader
      Shaders/Reflections/ReflectionGlobalFullscreen.azsl
      Shaders/Reflections/ReflectionGlobalFullscreen.shader
@@ -12054,7 +12412,7 @@ index 89be0f5315..6021855dc1 100644
      Shaders/Reflections/ReflectionProbeRenderCommon.azsli
      Shaders/Reflections/ReflectionProbeRenderInner.azsl
      Shaders/Reflections/ReflectionProbeRenderInner.shader
-@@ -682,6 +744,29 @@ set(FILES
+@@ -682,6 +745,29 @@ set(FILES
      Shaders/Reflections/ReflectionScreenSpaceTrace.shader
      Shaders/SceneMaterialSrg.azsl
      Shaders/SceneMaterialSrg.shader
@@ -12084,7 +12442,16 @@ index 89be0f5315..6021855dc1 100644
      Shaders/ScreenSpace/DeferredFog.azsl
      Shaders/ScreenSpace/DeferredFog.shader
      Shaders/ScreenSpace/MobileDeferredFog.shader
-@@ -699,6 +784,8 @@ set(FILES
+@@ -689,6 +775,8 @@ set(FILES
+     Shaders/Shadow/ClearShadowmap.azsl
+     Shaders/Shadow/DepthExponentiation.azsl
+     Shaders/Shadow/DepthExponentiation.shader
++    Shaders/Shadow/ContactShadow.azsl
++    Shaders/Shadow/ContactShadow.shader
+     Shaders/Shadow/FullscreenShadow.azsl
+     Shaders/Shadow/FullscreenShadow.shader
+     Shaders/Shadow/KawaseShadowBlur.azsl
+@@ -699,6 +787,8 @@ set(FILES
      Shaders/Silhouette/Silhouette.shader
      Shaders/Silhouette/SilhouetteGather.azsl
      Shaders/Silhouette/SilhouetteGather.shader
@@ -12117,6 +12484,22 @@ index b76cba25db..c2c9c0f0a7 100644
          };
  
          enum class TransferFunctionType
+diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h
+index 767d141631..d4ced791fe 100644
+--- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h
++++ b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h
+@@ -179,6 +179,11 @@ namespace AZ
+             //! Sets the strength of the depth falloff on the fullscreen shadow blur
+             virtual void SetFullscreenBlurDepthFalloffStrength(LightHandle handle, float blurDepthFalloffStrength) = 0;
+ 
++            //! Adds the small shadows that shadow maps miss, found in the depth on the screen. Only for the light that has shadows.
++            //! @param length in pixels, at most 60. 0 turns them off.
++            //! @param thickness of what casts such a shadow, relative to its distance from the camera
++            virtual void SetContactShadow(LightHandle handle, float length, float thickness) = 0;
++
+             //! Specifies if this light affects the diffuse global illumination in the scene.
+             virtual void SetAffectsGI(LightHandle handle, bool affectsGI) = 0;
+ 
 diff --git a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h b/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h
 index 8b4c2edd02..bd2153cfbf 100644
 --- a/Gems/Atom/Feature/Common/Code/Include/Atom/Feature/Decals/DecalFeatureProcessorInterface.h
@@ -12600,7 +12983,7 @@ index 0000000000..c74d13129d
 +    };
 +} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp b/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
-index fb06c82f5b..c431b886d4 100644
+index fb06c82f5b..52be9efc5d 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/CommonSystemComponent.cpp
 @@ -90,6 +90,10 @@
@@ -12614,7 +12997,15 @@ index fb06c82f5b..c431b886d4 100644
  
  #include <Atom/RPI.Public/Pass/PassSystemInterface.h>
  
-@@ -129,6 +133,8 @@ namespace AZ
+@@ -98,6 +102,7 @@
+ 
+ #include <CoreLights/LightCullingTilePreparePass.h>
+ #include <CoreLights/LightCullingPass.h>
++#include <Shadows/ContactShadowPass.h>
+ #include <Shadows/FullscreenShadowPass.h>
+ #include <CoreLights/LightCullingRemap.h>
+ #include <Decals/DecalTextureArrayFeatureProcessor.h>
+@@ -129,6 +134,8 @@ namespace AZ
              TransformServiceFeatureProcessor::Reflect(context);
              ProjectedShadowFeatureProcessor::Reflect(context);
              SkyBoxFeatureProcessor::Reflect(context);
@@ -12623,7 +13014,7 @@ index fb06c82f5b..c431b886d4 100644
              SkyBoxFogSettings::Reflect(context);
              UseTextureFunctor::Reflect(context);
              SubsurfaceTransmissionParameterFunctor::Reflect(context);
-@@ -209,6 +215,8 @@ namespace AZ
+@@ -209,6 +216,8 @@ namespace AZ
              if (!appType.IsHeadless())
              {
                  AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<SkyBoxFeatureProcessor, SkyBoxFeatureProcessorInterface>();
@@ -12632,7 +13023,15 @@ index fb06c82f5b..c431b886d4 100644
                  AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<ImageBasedLightFeatureProcessor, ImageBasedLightFeatureProcessorInterface>();
                  AZ::RPI::FeatureProcessorFactory::Get()
                      ->RegisterFeatureProcessorWithInterface<GradientGlobalIlluminationFeatureProcessor, GradientGlobalIlluminationFeatureProcessorInterface>();
-@@ -330,6 +338,17 @@ namespace AZ
+@@ -252,6 +261,7 @@ namespace AZ
+             passSystem->AddPassCreator(Name("LightCullingTilePreparePass"), &LightCullingTilePreparePass::Create);
+             passSystem->AddPassCreator(Name("BlendColorGradingLutsPass"), &BlendColorGradingLutsPass::Create);
+             passSystem->AddPassCreator(Name("HDRColorGradingPass"), &HDRColorGradingPass::Create);
++            passSystem->AddPassCreator(Name("ContactShadowPass"), &ContactShadowPass::Create);
+             passSystem->AddPassCreator(Name("FullscreenShadowPass"), &FullscreenShadowPass::Create);
+             passSystem->AddPassCreator(Name("LookModificationCompositePass"), &LookModificationCompositePass::Create);
+             passSystem->AddPassCreator(Name("LookModificationTransformPass"), &LookModificationPass::Create);
+@@ -330,6 +340,17 @@ namespace AZ
              // Deferred Fog
              passSystem->AddPassCreator(Name("DeferredFogPass"), &DeferredFogPass::Create);
  
@@ -12650,7 +13049,7 @@ index fb06c82f5b..c431b886d4 100644
              // Add SilhouetteComposite pass
              passSystem->AddPassCreator(Name("SilhouetteCompositePass"), &SilhouetteCompositePass::Create);
  
-@@ -379,6 +398,8 @@ namespace AZ
+@@ -379,6 +400,8 @@ namespace AZ
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<DecalTextureArrayFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<ImageBasedLightFeatureProcessor>();
                  AZ::RPI::FeatureProcessorFactory::Get()->UnregisterFeatureProcessor<GradientGlobalIlluminationFeatureProcessor>();
@@ -12780,10 +13179,18 @@ index 14cafaf810..35121ab31b 100644
              void InitializeShaderOption();
              void SetShaderVariantKeyFallbackValue();
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
-index ed4f006353..eba8c89c2d 100644
+index ed4f006353..7aeb6f9c49 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
 +++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.cpp
-@@ -34,6 +34,8 @@ namespace AZ
+@@ -26,6 +26,7 @@
+ #include <AzCore/Math/MatrixUtils.h>
+ #include <AzCore/Math/Obb.h>
+ #include <PostProcessing/FastDepthAwareBlurPasses.h>
++#include <Shadows/ContactShadowPass.h>
+ #include <Shadows/FullscreenShadowPass.h>
+ 
+ namespace AZ
+@@ -34,6 +35,8 @@ namespace AZ
      {
          AZ_CVAR(bool, r_excludeItemsInSmallerShadowCascades, true, nullptr, ConsoleFunctorFlags::Null, "Set to true to exclude drawing items to a directional shadow cascade that are already covered by a smaller cascade.");
          
@@ -12792,7 +13199,7 @@ index ed4f006353..eba8c89c2d 100644
          AZ_CVAR(int, r_directionalShadowFilteringMethod, -1, nullptr, AZ::ConsoleFunctorFlags::DontReplicate, "Cvar to override directional shadow filtering mode. -1 = Default settings from Editor, 0 = None, 1 = Pcf, 2 = Esm, 3 = EsmPcf.");
          AZ_CVAR(int, r_directionalShadowFilteringSampleCountMode, -1, nullptr, AZ::ConsoleFunctorFlags::DontReplicate, "Cvar to override directional shadow sample count mode. -1 = Default settings from Editor, 0 = PcfTap4, 1 = PcfTap9, 2 = PcfTap16");
  
-@@ -50,7 +52,7 @@ namespace AZ
+@@ -50,7 +53,7 @@ namespace AZ
  
              constexpr float MinFovY = Constants::Pi / 1e4f;
              constexpr float MaxFovY = Constants::Pi - MinFovY;
@@ -12801,7 +13208,7 @@ index ed4f006353..eba8c89c2d 100644
              {
                  AZ_Error("CameraConfiguration", false, "FoV must be positive.");
                  m_baseConfiguration.m_fovRadians = MinFovY;
-@@ -87,7 +89,8 @@ namespace AZ
+@@ -87,7 +90,8 @@ namespace AZ
  
          float CascadeShadowCameraConfiguration::GetDepthFar() const
          {
@@ -12811,7 +13218,7 @@ index ed4f006353..eba8c89c2d 100644
          }
  
          float CascadeShadowCameraConfiguration::GetAspectRatio() const
-@@ -119,6 +122,18 @@ namespace AZ
+@@ -119,6 +123,18 @@ namespace AZ
              return m_depthCenterRatio;
          }
  
@@ -12830,7 +13237,7 @@ index ed4f006353..eba8c89c2d 100644
          bool CascadeShadowCameraConfiguration::HasSameConfiguration(const Camera::Configuration& config) const
          {
              return (
-@@ -171,9 +186,19 @@ namespace AZ
+@@ -171,9 +187,19 @@ namespace AZ
              EnableSceneNotification();
          }
  
@@ -12850,7 +13257,7 @@ index ed4f006353..eba8c89c2d 100644
  
              m_lightBufferHandler.Release();
              m_lightData.Clear();
-@@ -206,6 +231,7 @@ namespace AZ
+@@ -206,6 +232,7 @@ namespace AZ
          {
              AZ_PROFILE_SCOPE(RPI, "DirectionalLightFeatureProcessor: Simulate");
  
@@ -12858,7 +13265,7 @@ index ed4f006353..eba8c89c2d 100644
              if (m_shadowingLightHandle.IsValid())
              {
                  SetFullscreenPassSettings();
-@@ -232,7 +258,9 @@ namespace AZ
+@@ -232,7 +259,9 @@ namespace AZ
  
                  const uint32_t cascadeCount = shadowData.m_cascadeCount;
  
@@ -12869,7 +13276,7 @@ index ed4f006353..eba8c89c2d 100644
  
                  ShadowProperty& property = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
                  bool segmentsNeedUpdate = property.m_segments.empty();
-@@ -268,13 +296,25 @@ namespace AZ
+@@ -268,13 +297,25 @@ namespace AZ
                      UpdateBorderDepthsForSegments(m_shadowingLightHandle);
                      property.m_borderDepthsForSegmentsNeedsUpdate = false;
                  }
@@ -12898,7 +13305,7 @@ index ed4f006353..eba8c89c2d 100644
                  SetShadowParameterToShadowData(m_shadowingLightHandle);
              }
  
-@@ -302,6 +342,10 @@ namespace AZ
+@@ -302,6 +343,10 @@ namespace AZ
                  {
                      for (const CascadeSegment& segment : segmentIt.second)
                      {
@@ -12909,7 +13316,7 @@ index ed4f006353..eba8c89c2d 100644
                          RHI::DrawListMask drawListMask;
                          for (const RPI::RenderPipelineId& renderPipelineId : m_renderPipelineIdsForPersistentView.at(segmentIt.first))
                          {
-@@ -338,7 +382,9 @@ namespace AZ
+@@ -338,7 +383,9 @@ namespace AZ
                  {
                      RPI::ShaderResourceGroup* viewSrg = view->GetShaderResourceGroup().get();
  
@@ -12920,7 +13327,21 @@ index ed4f006353..eba8c89c2d 100644
                      if (m_shadowingLightHandle.IsValid())
                      {
                          rawShadowIndex = aznumeric_cast<uint32_t>(m_shadowData.at(view.get()).GetRawIndex(m_shadowingLightHandle.GetIndex()));
-@@ -761,35 +807,33 @@ namespace AZ
+@@ -667,6 +714,13 @@ namespace AZ
+             property.m_fullscreenBlurEnabled = enable;
+         }
+ 
++        void DirectionalLightFeatureProcessor::SetContactShadow(LightHandle handle, float length, float thickness)
++        {
++            ShadowProperty& property = m_shadowProperties.GetData(handle.GetIndex());
++            property.m_contactShadowLength = length;
++            property.m_contactShadowThickness = thickness;
++        }
++
+         void DirectionalLightFeatureProcessor::SetFullscreenBlurConstFalloff(LightHandle handle, float blurConstFalloff)
+         {
+             ShadowProperty& property = m_shadowProperties.GetData(handle.GetIndex());
+@@ -761,35 +815,44 @@ namespace AZ
  
          void DirectionalLightFeatureProcessor::CacheFullscreenPass()
          {
@@ -12938,6 +13359,17 @@ index ed4f006353..eba8c89c2d 100644
                      {
 -                        m_fullscreenShadowPass = shadowPass;
 +                        m_fullscreenShadowPasses.push_back(shadowPass);
++                    }
++                    return RPI::PassFilterExecutionFlow::ContinueVisitingPasses;
++                });
++
++            m_contactShadowPasses.clear();
++            RPI::PassFilter contactPassFilter = RPI::PassFilter::CreateWithTemplateName(Name("ContactShadowTemplate"), GetParentScene());
++            RPI::PassSystemInterface::Get()->ForEachPass(contactPassFilter, [this](RPI::Pass* pass) -> RPI::PassFilterExecutionFlow
++                {
++                    if (pass->GetRenderPipeline()->GetDefaultView())
++                    {
++                        m_contactShadowPasses.push_back(azrtti_cast<ContactShadowPass*>(pass));
                      }
 -                    return RPI::PassFilterExecutionFlow::StopVisitingPasses;
 +                    return RPI::PassFilterExecutionFlow::ContinueVisitingPasses;
@@ -12962,7 +13394,7 @@ index ed4f006353..eba8c89c2d 100644
                  });
          }
  
-@@ -1094,7 +1138,7 @@ namespace AZ
+@@ -1094,7 +1157,7 @@ namespace AZ
                      // where dF is depthFar, fov is FoVY, ar is aspectRatio,
                      // and depthCenterRatio is CameraConfiguration::m_depthCenterRatio.
                      const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
@@ -12971,7 +13403,7 @@ index ed4f006353..eba8c89c2d 100644
                      property.m_entireFrustumRadius = sqrtf(r2);
                      property.m_entireFrustumCenterLocal = Vector3::CreateAxisY(depthCenter);
                  }
-@@ -1354,6 +1398,17 @@ namespace AZ
+@@ -1354,6 +1417,17 @@ namespace AZ
                          farDepth = GetMax(farDepth, property.m_defaultFarDepths[index]);
                          segmentIt.second[index].m_borderFarDepth = farDepth;
                      }
@@ -12989,7 +13421,7 @@ index ed4f006353..eba8c89c2d 100644
                  }
              }
  
-@@ -1386,6 +1441,26 @@ namespace AZ
+@@ -1386,6 +1460,26 @@ namespace AZ
              orthoMax *= worldUnitsPerTexel;
          }
  
@@ -13016,7 +13448,7 @@ index ed4f006353..eba8c89c2d 100644
          void DirectionalLightFeatureProcessor::UpdateShadowmapViews(LightHandle handle)
          {
              ShadowProperty& property = m_shadowProperties.GetData(handle.GetIndex());
-@@ -1394,22 +1469,51 @@ namespace AZ
+@@ -1394,22 +1488,51 @@ namespace AZ
              static const Vector3 position = Vector3::CreateZero();
              const Vector3 direction = Vector3::CreateFromFloat3(light.m_direction.data());
              const auto lightTransform = Matrix3x4::CreateLookAt(position, position + direction);
@@ -13074,7 +13506,7 @@ index ed4f006353..eba8c89c2d 100644
                          const float cascadeNear = viewAabb.GetMin().GetY();
                          const float cascadeFar = viewAabb.GetMax().GetY();
  
-@@ -1423,42 +1527,48 @@ namespace AZ
+@@ -1423,42 +1546,48 @@ namespace AZ
                              viewToClipMatrix, snappedAabbMin.GetElement(0), snappedAabbMax.GetElement(0), snappedAabbMin.GetElement(2),
                              snappedAabbMax.GetElement(2), cascadeNear, cascadeFar);
  
@@ -13141,7 +13573,7 @@ index ed4f006353..eba8c89c2d 100644
                      }
                  }
              }
-@@ -1600,7 +1710,7 @@ namespace AZ
+@@ -1600,7 +1729,7 @@ namespace AZ
                  // Then the local position of the center is (0, depthCenter, 0).
                  // The distance between the center and any vertex is the radius.
                  const float r2 = (depthFar - depthCenter) * (depthFar - depthCenter) +
@@ -13150,7 +13582,7 @@ index ed4f006353..eba8c89c2d 100644
                  return sqrtf(r2);
              }
              else
-@@ -1642,6 +1752,10 @@ namespace AZ
+@@ -1642,6 +1771,10 @@ namespace AZ
              const Vector3& cameraUp = cameraTransform.GetBasis(2);
              const Vector3 cameraToBoundaryCenter = boundaryCenter - cameraTransform.GetTranslation();
              const float cameraDepthNear = cameraConfiguration.GetDepthNear();
@@ -13161,7 +13593,7 @@ index ed4f006353..eba8c89c2d 100644
  
              // 1. Calculation of cameraDiffVecFromCamera,
              // which is the vector on XY plane
-@@ -1797,32 +1911,50 @@ namespace AZ
+@@ -1797,32 +1930,62 @@ namespace AZ
              }
          }
  
@@ -13176,6 +13608,10 @@ index ed4f006353..eba8c89c2d 100644
 +            }
 +            if (!enabled) // otherwise it depends on the light, see SetFullscreenPassSettings
 +            {
++                for (ContactShadowPass* contactPass : m_contactShadowPasses)
++                {
++                    contactPass->SetEnabled(false);
++                }
 +                for (RPI::ParentPass* blurPass : m_fullscreenShadowBlurPasses)
 +                {
 +                    blurPass->SetEnabled(false);
@@ -13188,6 +13624,14 @@ index ed4f006353..eba8c89c2d 100644
              ShadowProperty& shadowProperty = m_shadowProperties.GetData(m_shadowingLightHandle.GetIndex());
  
 -            if (m_fullscreenShadowPass)
++            const bool contactShadowEnabled = shadowProperty.m_contactShadowLength > 0.0f;
++            const Vector3 lightDirection = Vector3::CreateFromFloat3(m_lightData.GetData(m_shadowingLightHandle.GetIndex()).m_direction.data());
++            for (ContactShadowPass* contactPass : m_contactShadowPasses)
++            {
++                contactPass->SetEnabled(contactShadowEnabled);
++                contactPass->SetLight(lightDirection, shadowProperty.m_contactShadowLength, shadowProperty.m_contactShadowThickness);
++            }
++
 +            for (FullscreenShadowPass* shadowPass : m_fullscreenShadowPasses)
              {
                  const auto& shadowData = m_shadowData.at(nullptr).GetData(m_shadowingLightHandle.GetIndex());
@@ -13223,10 +13667,18 @@ index ed4f006353..eba8c89c2d 100644
                      FastDepthAwareBlurVerPass* verBlurPass = azrtti_cast<FastDepthAwareBlurVerPass*>(child_0);
                      FastDepthAwareBlurHorPass* horBlurPass = azrtti_cast<FastDepthAwareBlurHorPass*>(child_1);
 diff --git a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
-index b270f1192d..64fd0914fb 100644
+index b270f1192d..d61888b24a 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
 +++ b/Gems/Atom/Feature/Common/Code/Source/CoreLights/DirectionalLightFeatureProcessor.h
-@@ -40,6 +40,7 @@ namespace AZ
+@@ -31,6 +31,7 @@ namespace AZ
+     {
+         class CascadedShadowmapsPass;
+         class EsmShadowmapsPass;
++        class ContactShadowPass;
+         class FullscreenShadowPass;
+ 
+         //! Cascaded shadow specific camera configuration.
+@@ -40,6 +41,7 @@ namespace AZ
              CascadeShadowCameraConfiguration();
              ~CascadeShadowCameraConfiguration() = default;
  
@@ -13234,7 +13686,7 @@ index b270f1192d..64fd0914fb 100644
              void SetBaseConfiguration(const Camera::Configuration& config);
              void SetShadowDepthFar(float depthFar);
  
-@@ -49,6 +50,9 @@ namespace AZ
+@@ -49,6 +51,9 @@ namespace AZ
              float GetAspectRatio() const;
              float GetDepthCenter(float depthNear, float depthFar) const;
              float GetDepthCenterRatio() const;
@@ -13244,7 +13696,7 @@ index b270f1192d..64fd0914fb 100644
  
              bool HasSameConfiguration(const Camera::Configuration& config) const;
  
-@@ -136,6 +140,18 @@ namespace AZ
+@@ -136,6 +141,18 @@ namespace AZ
  
                  // Far depth of the segment, i.e., border to the next segment
                  float m_borderFarDepth;
@@ -13263,7 +13715,26 @@ index b270f1192d..64fd0914fb 100644
              };
  
              struct ShadowProperty
-@@ -262,6 +278,11 @@ namespace AZ
+@@ -202,6 +219,10 @@ namespace AZ
+                 //! How much the difference in depth slopes between pixels affects the blur falloff.
+                 //! The higher this value, the sharper edges will appear
+                 float m_fullscreenBlurDepthFalloffStrength = 50.0f;
++
++                // See SetContactShadow()
++                float m_contactShadowLength = 0.0f;
++                float m_contactShadowThickness = 0.01f;
+             };
+ 
+             static void Reflect(ReflectContext* context);
+@@ -246,6 +267,7 @@ namespace AZ
+             void SetShadowBias(LightHandle handle, float bias) override;
+             void SetNormalShadowBias(LightHandle handle, float normalShadowBias) override;
+             void SetFullscreenBlurEnabled(LightHandle handle, bool enable) override;
++            void SetContactShadow(LightHandle handle, float length, float thickness) override;
+             void SetFullscreenBlurConstFalloff(LightHandle handle, float blurConstFalloff) override;
+             void SetFullscreenBlurDepthFalloffStrength(LightHandle handle, float blurDepthFalloffStrength) override;
+             void SetAffectsGI(LightHandle handle, bool affectsGI) override;
+@@ -262,6 +284,11 @@ namespace AZ
              // See DirectionalLightShadowCalculator.azsli : DirectionalShadowCalculator::CalculateCascadeBlendAmount()
              static constexpr const float CascadeBlendArea = 0.015f;
  
@@ -13275,7 +13746,7 @@ index b270f1192d..64fd0914fb 100644
              // RPI::SceneNotificationBus::Handler overrides...
              void OnRenderPipelineChanged(AZ::RPI::RenderPipeline* pipeline, RPI::SceneNotification::RenderPipelineChangeType changeType) override;
              void OnRenderPipelinePersistentViewChanged(RPI::RenderPipeline* renderPipeline, RPI::PipelineViewTag viewTag, RPI::ViewPtr newView, RPI::ViewPtr previousView) override;
-@@ -320,11 +341,15 @@ namespace AZ
+@@ -320,11 +347,15 @@ namespace AZ
              //! This update the boundary of each segment.
              void UpdateBorderDepthsForSegments(LightHandle handle);
  
@@ -13292,12 +13763,13 @@ index b270f1192d..64fd0914fb 100644
  
              //! This calculate shadow view AABB.
              Aabb CalculateShadowViewAabb(
-@@ -398,13 +423,14 @@ namespace AZ
+@@ -398,13 +429,15 @@ namespace AZ
  
              RPI::AuxGeomFeatureProcessorInterface* m_auxGeomFeatureProcessor = nullptr;
              AZStd::vector<const RPI::View*> m_viewsRetainingAuxGeomDraw;
 -            FullscreenShadowPass* m_fullscreenShadowPass = nullptr;
 +            AZStd::vector<FullscreenShadowPass*> m_fullscreenShadowPasses; // one for every render pipeline
++            AZStd::vector<ContactShadowPass*> m_contactShadowPasses; // idem
  
 -            RPI::ParentPass* m_fullscreenShadowBlurPass = nullptr;
 +            AZStd::vector<RPI::ParentPass*> m_fullscreenShadowBlurPasses;
@@ -13309,7 +13781,7 @@ index b270f1192d..64fd0914fb 100644
              uint32_t m_shadowBufferNameIndex = 0;
              uint32_t m_shadowmapIndexTableBufferNameIndex = 0;
  
-@@ -413,6 +439,11 @@ namespace AZ
+@@ -413,6 +446,11 @@ namespace AZ
              Name m_directionalShadowFilteringSamplecountName = Name("o_directional_shadow_filtering_sample_count");
              Name m_directionalShadowReceiverPlaneBiasEnableName = Name("o_directional_shadow_receiver_plane_bias_enable");
              Name m_BlendBetweenCascadesEnableName = Name("o_blend_between_cascades_enable");
@@ -17445,6 +17917,263 @@ index bef6b39ad9..37e6654b7d 100644
              switch (fogSettings->GetFogMode())
              {
              case FogMode::Linear:
+diff --git a/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.cpp b/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.cpp
+new file mode 100644
+index 0000000000..04d639c7a4
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.cpp
+@@ -0,0 +1,169 @@
++/*
++ * Copyright 2023 Sony Interactive Entertainment.
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
++ * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing
++ * permissions and limitations under the License.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Changed from bend_sss_cpu.h of Bend Studio (https://www.bendstudio.com/blog/inside-bend-screen-space-shadows/):
++ * only for directional lights and the full screen, as a pass of Atom.
++ */
++
++#include <Shadows/ContactShadowPass.h>
++
++#include <Atom/RHI/CommandList.h>
++#include <Atom/RPI.Public/Shader/ShaderResourceGroup.h>
++#include <Atom/RPI.Public/View.h>
++
++namespace AZ::Render
++{
++    RPI::Ptr<ContactShadowPass> ContactShadowPass::Create(const RPI::PassDescriptor& descriptor)
++    {
++        return aznew ContactShadowPass(descriptor);
++    }
++
++    ContactShadowPass::ContactShadowPass(const RPI::PassDescriptor& descriptor)
++        : RPI::ComputePass(descriptor)
++    {
++    }
++
++    void ContactShadowPass::SetLight(const Vector3& lightDirection, float length, float thickness)
++    {
++        m_lightDirection = lightDirection;
++        m_length = AZStd::clamp(length, 1.0f, MaxLength);
++        m_thickness = AZStd::clamp(thickness, 0.0001f, 0.2f);
++    }
++
++    bool ContactShadowPass::IsEnabled() const
++    {
++        if (!ComputePass::IsEnabled())
++        {
++            return false;
++        }
++        // The shader needs a perspective: then the last row of the matrix is not (0, 0, 0, 1).
++        const RPI::ViewPtr view = GetView();
++        return view && view->GetViewToClipMatrix().GetElement(3, 3) == 0.0f;
++    }
++
++    // Divides the screen into rings of groups around the light. Each group is a line of GroupSize pixels towards the light.
++    void ContactShadowPass::BuildDispatches(int width, int height, int lightX, int lightY)
++    {
++        m_dispatchCount = 0;
++        const int bounds[4] = { -lightX, lightY - height, width - lightX, lightY }; // of the screen, seen from the light, with y up
++
++        // A rectangle with a corner at the light in each direction. One that is not square needs two dispatches.
++        for (int quadrant = 0; quadrant < 4; ++quadrant)
++        {
++            const bool right = (quadrant & 1) != 0;
++            const bool top = (quadrant & 2) != 0;
++            const bool vertical = quadrant == 0 || quadrant == 3;
++            const int minX = AZStd::max(0, right ? bounds[0] : -bounds[2]) / GroupSize;
++            const int minY = AZStd::max(0, top ? bounds[1] : -bounds[3]) / GroupSize;
++            const int maxX = AZStd::max(0, (right ? bounds[2] : -bounds[0]) + GroupSize * (vertical ? 1 : 2) - 1) / GroupSize;
++            const int maxY = AZStd::max(0, (top ? bounds[3] : -bounds[1]) + GroupSize * (vertical ? 2 : 1) - 1) / GroupSize;
++            if (maxX <= minX || maxY <= minY)
++            {
++                continue;
++            }
++
++            struct Part
++            {
++                int m_countX, m_countY, m_x, m_y;
++            };
++            Part first = { maxX - minX, maxY - minY, (right ? minX : -maxX) + (top ? 1 : 0), (top ? -maxY : minY) + (right ? 1 : 0) };
++            Part second = {};
++
++            // How far the diagonal through the light is from the corner of the screen.
++            const int toDiagonal[4] = { bounds[0] - bounds[1], bounds[2] + bounds[1], -bounds[0] - bounds[3], bounds[3] - bounds[2] };
++            const int split = (toDiagonal[quadrant] + GroupSize - 1) / GroupSize;
++            if (split > 0)
++            {
++                second = first;
++                if (vertical)
++                {
++                    second.m_countY = AZStd::min(first.m_countY, split);
++                    first.m_countY -= second.m_countY;
++                    (quadrant == 0 ? second : first).m_y += quadrant == 0 ? first.m_countY : second.m_countY;
++                    second.m_x -= quadrant == 0 ? 1 : 0;
++                    ++second.m_countX;
++                }
++                else
++                {
++                    second.m_countX = AZStd::min(first.m_countX, split);
++                    first.m_countX -= second.m_countX;
++                    (quadrant == 1 ? second : first).m_x += quadrant == 1 ? first.m_countX : second.m_countX;
++                    second.m_y -= quadrant == 2 ? 1 : 0;
++                    ++second.m_countY;
++                }
++            }
++            for (const Part& part : { first, second })
++            {
++                if (part.m_countX > 0 && part.m_countY > 0)
++                {
++                    Dispatch& dispatch = m_dispatches[m_dispatchCount++];
++                    dispatch.m_groupCountX = part.m_countX;
++                    dispatch.m_groupCountY = part.m_countY;
++                    dispatch.m_offset[0] = part.m_x * GroupSize;
++                    dispatch.m_offset[1] = part.m_y * GroupSize;
++                }
++            }
++        }
++    }
++
++    void ContactShadowPass::CompileResources(const RHI::FrameGraphCompileContext& context)
++    {
++        m_dispatchCount = 0;
++        const RPI::ViewPtr view = GetView();
++        const RPI::PassAttachment* output = GetOutputBinding(0).GetAttachment().get();
++        if (view && output)
++        {
++            const RHI::Size size = output->m_descriptor.m_image.m_size;
++            const Vector4 light = view->GetWorldToClipMatrix() * Vector4::CreateFromVector3AndFloat(-m_lightDirection, 0.0f);
++            // A light that is almost beside the camera is so far away on the screen that floats cannot count its pixels.
++            constexpr float minW = 0.000002f * GroupSize;
++            const float lightW = light.GetW() >= 0.0f ? AZStd::max(light.GetW(), minW) : AZStd::min(light.GetW(), -minW);
++
++            Constants constants = {};
++            constants.m_lightPosition[0] = (light.GetX() / lightW * 0.5f + 0.5f) * size.m_width;
++            constants.m_lightPosition[1] = (light.GetY() / lightW * -0.5f + 0.5f) * size.m_height;
++            constants.m_lightSide = light.GetW() > 0.0f ? 1.0f : -1.0f;
++            constants.m_thickness = m_thickness;
++            constants.m_length = m_length;
++            // The depth is reversed, so it is 0 at the far plane.
++            const Matrix4x4& viewToClip = view->GetViewToClipMatrix();
++            const float farPlane = viewToClip.GetElement(2, 2) != 0.0f ? AZStd::abs(viewToClip.GetElement(2, 3) / viewToClip.GetElement(2, 2)) : 0.0f;
++            constants.m_skyDepth = farPlane > 0.0f ? farPlane * 0.9999f : AZStd::numeric_limits<float>::max();
++            m_shaderResourceGroup->SetConstant(m_constantsIndex, constants);
++
++            BuildDispatches(size.m_width, size.m_height, static_cast<int>(constants.m_lightPosition[0] + 0.5f),
++                static_cast<int>(constants.m_lightPosition[1] + 0.5f));
++            for (size_t i = 0; i < m_dispatchCount; ++i)
++            {
++                Dispatch& dispatch = m_dispatches[i];
++                RHI::DispatchArguments arguments = m_dispatchItem.GetArguments(); // has the threads per group
++                arguments.m_direct.m_totalNumberOfThreadsX = GroupSize * GroupSize;
++                arguments.m_direct.m_totalNumberOfThreadsY = dispatch.m_groupCountX;
++                arguments.m_direct.m_totalNumberOfThreadsZ = dispatch.m_groupCountY;
++                dispatch.m_item.SetArguments(arguments);
++                dispatch.m_item.SetPipelineState(m_pipelineState.get());
++                dispatch.m_item.SetRootConstantSize(sizeof(dispatch.m_offset));
++                dispatch.m_item.SetRootConstants(reinterpret_cast<const uint8_t*>(dispatch.m_offset));
++            }
++        }
++        ComputePass::CompileResources(context);
++    }
++
++    void ContactShadowPass::BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context)
++    {
++        SetSrgsForDispatch(context);
++        for (size_t i = 0; i < m_dispatchCount; ++i)
++        {
++            context.GetCommandList()->Submit(m_dispatches[i].m_item.GetDeviceDispatchItem(context.GetDeviceIndex()), static_cast<uint32_t>(i));
++        }
++    }
++} // namespace AZ::Render
+diff --git a/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.h b/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.h
+new file mode 100644
+index 0000000000..6005cc0c86
+--- /dev/null
++++ b/Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.h
+@@ -0,0 +1,76 @@
++/*
++ * Copyright (c) Contributors to the Open 3D Engine Project.
++ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
++ *
++ * SPDX-License-Identifier: Apache-2.0 OR MIT
++ *
++ */
++#pragma once
++
++#include <Atom/RHI/DispatchItem.h>
++#include <Atom/RPI.Public/Pass/ComputePass.h>
++#include <AzCore/Math/Vector3.h>
++
++namespace AZ::Render
++{
++    //! Finds the small shadows of the sun that shadow maps miss, from the depth on the screen, and adds them to the
++    //! blurred result of the FullscreenShadowPass.
++    class ContactShadowPass final : public RPI::ComputePass
++    {
++        AZ_RPI_PASS(ContactShadowPass);
++
++    public:
++        AZ_RTTI(AZ::Render::ContactShadowPass, "{3B9F0C52-7E14-4D6A-9A83-C1D5E2704F8B}", RPI::ComputePass);
++        AZ_CLASS_ALLOCATOR(ContactShadowPass, SystemAllocator);
++        ~ContactShadowPass() override = default;
++
++        static RPI::Ptr<ContactShadowPass> Create(const RPI::PassDescriptor& descriptor);
++
++        //! SAMPLE_COUNT of ContactShadow.azsl
++        static constexpr float MaxLength = 60.0f;
++
++        //! @param lightDirection in which the light travels
++        //! @param length of the shadows, in pixels
++        //! @param thickness of what casts a shadow, relative to its distance from the camera
++        void SetLight(const Vector3& lightDirection, float length, float thickness);
++
++        bool IsEnabled() const override;
++
++    private:
++        explicit ContactShadowPass(const RPI::PassDescriptor& descriptor);
++
++        void CompileResources(const RHI::FrameGraphCompileContext& context) override;
++        void BuildCommandListInternal(const RHI::FrameGraphExecuteContext& context) override;
++
++        static constexpr int GroupSize = 64; // of ContactShadow.azsl
++        static constexpr size_t MaxDispatchCount = 8;
++
++        struct Dispatch
++        {
++            RHI::DispatchItem m_item{ RHI::MultiDevice::AllDevices };
++            int32_t m_groupCountX = 0;
++            int32_t m_groupCountY = 0;
++            int32_t m_offset[2] = {}; // in groups at first, then the root constants in pixels
++        };
++        // Matches Constants of ContactShadow.azsl
++        struct Constants
++        {
++            float m_lightPosition[2];
++            float m_lightSide;
++            float m_thickness;
++            float m_length;
++            float m_skyDepth;
++            float m_pad[2];
++        };
++
++        void BuildDispatches(int width, int height, int lightX, int lightY);
++
++        Vector3 m_lightDirection = -Vector3::CreateAxisZ();
++        float m_length = MaxLength;
++        float m_thickness = 0.01f;
++
++        AZStd::array<Dispatch, MaxDispatchCount> m_dispatches;
++        size_t m_dispatchCount = 0;
++        RHI::ShaderInputNameIndex m_constantsIndex = "m_constants";
++    };
++} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshComputePass.cpp b/Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshComputePass.cpp
 index 59f7fff4ca..bc79b5d3c6 100644
 --- a/Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshComputePass.cpp
@@ -18929,10 +19658,16 @@ index 0000000000..35efc253b7
 +    };
 +} // namespace AZ::Render
 diff --git a/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake b/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
-index 3f1735fb25..418e686853 100644
+index 3f1735fb25..b45d0806d2 100644
 --- a/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
 +++ b/Gems/Atom/Feature/Common/Code/atom_feature_common_files.cmake
-@@ -313,6 +313,8 @@ set(FILES
+@@ -309,10 +309,14 @@ set(FILES
+     Source/ScreenSpace/DeferredFogSettings.h
+     Source/ScreenSpace/DeferredFogPass.cpp
+     Source/ScreenSpace/DeferredFogPass.h
++    Source/Shadows/ContactShadowPass.cpp
++    Source/Shadows/ContactShadowPass.h
+     Source/Shadows/FullscreenShadowPass.h
      Source/Shadows/FullscreenShadowPass.cpp
      Source/Shadows/ProjectedShadowFeatureProcessor.h
      Source/Shadows/ProjectedShadowFeatureProcessor.cpp
@@ -18941,7 +19676,7 @@ index 3f1735fb25..418e686853 100644
      Source/SkinnedMesh/SkinnedMeshComputePass.cpp
      Source/SkinnedMesh/SkinnedMeshComputePass.h
      Source/SkinnedMesh/SkinnedMeshDispatchItem.cpp
-@@ -333,6 +335,14 @@ set(FILES
+@@ -333,6 +337,14 @@ set(FILES
      Source/SkinnedMesh/SkinnedMeshVertexStreamProperties.h
      Source/SkyBox/SkyBoxFeatureProcessor.cpp
      Source/SkyBox/SkyBoxFeatureProcessor.h

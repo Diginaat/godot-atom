@@ -1131,6 +1131,10 @@ void AtomBridge::register_project_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_shoulder_length", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.923);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/piecewise_shoulder_angle", PROPERTY_HINT_RANGE, "0,1,0.001"), 0.632);
 	GLOBAL_DEF_RST("rendering/atom/default_ambient_occlusion", true); // For environments without SSAO.
+	// Small shadows of the sun that its shadow map misses. They need a sun with a shadow.
+	GLOBAL_DEF("rendering/atom/contact_shadows", false);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/contact_shadow_length", PROPERTY_HINT_RANGE, "12,60,1,suffix:px"), 60.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/atom/contact_shadow_thickness", PROPERTY_HINT_RANGE, "0.05,5,0.05,suffix:%"), 1.0); // Of what casts them, as a part of its distance to the camera.
 	GLOBAL_DEF_RST("rendering/atom/render_in_editor", true);
 	GLOBAL_DEF_RST("rendering/atom/render_thread", true);
 	GLOBAL_DEF_RST("rendering/atom/compile_in_background", true);

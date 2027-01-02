@@ -5,6 +5,7 @@
 #include "../Gems/Atom/Feature/Common/Code/Source/SkyAtmosphere/SkyAtmosphereFeatureProcessor.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/Shadows/FullscreenShadowPass.cpp"
+#include "../Gems/Atom/Feature/Common/Code/Source/Shadows/ContactShadowPass.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/Shadows/ProjectedShadowFeatureProcessor.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshComputePass.cpp"
 #include "../Gems/Atom/Feature/Common/Code/Source/SkinnedMesh/SkinnedMeshDispatchItem.cpp"

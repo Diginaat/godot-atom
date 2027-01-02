@@ -1,0 +1,198 @@
+/*
+ * Copyright 2023 Sony Interactive Entertainment.
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing
+ * permissions and limitations under the License.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Changed from bend_sss_gpu.h of Bend Studio (https://www.bendstudio.com/blog/inside-bend-screen-space-shadows/):
+ * only for directional lights, with linear depth and a length that can be set. Rays start at the centers of pixels, pass smoothly from
+ * one row of pixels to the next, and know the slope of the surface.
+ */
+
+#include <Atom/Features/SrgSemantics.azsli>
+
+// Every group walks along one line towards the light and reads each depth on it once, so that all its pixels share them. That gives
+// every pixel all samples of its ray, without noise. See BuildDispatches() of ContactShadowPass.cpp for how the lines fill the screen.
+#define GROUP_SIZE 64
+#define SAMPLE_COUNT 60        // for every pixel, a multiple of 4; ContactShadowPass::MaxLength
+#define HARD_SAMPLE_COUNT 4    // a multiple of 4. The nearest samples make a full shadow on their own. The others are averaged in 4 sets.
+#define FADE_SAMPLE_COUNT 8    // at the end of the shadow
+#define CONTRAST 4.0           // of the edges of the shadow
+#define READ_COUNT (SAMPLE_COUNT / GROUP_SIZE + 2)
+
+ShaderResourceGroup PassSrg : SRG_PerPass
+{
+    struct Constants
+    {
+        float2 m_lightPosition; // in pixels; where the light is on the screen, or would be
+        float m_lightSide;      // 1 when the light is in front of the camera, -1 behind it
+        float m_thickness;      // of what casts a shadow, relative to its distance from the camera
+        float m_length;         // in pixels
+        float m_skyDepth;       // of pixels without an object
+        float2 m_pad;
+    };
+    Constants m_constants;
+    Texture2D<float> m_depthLinear;
+    Texture2D<float> m_shadow; // of the shadow maps
+    RWTexture2D<float> m_output;
+}
+
+rootconstant int2 s_offset; // of the groups of this dispatch, in pixels from the light
+
+// All are divided by the distance to the light: in that space the rays are parallel.
+groupshared float g_depths[READ_COUNT * GROUP_SIZE];       // of the pixels on the line
+groupshared float g_depthsBefore[READ_COUNT * GROUP_SIZE]; // and of their neighbors across the line
+groupshared float g_depthsAfter[READ_COUNT * GROUP_SIZE];
+groupshared float g_across[READ_COUNT * GROUP_SIZE];       // from the centers of those pixels to the line, -0.5 to 0.5 before the division
+
+// On a straight line in the world 1 / depth changes linearly over the screen. 0 is infinitely far away: the sky,
+// and everything outside of the screen, where the texture gives 0.
+float LoadInverseDepth(int2 pixel)
+{
+    const float depth = PassSrg::m_depthLinear.Load(int3(pixel, 0));
+    return depth > 0.0 && depth < PassSrg::m_constants.m_skyDepth ? rcp(depth) : 0.0;
+}
+
+// The pixel of this thread, its distance to the light along the longest axis, and the step to the same thread of the next group.
+void GetPixelOnRay(int3 groupId, uint threadIndex, out float2 pixel, out float2 groupStep, out float distanceToLight, out bool alongX)
+{
+    int2 xy = groupId.yz * GROUP_SIZE + s_offset;
+    const float2 light = floor(PassSrg::m_constants.m_lightPosition) + 0.5;
+    const float2 lightFraction = PassSrg::m_constants.m_lightPosition - light;
+
+    const int2 signs = sign(xy);
+    const bool horizontal = abs(xy.x + signs.y) < abs(xy.y - signs.x);
+    const int2 axis = int2(horizontal ? signs.y : 0, horizontal ? 0 : -signs.x);
+    xy += axis * groupId.x;
+
+    const float2 position = float2(xy);
+    alongX = abs(position.x) > abs(position.y);
+    const float major = alongX ? position.x : position.y;
+    const float start = abs(major);
+    float fraction = alongX ? lightFraction.x : lightFraction.y;
+    fraction = major > 0.0 ? -fraction : fraction;
+
+    const float2 startPixel = position + light;
+    const float2 endPixel = lerp(PassSrg::m_constants.m_lightPosition, startPixel, (start - GROUP_SIZE + fraction) / (start + fraction));
+    const uint ordered = PassSrg::m_constants.m_lightSide > 0.0 ? threadIndex : (threadIndex ^ (GROUP_SIZE - 1));
+    pixel = lerp(startPixel, endPixel, ordered / float(GROUP_SIZE));
+    groupStep = startPixel - endPixel;
+    distanceToLight = start - ordered + fraction;
+}
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void MainCS(uint3 groupId : SV_GroupID, uint threadIndex : SV_GroupIndex)
+{
+    const float side = -PassSrg::m_constants.m_lightSide;
+    float2 position;
+    float2 groupStep;
+    float distanceToLight;
+    bool alongX;
+    GetPixelOnRay(int3(groupId), threadIndex, position, groupStep, distanceToLight, alongX);
+
+    const int2 pixel = int2(floor(position));
+    const int2 neighbor = alongX ? int2(0, 1) : int2(1, 0);
+    float3 startDepths = 0.0; // of the pixel of this thread, and of its neighbors before and after it
+    float startAcross = 0.0;
+    [unroll] for (uint read = 0; read < READ_COUNT; ++read)
+    {
+        // Along its longest axis the line goes through the centers of pixels. Across it is somewhere between two of them.
+        const int2 texel = int2(floor(position));
+        const float3 depths = float3(LoadInverseDepth(texel), LoadInverseDepth(texel - neighbor), LoadInverseDepth(texel + neighbor));
+        const float across = frac(alongX ? position.y : position.x) - 0.5;
+        const float toLight = rcp(distanceToLight + GROUP_SIZE * read * side);
+        const uint index = read * GROUP_SIZE + threadIndex;
+        g_depths[index] = depths.x * toLight;
+        g_depthsBefore[index] = depths.y * toLight;
+        g_depthsAfter[index] = depths.z * toLight;
+        g_across[index] = across * toLight;
+        if (read == 0)
+        {
+            startDepths = depths;
+            startAcross = across;
+        }
+        position += groupStep * side;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    const float pixelDepth = startDepths.x;
+    const float shadow = PassSrg::m_shadow.Load(int3(pixel, 0));
+    if (pixelDepth <= 0.0 || shadow <= 0.0)
+    {
+        PassSrg::m_output[pixel] = shadow;
+        return;
+    }
+
+    // How the depth of this surface changes across the line, which is exact when it is flat. At an edge one neighbor is another object.
+    const float slopeBefore = pixelDepth - startDepths.y;
+    const float slopeAfter = startDepths.z - pixelDepth;
+    const bool beforeIsFlatter = abs(slopeBefore) < abs(slopeAfter);
+    float slope = beforeIsFlatter ? slopeBefore : slopeAfter;
+    const float otherSlope = beforeIsFlatter ? slopeAfter : slopeBefore;
+    if (slope * otherSlope < 0.0 && abs(slope) > 0.25 * abs(otherSlope))
+    {
+        slope = 0.0; // a thin object between two others
+    }
+
+    // Close to the light a caster is never thinner than what the nearest pixel can show.
+    const float thicknessInverse = min(distanceToLight + side, rcp(PassSrg::m_constants.m_thickness)) * distanceToLight / pixelDepth;
+    const float rayDepth = pixelDepth / distanceToLight;
+    const float middleOfCaster = rayDepth + rcp(thicknessInverse);
+    // From the line to the ray that starts at the center of this pixel. They meet at the light.
+    const float lineToRay = startAcross / distanceToLight;
+    const float fadeScale = CONTRAST / (FADE_SAMPLE_COUNT + 1);
+
+    float hard = 1.0;
+    float4 soft = 1.0;
+    [loop] for (uint first = 0; first < SAMPLE_COUNT; first += 4)
+    {
+        const float4 number = first + float4(1.0, 2.0, 3.0, 4.0);
+        const float4 fade = max(number - (PassSrg::m_constants.m_length - FADE_SAMPLE_COUNT), 0.0) * fadeScale;
+        const float4 sampleDistance = distanceToLight + number * side;
+        if (fade.x >= CONTRAST || sampleDistance.x <= 0.0)
+        {
+            break; // at the end of the shadow, or past the light
+        }
+        if (hard <= 0.0 || !any(soft > 0.0))
+        {
+            break; // it cannot get darker
+        }
+        const uint4 index = threadIndex + first + uint4(1, 2, 3, 4);
+        const float4 depths = float4(g_depths[index.x], g_depths[index.y], g_depths[index.z], g_depths[index.w]);
+        const float4 before = float4(g_depthsBefore[index.x], g_depthsBefore[index.y], g_depthsBefore[index.z], g_depthsBefore[index.w]);
+        const float4 after = float4(g_depthsAfter[index.x], g_depthsAfter[index.y], g_depthsAfter[index.z], g_depthsAfter[index.w]);
+        // Between two rows of pixels. Nearly the same for all four, except beside the light.
+        const float rowStep = rcp(max(sampleDistance.x + 1.5 * side, 1.0));
+        [branch] if (all(max(depths, max(before, after)) + 1.5 * abs(slope) * rowStep < rayDepth))
+        {
+            continue; // everything here is behind the ray
+        }
+        const float4 across = float4(g_across[index.x], g_across[index.y], g_across[index.z], g_across[index.w]) - lineToRay;
+
+        // The depths of the two pixels nearest to the ray, moved along the slope of this surface to the ray: that surface never shadows
+        // itself.
+        const float4 casters = depths + slope * across;
+        const float4 isBefore = float4(across < 0.0);
+        const float4 otherCasters = lerp(after, before, isBefore) + slope * (across + (2.0 * isBefore - 1.0) * rowStep);
+        // 0 for a caster that the ray goes through the middle of, until CONTRAST for one that the ray misses. It does not have to be exact.
+        const float4 lit = saturate(abs(middleOfCaster - casters) * (thicknessInverse * CONTRAST) + fade + 1.0 - CONTRAST);
+        const float4 otherLit = saturate(abs(middleOfCaster - otherCasters) * (thicknessInverse * CONTRAST) + fade + 1.0 - CONTRAST);
+        const float4 isPastLight = float4(sampleDistance <= 0.0);
+        const float4 visible = max(lerp(lit, otherLit, saturate(abs(across * sampleDistance))), isPastLight);
+        if (first < HARD_SAMPLE_COUNT)
+        {
+            hard = min(min(visible.x, visible.y), min(visible.z, visible.w));
+        }
+        else
+        {
+            soft = min(soft, visible);
+        }
+    }
+    PassSrg::m_output[pixel] = min(shadow, min(hard, dot(soft, 0.25)));
+}
