@@ -118,6 +118,7 @@ comes within `distance`, and removes them when it leaves. Changes to a scene are
 - Custom shaders with arrays of cubemaps, textures of whole numbers (`isampler`, `usampler`) or arrays of texture uniforms. These stay gray, and the output says why.
 - Rim of materials has no effect. A material with both transmittance and backlight only gets transmittance.
 - In a `light()` function: area lights are lit by Atom itself, and writing `ALPHA` has no effect.
+- Known problem: once in about a hundred starts of a test, the graphics driver stopped answering and Atom did not draw any more. The cause is not known yet.
 - Known problem: once in many test runs, a mesh that was unused for a while did not come back when an object used it again. There was no error message, and the cause is not known yet.
 - SSIL.
 - `CompositorEffect`: the types Post Opaque, Post Sky, Pre Transparent and Post Transparent run, the first two after sky and fog. Pre Opaque
