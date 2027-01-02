@@ -37,6 +37,11 @@
                     "ScopeAttachmentUsage": "RenderTarget"
                 },
                 {
+                    "Name": "DiffuseInputOutput",
+                    "SlotType": "InputOutput",
+                    "ScopeAttachmentUsage": "RenderTarget"
+                },
+                {
                     "Name": "ReflectionOutput",
                     "SlotType": "Output",
                     "ScopeAttachmentUsage": "RenderTarget"
@@ -217,6 +222,78 @@
                             "FilePath": "Shaders/Reflections/ReflectionGlobalFullscreenEdges.shader"
                         },
                         "StencilRef": 35, // See RenderCommon.h and ReflectionGlobalFullscreen.shader
+                        "BindViewSrg": true
+                    }
+                },
+                {
+                    "Name": "GlobalFullscreenEdgesPass",
+                    "TemplateName": "GlobalFullscreenEdgesPassTemplate",
+                    "Enabled": false, // in place of the passes for the edges of the ambient light and the reflections in a scene without probes
+                    "Connections": [
+                        {
+                            "LocalSlot": "DiffuseInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "Parent",
+                                "Attachment": "DiffuseInputOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ReflectionInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "ReflectionGlobalFullscreenPass",
+                                "Attachment": "ReflectionOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthStencilTextureInput",
+                            "AttachmentRef": {
+                                "Pass": "ReflectionProbeStencilPass",
+                                "Attachment": "DepthStencilInputOutput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "NormalInput",
+                            "AttachmentRef": {
+                                "Pass": "Parent",
+                                "Attachment": "NormalInput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DepthStencilInput",
+                            "AttachmentRef": {
+                                "Pass": "ReflectionProbeStencilPass",
+                                "Attachment": "DepthStencilInputOutput"
+
+                            }
+                        },
+                        {
+                            "LocalSlot": "SpecularF0Input",
+                            "AttachmentRef": {
+                                "Pass": "Parent",
+                                "Attachment": "SpecularF0Input"
+                            }
+                        },
+                        {
+                            "LocalSlot": "AlbedoInput",
+                            "AttachmentRef": {
+                                "Pass": "Parent",
+                                "Attachment": "AlbedoInput"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ReflectionBlendWeightInput",
+                            "AttachmentRef": {
+                                "Pass": "ReflectionProbeBlendWeightPass",
+                                "Attachment": "Output"
+                            }
+                        }
+                    ],
+                    "PassData": {
+                        "$type": "FullscreenTrianglePassData",
+                        "ShaderAsset": {
+                            "FilePath": "Shaders/Reflections/GlobalFullscreenEdges.shader"
+                        },
+                        "StencilRef": 163, // See RenderCommon.h and GlobalFullscreenEdges.shader
                         "BindViewSrg": true
                     }
                 },

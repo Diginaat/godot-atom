@@ -996,9 +996,17 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             setEnabled(passName, viewport.transparent);
         }
         // Without multisampling no pixel shows more than one surface.
-        for (const char* passName : { "MultisampleEdgeStencilPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenEdgesPass" })
+        const bool hasEdges = AZ::RPI::RPISystemInterface::Get()->GetApplicationMultisampleState().m_samples > 1;
+        setEnabled("MultisampleEdgeStencilPass", hasEdges);
+        // Reflection probes only replace the reflections, and only in a part of the image. Without them one pass can do both.
+        const bool hasProbes = host == nullptr || host->HasProbes();
+        for (const char* passName : { "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenEdgesPass" })
         {
-            setEnabled(passName, AZ::RPI::RPISystemInterface::Get()->GetApplicationMultisampleState().m_samples > 1);
+            setEnabled(passName, hasEdges && hasProbes);
+        }
+        for (const char* passName : { "GlobalFullscreenEdgesPass", "DiffuseGlobalFullscreenEdgesOnlyPass" })
+        {
+            setEnabled(passName, hasEdges && !hasProbes);
         }
         for (const char* passName : { "HostScreenPass", "HostScreenMipsPass" })
         {
@@ -1706,7 +1714,7 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
             }
         }
         for (const char* name : { "DiffuseGlobalFullscreenPass", "DiffuseGlobalFullscreenEdgesPass", "ReflectionGlobalFullscreenPass",
-                 "ReflectionGlobalFullscreenEdgesPass", "TransparentPass", "Forward", "ForwardSubsurface" })
+                 "ReflectionGlobalFullscreenEdgesPass", "GlobalFullscreenEdgesPass", "DiffuseGlobalFullscreenEdgesOnlyPass", "TransparentPass", "Forward", "ForwardSubsurface" })
         {
             const auto filter = AZ::RPI::PassFilter::CreateWithPassName(AZ::Name(name), viewport.pipeline.get());
             // The parent of the transparent pass has the same name, and does not draw anything itself.
@@ -2171,6 +2179,10 @@ LONG CALLBACK DredOnCrash(EXCEPTION_POINTERS* info)
 
         // Without this, everything that crosses the ground at height 0 is checked again for every view and shadow.
         AZ::Interface<AZ::IConsole>::Get()->PerformCommand("bg_octreeRootOffset 0.3333333");
+        if (const char* command = std::getenv("SPEED_ATOM_COMMAND")) // one for O3DE's console, to compare settings
+        {
+            AZ::Interface<AZ::IConsole>::Get()->PerformCommand(command);
+        }
         if (const char* culling = std::getenv("SPEED_ATOM_GPU_CULLING")) // 0 never, 1 in large scenes, 2 always
         {
             AZ::Interface<AZ::IConsole>::Get()->PerformCommand(AZStd::string::format("r_meshGpuCulling %d", std::atoi(culling)).c_str());

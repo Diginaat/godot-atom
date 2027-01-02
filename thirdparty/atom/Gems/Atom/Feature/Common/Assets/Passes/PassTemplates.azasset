@@ -417,6 +417,10 @@
                 "Path": "Passes/ReflectionGlobalFullscreen.pass"
             },
             {
+                "Name": "GlobalFullscreenEdgesPassTemplate",
+                "Path": "Passes/GlobalFullscreenEdges.pass"
+            },
+            {
                 "Name": "ReflectionGlobalFullscreenEdgesPassTemplate",
                 "Path": "Passes/ReflectionGlobalFullscreenEdges.pass"
             },

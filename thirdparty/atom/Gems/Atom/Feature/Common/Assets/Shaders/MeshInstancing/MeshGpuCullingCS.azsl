@@ -105,20 +105,21 @@ bool IsVisible(ObjectData item)
     return !isExcluded;
 }
 
+// The first part of the samples, or with isRest what remains after it.
 uint GetFade(float part, bool isRest)
 {
     return clamp(uint(part * 128.0 + 0.5), 1u, 127u) | (isRest ? FADE_REST : 0u);
 }
 
-void AddLod(ModelData model, uint lod, uint objectId, uint fade)
+// Groups that cannot fade are only there with isMostlyVisible.
+void AddLod(ModelData model, uint lod, uint objectId, uint fade, bool isMostlyVisible)
 {
-    const bool isMoreThanHalf = ((fade & 0x7F) >= 64) != ((fade & FADE_REST) != 0);
     const uint first = model.m_lods[lod].m_firstGroup;
     for (uint i = 0; i < model.m_lods[lod].m_groupCount; ++i)
     {
         const uint group = model.m_groups[first + i] & ~GROUP_FADES;
         const bool groupFades = (model.m_groups[first + i] & GROUP_FADES) != 0;
-        if (fade != 0 && !groupFades && !isMoreThanHalf)
+        if (!groupFades && !isMostlyVisible)
         {
             continue;
         }
@@ -142,7 +143,7 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
         return;
     }
 
-    uint rangeFade = 0;
+    float visible = 1.0; // the part of the object that is left near the end of its range
     if (item.m_rangeEnd > 0.0)
     {
         const float3 from = CullingSrg::m_lodCameraAllowedError > 0.0 ? CullingSrg::m_lodCameraPosition : CullingSrg::m_cameraPosition;
@@ -151,15 +152,17 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
         {
             return;
         }
-        rangeFade = part > 0.0 ? GetFade(part, true) : 0;
+        visible = 1.0 - max(part, 0.0);
     }
+    const uint rangeFade = visible < 1.0 ? GetFade(visible, false) : 0;
+    const bool isMostlyVisible = visible >= 0.5;
 
     const ModelData model = CullingSrg::m_models[item.m_model];
     if (model.m_lodType == LOD_SPECIFIC)
     {
         if (model.m_lodOverride < model.m_lodCount)
         {
-            AddLod(model, model.m_lodOverride, objectId, rangeFade);
+            AddLod(model, model.m_lodOverride, objectId, rangeFade, isMostlyVisible);
         }
         return;
     }
@@ -191,13 +194,14 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
         }
         const float error = model.m_lods[selected].m_error * item.m_errorScale;
         const float part = error > 0.0 ? (allowedError / error - 1.0) / CullingSrg::m_lodFade : 1.0;
-        if (selected == 0 || part >= 1.0 || rangeFade != 0)
+        if (selected == 0 || part >= 1.0)
         {
-            AddLod(model, selected, objectId, rangeFade);
+            AddLod(model, selected, objectId, rangeFade, isMostlyVisible);
             return;
         }
-        AddLod(model, selected, objectId, GetFade(part, false));
-        AddLod(model, selected - 1, objectId, GetFade(part, true));
+        // One lod gets the first samples and the other one the last. Near the end of the range nothing is left between them.
+        AddLod(model, selected, objectId, GetFade(part * visible, false), isMostlyVisible && part >= 0.5);
+        AddLod(model, selected - 1, objectId, GetFade(1.0 - (1.0 - part) * visible, true), isMostlyVisible && part < 0.5);
         return;
     }
 
@@ -205,7 +209,7 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
     {
         if (coverage >= model.m_lods[lod].m_minCoverage && coverage <= model.m_lods[lod].m_maxCoverage)
         {
-            AddLod(model, lod, objectId, rangeFade);
+            AddLod(model, lod, objectId, rangeFade, isMostlyVisible);
         }
     }
 }

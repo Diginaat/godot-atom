@@ -147,7 +147,8 @@ namespace AZ::Render
         void ApplyChanges(RPI::CullingScene& cullingScene);
         void FreeUnusedGroups();
         void AddNewGroups();
-        bool CanDrawIndirect(const MeshInstanceGroupData& group) const;
+        static bool ChangesWithFade(const ModelDataInstance& object);
+        bool CanDrawIndirect(const MeshInstanceGroupData& group, uint32_t minMembers) const;
         void UpdateModel(ModelDataInstance& object, RPI::CullingScene& cullingScene);
         bool BuildModel(const ModelDataInstance& object, ModelData& model) const;
         void ReleaseModel(ModelDataInstance& object);

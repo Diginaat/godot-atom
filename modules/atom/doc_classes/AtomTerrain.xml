@@ -10,6 +10,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="finish_loading">
+			<return type="void" />
+			<description>
+				Loads all ground within [member streaming_distance] of the camera and places the plants of each [AtomVegetation] on it, and waits until that is done. Use this behind a loading screen or after moving the camera far away, so that nothing appears while the player looks. Otherwise, the ground and the plants come in the background, the closest ones first.
+			</description>
+		</method>
 		<method name="force_update">
 			<return type="void" />
 			<description>

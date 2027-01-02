@@ -30,6 +30,8 @@
 
 #include "atom_terrain.h"
 
+#include "atom_vegetation.h"
+
 #include "atom_material.h"
 
 #include "core/object/callable_mp.h"
@@ -668,6 +670,64 @@ bool AtomTerrain::get_view_position(Vector3 &r_position) const {
 	return true;
 }
 
+// Takes a region that was loaded in the background.
+void AtomTerrain::_take_region(const Vector2i &p_location) {
+	const String path = data->get_region_path(p_location);
+	const Ref<AtomTerrainRegion> region = ResourceLoader::load_threaded_get(path);
+	if (region.is_null()) {
+		ERR_PRINT(vformat("Cannot load the terrain region \"%s\".", path));
+		failed_regions.insert(p_location);
+		return;
+	}
+	if (data->get_region(p_location).is_null()) {
+		stream_step = STREAM_LOADING;
+		data->add_loaded_region(p_location, region);
+		stream_step = STREAM_NONE;
+		if (data->get_region(p_location).is_null()) {
+			failed_regions.insert(p_location); // Not of this terrain.
+		}
+	}
+}
+
+void AtomTerrain::finish_loading() {
+	ERR_FAIL_COND_MSG(!is_inside_tree(), "The terrain has to be in the scene tree.");
+	Vector3 view;
+	if (data.is_valid() && !data->get_region_folder().is_empty() && get_view_position(view)) {
+		const float size = data->get_region_size() * data->get_spacing();
+		const Vector2 center = Vector2(view.x, view.z);
+		const Vector2i first = Vector2i(((center - Vector2(streaming_distance, streaming_distance)) / size).floor());
+		const Vector2i last = Vector2i(((center + Vector2(streaming_distance, streaming_distance)) / size).floor());
+		for (int z = first.y; z <= last.y; z++) {
+			for (int x = first.x; x <= last.x; x++) {
+				const Vector2i location = Vector2i(x, z);
+				const float distance = center.distance_to(center.clamp(Vector2(location) * size, Vector2(location + Vector2i(1, 1)) * size));
+				if (distance > streaming_distance || !data->is_region_stored(location) || data->get_region(location).is_valid() || loading_regions.has(location) || failed_regions.has(location)) {
+					continue;
+				}
+				if (ResourceLoader::load_threaded_request(data->get_region_path(location), "AtomTerrainRegion") == OK) {
+					loading_regions.insert(location);
+				} else {
+					failed_regions.insert(location);
+				}
+			}
+		}
+		LocalVector<Vector2i> loading;
+		for (const Vector2i &location : loading_regions) {
+			loading.push_back(location);
+		}
+		loading_regions.clear();
+		for (const Vector2i &location : loading) {
+			_take_region(location);
+		}
+	}
+	force_update();
+	for (int i = 0; i < get_child_count(); i++) {
+		if (AtomVegetation *vegetation = Object::cast_to<AtomVegetation>(get_child(i))) {
+			vegetation->force_update();
+		}
+	}
+}
+
 // Keeps the regions around the camera in memory. A part of the work is done in every frame.
 void AtomTerrain::_stream_regions() {
 	Vector3 view;
@@ -698,20 +758,10 @@ void AtomTerrain::_stream_regions() {
 			continue;
 		}
 		finished.push_back(location);
-		const Ref<AtomTerrainRegion> region = ResourceLoader::load_threaded_get(path);
-		if (region.is_null()) {
-			ERR_PRINT(vformat("Cannot load the terrain region \"%s\".", path));
-			failed_regions.insert(location);
-			continue;
-		}
-		if (data->get_region(location).is_null()) {
-			stream_step = STREAM_LOADING;
-			data->add_loaded_region(location, region);
-			stream_step = STREAM_NONE;
+		const bool is_new = data->get_region(location).is_null();
+		_take_region(location);
+		if (is_new && !failed_regions.has(location)) {
 			is_busy = true;
-			if (data->get_region(location).is_null()) {
-				failed_regions.insert(location); // Not of this terrain.
-			}
 			break; // One in each frame.
 		}
 	}
@@ -1022,6 +1072,7 @@ void AtomTerrain::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_physics_material", "material"), &AtomTerrain::set_physics_material);
 	ClassDB::bind_method(D_METHOD("get_physics_material"), &AtomTerrain::get_physics_material);
 	ClassDB::bind_method(D_METHOD("force_update"), &AtomTerrain::force_update);
+	ClassDB::bind_method(D_METHOD("finish_loading"), &AtomTerrain::finish_loading);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "data", PROPERTY_HINT_RESOURCE_TYPE, "AtomTerrainData"), "set_data", "get_data");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "layers", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("Material")), "set_layers", "get_layers");

@@ -31,6 +31,12 @@
 #define SAMPLE_FREQUENCY 0
 #endif
 
+// Whether this also calculates what DiffuseGlobalFullscreen.azsl does, for a scene without reflection probes. Finding the light of the
+// host takes the most time, and both need it.
+#ifndef WITH_DIFFUSE
+#define WITH_DIFFUSE 0
+#endif
+
 #include <scenesrg_all.srgi>
 #include <viewsrg_all.srgi>
 
@@ -79,24 +85,35 @@ VSOutput MainVS(VSInput input)
     return OUT;
 }
 
+struct ReflectionOutput
+{
+    float4 m_color : SV_Target0;
+#if WITH_DIFFUSE
+    float4 m_diffuse : SV_Target1;
+#endif
+};
+
 // Pixel Shader
 #if SAMPLE_FREQUENCY
-PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+ReflectionOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
 {
 #else
-PSOutput MainPS(VSOutput IN)
+ReflectionOutput MainPS(VSOutput IN)
 {
     const uint sampleIndex = 0;
 #endif
+    ReflectionOutput OUT;
+    OUT.m_color = float4(0.0f, 0.0f, 0.0f, 1.0f);
+
     float4 encodedNormal = PassSrg::m_normal.Load(IN.m_position.xy, sampleIndex);
     float3 normal = DecodeNormalSignedOctahedron(encodedNormal.rgb);
     bool enableIBL = DecodeUnorm2BitFlag1(encodedNormal.a);
+#if !WITH_DIFFUSE
     if (!enableIBL)
     {
-        PSOutput OUT;
-        OUT.m_color = float4(0.0f, 0.0f, 0.0f, 1.0f);
         return OUT;
     }
+#endif
 
     bool multiScatterCompensationEnabled = DecodeUnorm2BitFlag2(encodedNormal.a);
     float4 albedo = PassSrg::m_albedo.Load(IN.m_position.xy, sampleIndex);
@@ -108,6 +125,21 @@ PSOutput MainPS(VSOutput IN)
     PassSrg::m_depth.GetDimensions(dimensions.x, dimensions.y, samples);
     float depth = PassSrg::m_depth.Load(IN.m_position.xy, sampleIndex).r;
     float3 positionWS = ReconstructWorldPositionFromDepth(IN.m_position.xy, depth, dimensions, sampleIndex).xyz;
+
+    float4 hostAmbient, hostReflection;
+    SampleHostLight(positionWS, normal, hostAmbient, hostReflection);
+
+#if WITH_DIFFUSE
+    float3 irradianceDir = MultiplyVectorQuaternion(normal, SceneSrg::m_iblOrientation);
+    float3 irradiance = SceneSrg::m_diffuseEnvMap.Sample(SceneSrg::m_samplerEnv, GetCubemapCoords(irradianceDir)).rgb;
+    irradiance *= pow(2.0, SceneSrg::m_iblExposure);
+    irradiance = irradiance * (1.0f - hostAmbient.a) + hostAmbient.rgb;
+    OUT.m_diffuse = float4(albedo.rgb * irradiance, 1.0f);
+    if (!enableIBL)
+    {
+        return OUT;
+    }
+#endif
 
     // sample blend weight at this location
     float blendWeight = PassSrg::m_blendWeight.Load(IN.m_position.xy, sampleIndex).r;
@@ -124,8 +156,6 @@ PSOutput MainPS(VSOutput IN)
     reflectDir = MultiplyVectorQuaternion(reflectDir, SceneSrg::m_iblOrientation);
     float3 globalSpecular = SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetReflectionMip(roughness)).rgb;
 
-    float4 hostAmbient, hostReflection;
-    SampleHostLight(positionWS, normal, hostAmbient, hostReflection);
     globalSpecular = globalSpecular * (1.0f - hostReflection.a) + hostReflection.rgb;
 
     float NdotV = saturate(dot(normal, dirToCamera));
@@ -140,7 +170,6 @@ PSOutput MainPS(VSOutput IN)
     // maybe attenuate the specular 
     specular *= specularOcclusion;
 
-    PSOutput OUT;
     OUT.m_color = float4(specular, 1.0f);
     return OUT;
 }

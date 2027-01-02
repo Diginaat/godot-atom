@@ -98,6 +98,7 @@ class AtomTerrain : public Node3D {
 		STREAM_UNLOADING,
 	};
 	StreamStep stream_step = STREAM_NONE;
+	void _take_region(const Vector2i &p_location);
 	void _stream_regions();
 	void _drop_loading_regions();
 
@@ -163,6 +164,7 @@ public:
 	// Changes of the data show up by themselves in the next frame. This does it now, for example for a ray cast.
 	// It also reads the colors of the layers again, as not every material tells that it changed.
 	void force_update();
+	void finish_loading();
 
 	virtual PackedStringArray get_configuration_warnings() const override;
 

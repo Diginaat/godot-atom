@@ -31,7 +31,7 @@ namespace AZ::Render
 
     namespace
     {
-        constexpr uint32_t MinGroupMembers = 32; // to use an indirect draw call
+        constexpr uint32_t MinGroupMembers = 32; // to use an indirect draw call, for objects that do not fade
         constexpr uint32_t MinObjects = 4096; // Below this the CPU is fast enough.
         constexpr uint32_t ObjectsPerBlock = 64;
         constexpr uint32_t ThreadsPerGroup = 64;
@@ -199,9 +199,28 @@ namespace AZ::Render
         }
     }
 
-    bool MeshGpuCulling::CanDrawIndirect(const MeshInstanceGroupData& group) const
+    bool MeshGpuCulling::ChangesWithFade(const ModelDataInstance& object)
     {
-        const uint32_t minMembers = r_meshGpuCulling == 2 ? 1 : MinGroupMembers;
+        const RPI::Cullable& cullable = object.m_cullable;
+        if (cullable.m_lodData.m_lods.size() < 2 && cullable.m_cullData.m_rangeEnd <= 0.0f)
+        {
+            return false;
+        }
+        for (const auto& instances : object.m_postCullingInstanceDataByLod)
+        {
+            for (const auto& instance : instances)
+            {
+                if (CanFade(instance.m_instanceGroupHandle->m_drawPacket))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool MeshGpuCulling::CanDrawIndirect(const MeshInstanceGroupData& group, uint32_t minMembers) const
+    {
         const RHI::DrawPacket* drawPacket = group.m_drawPacket.GetRHIDrawPacket();
         if (group.m_isTransparent || group.m_hostCopies || group.m_count < minMembers || !drawPacket || drawPacket->GetDrawItemCount() == 0)
         {
@@ -222,12 +241,14 @@ namespace AZ::Render
             {
                 continue;
             }
+            // Only the GPU fades between lods, so objects that do so go there even if there are few of them.
+            const uint32_t minMembers = r_meshGpuCulling == 2 || ChangesWithFade(*object) ? 1 : MinGroupMembers;
             for (const auto& instances : object->m_postCullingInstanceDataByLod)
             {
                 for (const auto& instance : instances)
                 {
                     MeshInstanceGroupData& data = *instance.m_instanceGroupHandle;
-                    if (data.m_gpuGroup || !CanDrawIndirect(data))
+                    if (data.m_gpuGroup || !CanDrawIndirect(data, minMembers))
                     {
                         continue;
                     }

@@ -41,8 +41,11 @@
 #include "servers/rendering/rendering_server.h"
 
 static constexpr int FLOATS = 12; // Of one plant in a MultiMesh.
-static constexpr uint32_t MAX_TASKS = 8;
-static constexpr int MAX_FINISHED = 4; // In each frame.
+static constexpr uint32_t MAX_TASKS = 64;
+// In each frame. Many squares have no plants, as the ground is not right for them; those take nearly no time.
+static constexpr int MAX_STARTED = 8;
+static constexpr int MAX_FINISHED = 6;
+static constexpr int MAX_FINISHED_PLANTS = 4096; // Or one square with more.
 static constexpr int MAX_PER_CELL = 1 << 16;
 static constexpr float MIN_CELL_SIZE = 8.0f;
 // From this part of its distance on there are fewer and fewer plants of a kind.
@@ -496,16 +499,18 @@ void AtomVegetation::_update_cells(bool p_wait) {
 	}
 	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
 	int finished = 0;
+	int finished_plants = 0;
 	for (uint32_t i = 0; i < tasks.size();) {
-		if (!p_wait && (finished == MAX_FINISHED || !pool->is_task_completed(tasks[i]->id))) {
+		if (!p_wait && (finished == MAX_FINISHED || finished_plants >= MAX_FINISHED_PLANTS || !pool->is_task_completed(tasks[i]->id))) {
 			i++;
 			continue;
 		}
 		pool->wait_for_task_completion(tasks[i]->id);
+		finished += tasks[i]->buffer.is_empty() ? 0 : 1;
+		finished_plants += tasks[i]->buffer.size() / FLOATS;
 		_finish_task(tasks[i]);
 		memdelete(tasks[i]);
 		tasks.remove_at(i);
-		finished++;
 	}
 
 	const Vector2 center = Vector2(view.x, view.z);
@@ -607,8 +612,9 @@ void AtomVegetation::_update_cells(bool p_wait) {
 	}
 
 	wanted.sort();
+	int started = 0;
 	for (const Wanted &next : wanted) {
-		if (!p_wait && tasks.size() >= MAX_TASKS) {
+		if (!p_wait && (started == MAX_STARTED || tasks.size() >= MAX_TASKS)) {
 			break;
 		}
 		Field &field = fields[next.plant];
@@ -619,6 +625,7 @@ void AtomVegetation::_update_cells(bool p_wait) {
 		Cell &cell = field.cells[next.cell];
 		cell.is_loading = true;
 		cell.is_dirty = false;
+		started++;
 		Task *task = _create_task(next.plant, next.cell);
 		tasks.push_back(task);
 		task->id = pool->add_native_task(&AtomVegetation::_run_task, task, false, "Atom vegetation");
