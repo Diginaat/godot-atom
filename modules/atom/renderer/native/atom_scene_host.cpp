@@ -1801,17 +1801,37 @@ SpeedAtomStatus SceneHost::SetTypedMaterial(uint64_t id, const SpeedAtomSceneTyp
 
 void SceneHost::UpdateMaterialUsers(uint64_t material, bool replaced)
 {
-    ForEachInstance([&](InstanceEntry& instance)
+    const auto needsUpdate = [&](const InstanceEntry& instance)
     {
-        if (AZStd::find(instance.materials.begin(), instance.materials.end(), material) != instance.materials.end())
+        // Without shadows, or with shadows that are never cached, a new opacity changes nothing here. The materials of plants often
+        // change in every frame.
+        constexpr uint32_t withoutCache = SPEED_ATOM_INSTANCE_ANIMATED | SPEED_ATOM_INSTANCE_NO_SHADOW;
+        return (replaced || !(instance.flags & withoutCache)) &&
+            AZStd::find(instance.materials.begin(), instance.materials.end(), material) != instance.materials.end();
+    };
+    const auto update = [&](InstanceEntry& instance)
+    {
+        if (replaced)
         {
-            if (replaced)
-            {
-                m_meshFp->SetCustomMaterials(instance.handle, MakeMaterialMap(instance));
-            }
-            ApplyTransform(instance); // counts as moved, so that cached shadows show the new opacity
+            m_meshFp->SetCustomMaterials(instance.handle, MakeMaterialMap(instance));
         }
-    });
+        ApplyTransform(instance); // counts as moved, so that cached shadows show the new opacity
+    };
+    for (auto& [id, instance] : m_instances)
+    {
+        if (needsUpdate(instance))
+        {
+            update(instance);
+        }
+    }
+    for (auto& [id, group] : m_copies)
+    {
+        // All copies have the same materials and flags.
+        if (!group.copies.empty() && needsUpdate(group.copies.front()))
+        {
+            AZStd::for_each(group.copies.begin(), group.copies.end(), update);
+        }
+    }
 }
 
 void SceneHost::RemoveMaterial(uint64_t id)

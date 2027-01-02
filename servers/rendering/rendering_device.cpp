@@ -981,11 +981,32 @@ Error RenderingDevice::_insert_staging_block(StagingBuffers &p_staging_buffers) 
 	return OK;
 }
 
+// Frees blocks that the GPU no longer needs, until the buffers fit in their limit again.
+void RenderingDevice::_free_extra_staging_blocks(StagingBuffers &p_staging_buffers) {
+	const uint64_t max_blocks = p_staging_buffers.max_size / p_staging_buffers.block_size;
+	for (int64_t i = p_staging_buffers.blocks.size() - 1; i >= 0 && uint64_t(p_staging_buffers.blocks.size()) > max_blocks; i--) {
+		const StagingBufferBlock &block = p_staging_buffers.blocks[i];
+		if (i == p_staging_buffers.current || block.frame_used + frames.size() > frames_drawn) {
+			continue;
+		}
+		driver->buffer_unmap(block.driver_id);
+		driver->buffer_free(block.driver_id);
+		p_staging_buffers.blocks.remove_at(i);
+		if (i < p_staging_buffers.current) {
+			p_staging_buffers.current--;
+		}
+	}
+}
+
 Error RenderingDevice::_staging_buffer_allocate(StagingBuffers &p_staging_buffers, uint32_t p_amount, uint32_t p_required_align, uint32_t &r_alloc_offset, uint32_t &r_alloc_size, StagingRequiredAction &r_required_action, bool p_can_segment) {
 	// Determine a block to use.
 
 	r_alloc_size = p_amount;
 	r_required_action = STAGING_REQUIRED_ACTION_NONE;
+
+	// The work of a compute queue can wait for work of the main queue that is only submitted later, so waiting for it here could take
+	// forever. It gets more blocks instead, which _begin_frame() frees again.
+	const uint64_t max_size = is_on_compute_queue ? UINT64_MAX : p_staging_buffers.max_size;
 
 	while (true) {
 		r_alloc_offset = 0;
@@ -1024,7 +1045,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers &p_staging_buffer
 				// Possible in a single frame.
 				if (p_staging_buffers.blocks[p_staging_buffers.current].frame_used == frames_drawn) {
 					// Guess we did.. ok, let's see if we can insert a new block.
-					if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size < p_staging_buffers.max_size) {
+					if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size < max_size) {
 						// We can, so we are safe.
 						RETURN_IF_ERROR(_insert_staging_block(p_staging_buffers));
 						// Claim for this frame.
@@ -1049,7 +1070,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers &p_staging_buffer
 			p_staging_buffers.blocks.write[p_staging_buffers.current].fill_amount = 0;
 		} else {
 			// This block may still be in use, let's not touch it unless we have to, so.. can we create a new one?
-			if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size < p_staging_buffers.max_size) {
+			if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size < max_size) {
 				// We are still allowed to create a new block, so let's do that and insert it for current pos.
 				RETURN_IF_ERROR(_insert_staging_block(p_staging_buffers));
 				// Claim for this frame.
@@ -8412,6 +8433,11 @@ void RenderingDevice::_begin_frame(bool p_presented) {
 	// Erase pending resources.
 	GodotProfileZoneGrouped(_profile_zone, "_free_pending_resources");
 	_free_pending_resources(frame);
+
+	if (is_on_compute_queue) {
+		_free_extra_staging_blocks(upload_staging_buffers);
+		_free_extra_staging_blocks(download_staging_buffers);
+	}
 
 	// Advance staging buffers if used.
 	if (upload_staging_buffers.used) {
