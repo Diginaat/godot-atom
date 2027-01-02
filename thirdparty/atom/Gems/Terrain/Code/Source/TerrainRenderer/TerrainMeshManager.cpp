@@ -851,12 +851,13 @@ namespace Terrain
                 const uint16_t bottomLeft = topLeft + m_gridVerts1D;
                 const uint16_t bottomRight = bottomLeft + 1;
 
+                // The same two triangles as in the collision of the host, where Y points the other way.
                 indices.at(quadOrder + 0) = topLeft;
                 indices.at(quadOrder + 1) = topRight;
-                indices.at(quadOrder + 2) = bottomLeft;
-                indices.at(quadOrder + 3) = bottomLeft;
-                indices.at(quadOrder + 4) = topRight;
-                indices.at(quadOrder + 5) = bottomRight;
+                indices.at(quadOrder + 2) = bottomRight;
+                indices.at(quadOrder + 3) = topLeft;
+                indices.at(quadOrder + 4) = bottomRight;
+                indices.at(quadOrder + 5) = bottomLeft;
             }
         }
 
@@ -1011,10 +1012,11 @@ namespace Terrain
                 uint16_t lodIndex1 = (yPos / 2) * lodGridVerts1D + (xPos / 2);
                 uint16_t lodIndex2 = lodIndex1;
 
+                // In the middle of a quad, the position is on the edge between the top left and the bottom right, see CreateCommonBuffers().
                 if (xPos % 2 == 1)
                 {
                     // x position is between two vertices in the row
-                    ++lodIndex1;
+                    ++lodIndex2;
                 }
                 if (yPos % 2 == 1)
                 {

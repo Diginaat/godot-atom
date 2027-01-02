@@ -68,7 +68,7 @@ bool ComputeProbeSpecular(float2 screenCoords, float3 positionWS, float4x4 obbTr
 
     // compute final specular amount
     float3 multiScatterCompensation = GetMultiScatterCompensation(specularF0, brdf, multiScatterCompensationEnabled);
-    specular = probeSpecular * multiScatterCompensation * (specularF0.xyz * brdf.x + brdf.y);
+    specular = probeSpecular * multiScatterCompensation * (specularF0.xyz * brdf.x + brdf.y * GetReflectanceF90(real3(specularF0.xyz)));
 
     return true;
 }

@@ -4594,13 +4594,15 @@ index cd73f6959d..0e48b5cf32 100644
          lightingData.diffuseLighting += GetDiffuseLighting(surface, lightingData, lightIntensity, m_posToLightDir) * litRatio;
  
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
-index a54898a5ea..b391c5e9b4 100644
+index a54898a5ea..1669e2de44 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Lights/Ibl.azsli
-@@ -19,6 +19,15 @@
+@@ -18,6 +18,16 @@
+ #include <Atom/Features/PBR/Lights/LightTypesCommon.azsli>
  #include <Atom/Features/PBR/Lights/ReflectionProbeData.azsli>
  #include <Atom/Features/PBR/LightingUtils.azsli>
- 
++#include <Atom/Features/PBR/Microfacet/Fresnel.azsli>
++
 +// Set to 1 when the PassSrg has the indirect light of the host.
 +#ifndef IBL_USES_HOST_LIGHT
 +#define IBL_USES_HOST_LIGHT 0
@@ -4609,11 +4611,28 @@ index a54898a5ea..b391c5e9b4 100644
 +#if IBL_USES_HOST_LIGHT
 +#include <Atom/Feature/Common/Assets/Shaders/DiffuseGlobalIllumination/HostLight.azsli>
 +#endif
-+
+ 
  #ifndef ENABLE_REFLECTIONPROBE_PARALLAXCORRECTION
  #define ENABLE_REFLECTIONPROBE_PARALLAXCORRECTION 1
+@@ -73,7 +83,7 @@ real3 GetIblSpecular(
+ 
+     // global
+     real3 outSpecular = real3(SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetRoughnessMip(roughnessLinear)).rgb);
+-    outSpecular *= (specularF0 * brdf.x + brdf.y);
++    outSpecular *= (specularF0 * brdf.x + brdf.y * GetReflectanceF90(specularF0));
+ 
+     // reflection probe
+     if (reflectionProbe.m_useReflectionProbe)
+@@ -89,7 +99,7 @@ real3 GetIblSpecular(
+         }
  #endif
-@@ -115,9 +124,21 @@ void ApplyIBL(Surface surface, inout LightingData lightingData, bool useDiffuseI
+         real3 probeSpecular = real3(reflectionProbeCubemap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetRoughnessMip(roughnessLinear)).rgb);
+-        probeSpecular *= (specularF0 * brdf.x + brdf.y);
++        probeSpecular *= (specularF0 * brdf.x + brdf.y * GetReflectanceF90(specularF0));
+ 
+ #if ENABLE_REFLECTIONPROBE_BLENDING
+         // compute blend amount based on world position in the reflection probe volume
+@@ -115,9 +125,21 @@ void ApplyIBL(Surface surface, inout LightingData lightingData, bool useDiffuseI
      {
          real globalIblExposure = pow(2.0, real(SceneSrg::m_iblExposure));
  
@@ -4635,7 +4654,7 @@ index a54898a5ea..b391c5e9b4 100644
              lightingData.diffuseLighting += (iblDiffuse * globalIblExposure * lightingData.diffuseAmbientOcclusion);
          }
  
-@@ -128,6 +149,11 @@ void ApplyIBL(Surface surface, inout LightingData lightingData, bool useDiffuseI
+@@ -128,6 +150,11 @@ void ApplyIBL(Surface surface, inout LightingData lightingData, bool useDiffuseI
              for (uint viewIndex = 0; viewIndex < GET_SHADING_VIEW_COUNT; ++viewIndex)
              {
                  real3 iblSpecular = GetIblSpecular(surface.position, surface.GetSpecularNormal(), surface.GetSpecularF0(), surface.roughnessLinear, lightingData.dirToCamera[viewIndex], lightingData.brdf[viewIndex], reflectionProbe, reflectionProbeCubemap);
@@ -4665,6 +4684,42 @@ index 689b5dd9fb..e2225fdfdf 100644
          // Diffuse contribution
          lightingData.diffuseLighting += GetDiffuseLighting(surface, lightingData, m_lightIntensity, m_surfaceToLightDirection) * litRatio;
  
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/MaterialUtils.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/MaterialUtils.azsli
+index f33f1e81df..f64da64d4f 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/MaterialUtils.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/MaterialUtils.azsli
+@@ -51,7 +51,8 @@ real3 GetAlbedo(real3 baseColor, real metallic)
+ real3 CalculateSpecularF0(real3 baseColor, real metallic, real specularF0Factor)
+ {
+     real3 dielectricSpecularF0 = MaxDielectricSpecularF0 * specularF0Factor;
+-    return lerp(dielectricSpecularF0, baseColor, metallic);
++    // Black metals keep their reflections at grazing angles, see GetReflectanceF90().
++    return max(lerp(dielectricSpecularF0, baseColor, metallic), 0.0203 * metallic);
+ }
+ 
+ // Manipulates surface specularF0 to apply a clear coat factor
+diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Microfacet/Fresnel.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Microfacet/Fresnel.azsli
+index 3c495120fe..e0d974c7d6 100644
+--- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Microfacet/Fresnel.azsli
++++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/PBR/Microfacet/Fresnel.azsli
+@@ -27,9 +27,16 @@ real FresnelSchlickF90_1(const real HdotV, const real F0, const real F90)
+     return F0 + (F90 - F0) * pow(1.0 - HdotV, 5.0);
+ }
+ 
++//! The reflectance at grazing angles. No real surface reflects less than 2 percent from the front, so a lower F0 is a choice
++//! for a surface that hides its own reflections, like grass, and it has to go down from all angles. As in Filament and the host.
++real GetReflectanceF90(const real3 F0)
++{
++    return saturate(dot(F0, real3(16.5, 16.5, 16.5)));
++}
++
+ real3 FresnelSchlick(const real HdotV, const real3 F0)
+ {
+-    return FresnelSchlickF90(HdotV, F0, 1.0);
++    return FresnelSchlickF90(HdotV, F0, GetReflectanceF90(F0));
+ }
+ 
+ real FresnelSchlick_1(const real HdotV, const real F0)
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Deferred/DeferredPassPipelineCallbacks.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Deferred/DeferredPassPipelineCallbacks.azsli
 index 36feb34e2e..6cb0bc33ba 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Deferred/DeferredPassPipelineCallbacks.azsli
@@ -4741,7 +4796,7 @@ index 0142277353..2771e7eee5 100644
  
          DirectionalLightUtil light = DirectionalLightUtil::Init(srgLight, surface);
 diff --git a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
-index 6a8f18a3e7..e7186000ee 100644
+index 6a8f18a3e7..1c872eae92 100644
 --- a/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/ShaderLib/Atom/Features/Pipeline/Forward/ForwardPassIbl.azsli
 @@ -10,17 +10,73 @@
@@ -4809,7 +4864,7 @@ index 6a8f18a3e7..e7186000ee 100644
 +    real3 specular = GetIblSpecular(surface.position, GetReflectionNormal(surface, dirToCamera, 1.0), specularF0, surface.roughnessLinear, dirToCamera,
 +        brdf, ObjectSrg::m_reflectionProbeData, ObjectSrg::m_reflectionProbeCubeMap);
 +    const float4 hostLight = SampleHostLightBlurred(surface.position);
-+    specular = specular * real(1.0 - hostLight.a) + real3(hostLight.rgb) * (specularF0 * brdf.x + brdf.y);
++    specular = specular * real(1.0 - hostLight.a) + real3(hostLight.rgb) * (specularF0 * brdf.x + brdf.y * GetReflectanceF90(specularF0));
 +
 +    const real coatNdotV = max(saturate(dot(surface.clearCoat.normal, dirToCamera)), 0.01);
 +    const real3 coatResponse = FresnelSchlickWithRoughness(coatNdotV, real3(0.04, 0.04, 0.04), surface.clearCoat.roughness) * surface.clearCoat.factor;
@@ -8846,7 +8901,7 @@ index fd8a63e9c9..8a504b6d67 100644
              "FrontFace" :
              {
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
-index f41d5b2ebe..0eb869abed 100644
+index f41d5b2ebe..c1837ce490 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionGlobalFullscreen.azsl
 @@ -18,14 +18,25 @@
@@ -8957,7 +9012,7 @@ index f41d5b2ebe..0eb869abed 100644
      // sample blend weight at this location
      float blendWeight = PassSrg::m_blendWeight.Load(IN.m_position.xy, sampleIndex).r;
  
-@@ -103,10 +151,12 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
+@@ -103,16 +151,18 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
      float3 specularF0 = PassSrg::m_specularF0.Load(IN.m_position.xy, sampleIndex).rgb;
      float roughness = PassSrg::m_specularF0.Load(IN.m_position.xy, sampleIndex).a;
  
@@ -8972,6 +9027,13 @@ index f41d5b2ebe..0eb869abed 100644
  
      float NdotV = saturate(dot(normal, dirToCamera));
      NdotV = max(NdotV, 0.01f);    // [GFX TODO][ATOM-4466] This is a current band-aid for specular noise at grazing angles.
+     float2 brdf = PassSrg::m_brdfMap.Sample(PassSrg::LinearSampler, GetBRDFTexCoords(roughness, NdotV)).rg;
+     float3 multiScatterCompensation = GetMultiScatterCompensation(specularF0, brdf, multiScatterCompensationEnabled);
+-    float3 specular = blendWeight * globalSpecular * multiScatterCompensation * (specularF0 * brdf.x + brdf.y);
++    float3 specular = blendWeight * globalSpecular * multiScatterCompensation * (specularF0 * brdf.x + brdf.y * GetReflectanceF90(real3(specularF0)));
+ 
+     // apply exposure setting
+     specular *= pow(2.0, SceneSrg::m_iblExposure);
 @@ -120,7 +170,6 @@ PSOutput MainPS(VSOutput IN, in uint sampleIndex : SV_SampleIndex)
      // maybe attenuate the specular 
      specular *= specularOcclusion;
@@ -9268,10 +9330,10 @@ index 0000000000..d0ec6db139
 +    return float4(color * max(weight, 1.0f), min(weight, 1.0f));
 +}
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderCommon.azsli b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderCommon.azsli
-index 6efe95698c..467f3d86b4 100644
+index 6efe95698c..232d5e1665 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderCommon.azsli
 +++ b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderCommon.azsli
-@@ -52,15 +52,19 @@ bool ComputeProbeSpecular(float2 screenCoords, float3 positionWS, float4x4 obbTr
+@@ -52,19 +52,23 @@ bool ComputeProbeSpecular(float2 screenCoords, float3 positionWS, float4x4 obbTr
      float3 localReflectDir = reflectDir;
      if (ObjectSrg::m_useParallaxCorrection)
      {
@@ -9296,6 +9358,11 @@ index 6efe95698c..467f3d86b4 100644
  
      // compute final specular amount
      float3 multiScatterCompensation = GetMultiScatterCompensation(specularF0, brdf, multiScatterCompensationEnabled);
+-    specular = probeSpecular * multiScatterCompensation * (specularF0.xyz * brdf.x + brdf.y);
++    specular = probeSpecular * multiScatterCompensation * (specularF0.xyz * brdf.x + brdf.y * GetReflectanceF90(real3(specularF0.xyz)));
+ 
+     return true;
+ }
 diff --git a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.azsl b/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.azsl
 index d6c093d471..59137b0699 100644
 --- a/Gems/Atom/Feature/Common/Assets/Shaders/Reflections/ReflectionProbeRenderInner.azsl
@@ -22475,7 +22542,7 @@ index 329df6deef..38070d35bd 100644
          AZStd::vector<AZ::RPI::RenderPass*> m_passes;
      };
 diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
-index 46674d3c2d..a352ab4eb8 100644
+index 46674d3c2d..69b27b442b 100644
 --- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
 +++ b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.cpp
 @@ -14,6 +14,7 @@
@@ -22697,6 +22764,37 @@ index 46674d3c2d..a352ab4eb8 100644
      }
  
      void TerrainMeshManager::CreateCommonBuffers()
+@@ -773,12 +851,13 @@ namespace Terrain
+                 const uint16_t bottomLeft = topLeft + m_gridVerts1D;
+                 const uint16_t bottomRight = bottomLeft + 1;
+ 
++                // The same two triangles as in the collision of the host, where Y points the other way.
+                 indices.at(quadOrder + 0) = topLeft;
+                 indices.at(quadOrder + 1) = topRight;
+-                indices.at(quadOrder + 2) = bottomLeft;
+-                indices.at(quadOrder + 3) = bottomLeft;
+-                indices.at(quadOrder + 4) = topRight;
+-                indices.at(quadOrder + 5) = bottomRight;
++                indices.at(quadOrder + 2) = bottomRight;
++                indices.at(quadOrder + 3) = topLeft;
++                indices.at(quadOrder + 4) = bottomRight;
++                indices.at(quadOrder + 5) = bottomLeft;
+             }
+         }
+ 
+@@ -933,10 +1012,11 @@ namespace Terrain
+                 uint16_t lodIndex1 = (yPos / 2) * lodGridVerts1D + (xPos / 2);
+                 uint16_t lodIndex2 = lodIndex1;
+ 
++                // In the middle of a quad, the position is on the edge between the top left and the bottom right, see CreateCommonBuffers().
+                 if (xPos % 2 == 1)
+                 {
+                     // x position is between two vertices in the row
+-                    ++lodIndex1;
++                    ++lodIndex2;
+                 }
+                 if (yPos % 2 == 1)
+                 {
 diff --git a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h b/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h
 index 580478532e..1b2bddd3ec 100644
 --- a/Gems/Terrain/Code/Source/TerrainRenderer/TerrainMeshManager.h

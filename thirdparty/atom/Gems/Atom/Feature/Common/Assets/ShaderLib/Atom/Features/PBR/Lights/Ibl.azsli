@@ -18,6 +18,7 @@
 #include <Atom/Features/PBR/Lights/LightTypesCommon.azsli>
 #include <Atom/Features/PBR/Lights/ReflectionProbeData.azsli>
 #include <Atom/Features/PBR/LightingUtils.azsli>
+#include <Atom/Features/PBR/Microfacet/Fresnel.azsli>
 
 // Set to 1 when the PassSrg has the indirect light of the host.
 #ifndef IBL_USES_HOST_LIGHT
@@ -82,7 +83,7 @@ real3 GetIblSpecular(
 
     // global
     real3 outSpecular = real3(SceneSrg::m_specularEnvMap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetRoughnessMip(roughnessLinear)).rgb);
-    outSpecular *= (specularF0 * brdf.x + brdf.y);
+    outSpecular *= (specularF0 * brdf.x + brdf.y * GetReflectanceF90(specularF0));
 
     // reflection probe
     if (reflectionProbe.m_useReflectionProbe)
@@ -98,7 +99,7 @@ real3 GetIblSpecular(
         }
 #endif
         real3 probeSpecular = real3(reflectionProbeCubemap.SampleLevel(SceneSrg::m_samplerEnv, GetCubemapCoords(reflectDir), GetRoughnessMip(roughnessLinear)).rgb);
-        probeSpecular *= (specularF0 * brdf.x + brdf.y);
+        probeSpecular *= (specularF0 * brdf.x + brdf.y * GetReflectanceF90(specularF0));
 
 #if ENABLE_REFLECTIONPROBE_BLENDING
         // compute blend amount based on world position in the reflection probe volume

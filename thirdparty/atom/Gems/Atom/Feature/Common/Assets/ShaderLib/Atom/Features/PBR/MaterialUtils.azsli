@@ -51,7 +51,8 @@ real3 GetAlbedo(real3 baseColor, real metallic)
 real3 CalculateSpecularF0(real3 baseColor, real metallic, real specularF0Factor)
 {
     real3 dielectricSpecularF0 = MaxDielectricSpecularF0 * specularF0Factor;
-    return lerp(dielectricSpecularF0, baseColor, metallic);
+    // Black metals keep their reflections at grazing angles, see GetReflectanceF90().
+    return max(lerp(dielectricSpecularF0, baseColor, metallic), 0.0203 * metallic);
 }
 
 // Manipulates surface specularF0 to apply a clear coat factor

@@ -68,7 +68,7 @@ void ApplyReflectionsBelowCoat(Surface surface, inout LightingData lightingData)
     real3 specular = GetIblSpecular(surface.position, GetReflectionNormal(surface, dirToCamera, 1.0), specularF0, surface.roughnessLinear, dirToCamera,
         brdf, ObjectSrg::m_reflectionProbeData, ObjectSrg::m_reflectionProbeCubeMap);
     const float4 hostLight = SampleHostLightBlurred(surface.position);
-    specular = specular * real(1.0 - hostLight.a) + real3(hostLight.rgb) * (specularF0 * brdf.x + brdf.y);
+    specular = specular * real(1.0 - hostLight.a) + real3(hostLight.rgb) * (specularF0 * brdf.x + brdf.y * GetReflectanceF90(specularF0));
 
     const real coatNdotV = max(saturate(dot(surface.clearCoat.normal, dirToCamera)), 0.01);
     const real3 coatResponse = FresnelSchlickWithRoughness(coatNdotV, real3(0.04, 0.04, 0.04), surface.clearCoat.roughness) * surface.clearCoat.factor;

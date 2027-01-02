@@ -27,9 +27,16 @@ real FresnelSchlickF90_1(const real HdotV, const real F0, const real F90)
     return F0 + (F90 - F0) * pow(1.0 - HdotV, 5.0);
 }
 
+//! The reflectance at grazing angles. No real surface reflects less than 2 percent from the front, so a lower F0 is a choice
+//! for a surface that hides its own reflections, like grass, and it has to go down from all angles. As in Filament and the host.
+real GetReflectanceF90(const real3 F0)
+{
+    return saturate(dot(F0, real3(16.5, 16.5, 16.5)));
+}
+
 real3 FresnelSchlick(const real HdotV, const real3 F0)
 {
-    return FresnelSchlickF90(HdotV, F0, 1.0);
+    return FresnelSchlickF90(HdotV, F0, GetReflectanceF90(F0));
 }
 
 real FresnelSchlick_1(const real HdotV, const real F0)
