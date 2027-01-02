@@ -88,6 +88,29 @@ static const char *VERTEX_START = "void vertex() {";
 static const char *FRAGMENT_START = "void fragment() {";
 // The normal also decides on which side the light comes through a leaf, so that works as well.
 static const char *GROUND_LIGHT = "\n\tNORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(plant_up, 0.0)).xyz, plant_ground_light));";
+// A normal map would turn that normal away again. The pictures of some plants have normals that point down, which made them black.
+static const char *GROUND_LIGHT_END = "\tNORMAL_MAP_DEPTH *= 1.0 - plant_ground_light;\n";
+
+// The position of the bracket that closes the first one from p_from on, or -1. Brackets in comments do not count.
+static int _find_closing_bracket(const String &p_code, int p_from) {
+	int depth = 0;
+	for (int i = p_from; i < p_code.length(); i++) {
+		const char32_t character = p_code[i];
+		const char32_t next = i + 1 < p_code.length() ? p_code[i + 1] : 0;
+		if (character == '/' && (next == '/' || next == '*')) {
+			const int end = next == '/' ? p_code.find_char('\n', i) : p_code.find("*/", i + 2);
+			if (end < 0) {
+				return -1;
+			}
+			i = next == '/' ? end : end + 1;
+		} else if (character == '{') {
+			depth++;
+		} else if (character == '}' && --depth == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
 
 void AtomWindMesh::_copy_shader(Surface &r_surface, const Settings &p_settings, float p_height, float p_radius) {
 	RenderingServer *server = RenderingServer::get_singleton();
@@ -98,6 +121,10 @@ void AtomWindMesh::_copy_shader(Surface &r_surface, const Settings &p_settings, 
 	code = code.substr(0, start) + WIND_SHADER + VERTEX_START + "\n\tVERTEX = bend_plant(VERTEX, MODEL_MATRIX, TIME) * get_plant_size(MODEL_MATRIX);\n\tplant_up = normalize(MODEL_MATRIX[1].xyz);" + code.substr(start + strlen(VERTEX_START));
 	const int fragment = code.find(FRAGMENT_START);
 	if (p_settings.ground_light > 0.0f && fragment >= 0) {
+		const int fragment_end = _find_closing_bracket(code, fragment);
+		if (fragment_end >= 0) {
+			code = code.insert(fragment_end, GROUND_LIGHT_END);
+		}
 		code = code.insert(fragment + strlen(FRAGMENT_START), GROUND_LIGHT);
 	}
 
