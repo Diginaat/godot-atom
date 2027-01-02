@@ -34,6 +34,8 @@ namespace AZ
     {
         AZ_CVAR(bool, r_excludeItemsInSmallerShadowCascades, true, nullptr, ConsoleFunctorFlags::Null, "Set to true to exclude drawing items to a directional shadow cascade that are already covered by a smaller cascade.");
         
+        AZ_CVAR(bool, r_directionalShadowCascadesTakeTurns, true, nullptr, ConsoleFunctorFlags::Null, "Set to true to draw the far cascades of a directional shadow every second frame, one after the other.");
+
         AZ_CVAR(int, r_directionalShadowFilteringMethod, -1, nullptr, AZ::ConsoleFunctorFlags::DontReplicate, "Cvar to override directional shadow filtering mode. -1 = Default settings from Editor, 0 = None, 1 = Pcf, 2 = Esm, 3 = EsmPcf.");
         AZ_CVAR(int, r_directionalShadowFilteringSampleCountMode, -1, nullptr, AZ::ConsoleFunctorFlags::DontReplicate, "Cvar to override directional shadow sample count mode. -1 = Default settings from Editor, 0 = PcfTap4, 1 = PcfTap9, 2 = PcfTap16");
 
@@ -294,12 +296,24 @@ namespace AZ
                     UpdateBorderDepthsForSegments(m_shadowingLightHandle);
                     property.m_borderDepthsForSegmentsNeedsUpdate = false;
                 }
-                if (property.m_shadowmapViewNeedsUpdate || m_previousExcludeCvarValue != r_excludeItemsInSmallerShadowCascades)
+                const bool needsUpdate =
+                    property.m_shadowmapViewNeedsUpdate || m_previousExcludeCvarValue != r_excludeItemsInSmallerShadowCascades;
+                if (needsUpdate)
                 {
-                    UpdateShadowmapViews(m_shadowingLightHandle);
-                    UpdateFilterParameters(m_shadowingLightHandle);
+                    for (auto& segmentIt : property.m_segments)
+                    {
+                        for (CascadeSegment& segment : segmentIt.second)
+                        {
+                            segment.m_isOutdated = true;
+                        }
+                    }
                     property.m_shadowmapViewNeedsUpdate = false;
                     m_previousExcludeCvarValue = r_excludeItemsInSmallerShadowCascades;
+                }
+                UpdateShadowmapViews(m_shadowingLightHandle);
+                if (needsUpdate)
+                {
+                    UpdateFilterParameters(m_shadowingLightHandle);
                 }
                 SetShadowParameterToShadowData(m_shadowingLightHandle);
             }
@@ -328,6 +342,10 @@ namespace AZ
                 {
                     for (const CascadeSegment& segment : segmentIt.second)
                     {
+                        if (segment.m_isWaiting)
+                        {
+                            continue;
+                        }
                         RHI::DrawListMask drawListMask;
                         for (const RPI::RenderPipelineId& renderPipelineId : m_renderPipelineIdsForPersistentView.at(segmentIt.first))
                         {
@@ -1423,6 +1441,26 @@ namespace AZ
             orthoMax *= worldUnitsPerTexel;
         }
 
+        bool DirectionalLightFeatureProcessor::IsCascadeStillValid(
+            LightHandle handle, const RPI::View* cameraView, uint16_t cascadeIndex)
+        {
+            const CascadeSegment& segment = m_shadowProperties.GetData(handle.GetIndex()).m_segments.at(cameraView)[cascadeIndex];
+            if (!segment.m_isOutdated)
+            {
+                return true;
+            }
+            // A sun that moves slowly can wait as well: the shadows are read with the direction that they were drawn with.
+            constexpr float MaxTurn = 0.99996f; // the cosine of half a degree
+            const Vector3 direction = Vector3::CreateFromFloat3(m_lightData.GetData(handle.GetIndex()).m_direction.data());
+            if (direction.GetNormalized().Dot(segment.m_lightDirection) < MaxTurn)
+            {
+                return false;
+            }
+            const Aabb needed = CalculateShadowViewAabb(handle, cameraView, cascadeIndex, segment.m_lightTransform);
+            return needed.IsValid() && needed.IsFinite() && needed.GetMin().IsGreaterEqualThan(segment.m_shownMin) &&
+                needed.GetMax().IsLessEqualThan(segment.m_shownMax);
+        }
+
         void DirectionalLightFeatureProcessor::UpdateShadowmapViews(LightHandle handle)
         {
             ShadowProperty& property = m_shadowProperties.GetData(handle.GetIndex());
@@ -1431,22 +1469,51 @@ namespace AZ
             static const Vector3 position = Vector3::CreateZero();
             const Vector3 direction = Vector3::CreateFromFloat3(light.m_direction.data());
             const auto lightTransform = Matrix3x4::CreateLookAt(position, position + direction);
+            ++m_frameCount;
 
             for (auto& segmentIt : property.m_segments)
             {
-                const float invShadowmapSize = 1.0f / GetShadowmapSizeFromCameraView(handle, segmentIt.first);
+                const RPI::View* cameraView = segmentIt.first;
+                const float invShadowmapSize = 1.0f / GetShadowmapSizeFromCameraView(handle, cameraView);
 
-                Vector3 previousAabbMin = Vector3::CreateZero();
-                Vector3 previousAabbMax = Vector3::CreateZero();
-                float previousNear = 0.0f;
-                float previousFar = 0.0f;
+                AZStd::vector<CascadedShadowmapsPass*> passes;
+                for (const auto& passIt : m_cascadedShadowmapsPasses)
+                {
+                    for (CascadedShadowmapsPass* pass : passIt.second)
+                    {
+                        if (pass->GetRenderPipeline() && pass->GetRenderPipeline()->GetDefaultView().get() == cameraView)
+                        {
+                            passes.push_back(pass);
+                        }
+                    }
+                }
 
                 for (uint16_t cascadeIndex = 0; cascadeIndex < segmentIt.second.size(); ++cascadeIndex)
                 {
-                    const Aabb viewAabb = CalculateShadowViewAabb(handle, segmentIt.first, cascadeIndex, lightTransform);
+                    CascadeSegment& segment = segmentIt.second[cascadeIndex];
+
+                    // The image of an ESM filter is calculated again in every frame, with parameters for that frame.
+                    const bool takesTurns = r_directionalShadowCascadesTakeTurns && cascadeIndex >= FirstWaitingCascade &&
+                        property.m_shadowFilterMethod != ShadowFilterMethod::Esm && property.m_shadowFilterMethod != ShadowFilterMethod::EsmPcf;
+                    segment.m_isWaiting = takesTurns && ((m_frameCount + cascadeIndex) & 1) != 0 && !passes.empty() &&
+                        AZStd::all_of(passes.begin(), passes.end(),
+                            [cascadeIndex](const CascadedShadowmapsPass* pass) { return pass->IsCascadeDrawn(cascadeIndex); }) &&
+                        IsCascadeStillValid(handle, cameraView, cascadeIndex);
+                    for (CascadedShadowmapsPass* pass : passes)
+                    {
+                        pass->SetIsCascadeWaiting(cascadeIndex, segment.m_isWaiting);
+                    }
+                    if (segment.m_isWaiting || !segment.m_isOutdated)
+                    {
+                        continue;
+                    }
+
+                    Aabb viewAabb = CalculateShadowViewAabb(handle, cameraView, cascadeIndex, lightTransform);
 
                     if (viewAabb.IsValid() && viewAabb.IsFinite())
                     {
+                        const float margin = takesTurns ? 0.5f * viewAabb.GetXExtent() * WaitingCascadeMargin : 0.0f;
+                        viewAabb.Expand(Vector3(margin));
                         const float cascadeNear = viewAabb.GetMin().GetY();
                         const float cascadeFar = viewAabb.GetMax().GetY();
 
@@ -1460,42 +1527,48 @@ namespace AZ
                             viewToClipMatrix, snappedAabbMin.GetElement(0), snappedAabbMax.GetElement(0), snappedAabbMin.GetElement(2),
                             snappedAabbMax.GetElement(2), cascadeNear, cascadeFar);
 
-                        CascadeSegment& segment = segmentIt.second[cascadeIndex];
                         segment.m_aabb = viewAabb;
                         segment.m_view->SetCameraTransform(lightTransform);
                         segment.m_view->SetViewToClipMatrix(viewToClipMatrix);
+                        segment.m_lightTransform = lightTransform;
+                        segment.m_lightDirection = direction.GetNormalized();
+                        segment.m_shownMin = Vector3(snappedAabbMin.GetX(), cascadeNear, snappedAabbMin.GetZ());
+                        segment.m_shownMax = Vector3(snappedAabbMax.GetX(), cascadeFar, snappedAabbMax.GetZ());
+                        segment.m_isOutdated = false;
 
                         if (cascadeIndex > 0 && r_excludeItemsInSmallerShadowCascades)
                         {
                             // Build a matrix (which will be turned into a frustum during culling) to exclude items completely
-                            // contained in the previous cascade.
-
-                            Vector3 excludeAabbMin = previousAabbMin;
-                            Vector3 excludeAabbMax = previousAabbMax;
+                            // contained in the previous cascade. While this cascade waits, the previous one can move by the margin.
+                            const CascadeSegment& previous = segmentIt.second[cascadeIndex - 1];
+                            Vector3 excludeAabbMin = previous.m_shownMin + Vector3(margin);
+                            Vector3 excludeAabbMax = previous.m_shownMax - Vector3(margin);
 
                             if (property.m_blendBetweenCascades)
                             {
                                 // Adjust the size of the exclude matrix to be slightly smaller due to the blend region.
-                                Vector3 previousAabbDiff = previousAabbMin - previousAabbMax;
-                                previousAabbDiff *= CascadeBlendArea;
-                                excludeAabbMin += previousAabbDiff;
-                                excludeAabbMax -= previousAabbDiff;
+                                const Vector3 blendArea =
+                                    (previous.m_shownMax - previous.m_shownMin) * Vector3(CascadeBlendArea, 0.0f, CascadeBlendArea);
+                                excludeAabbMin += blendArea;
+                                excludeAabbMax -= blendArea;
                             }
 
-                            MakeOrthographicMatrixRH(
-                                viewToClipMatrix, excludeAabbMin.GetElement(0), excludeAabbMax.GetElement(0), excludeAabbMin.GetElement(2),
-                                excludeAabbMax.GetElement(2), previousNear, previousFar);
-
-                            segment.m_view->SetViewToClipExcludeMatrix(&viewToClipMatrix);
+                            if (excludeAabbMin.IsLessThan(excludeAabbMax))
+                            {
+                                MakeOrthographicMatrixRH(
+                                    viewToClipMatrix, excludeAabbMin.GetElement(0), excludeAabbMax.GetElement(0), excludeAabbMin.GetElement(2),
+                                    excludeAabbMax.GetElement(2), excludeAabbMin.GetElement(1), excludeAabbMax.GetElement(1));
+                                segment.m_view->SetViewToClipExcludeMatrix(&viewToClipMatrix);
+                            }
+                            else
+                            {
+                                segment.m_view->SetViewToClipExcludeMatrix(nullptr);
+                            }
                         }
                         else
                         {
                             segment.m_view->SetViewToClipExcludeMatrix(nullptr);
                         }
-                        previousAabbMin = snappedAabbMin;
-                        previousAabbMax = snappedAabbMax;
-                        previousNear = cascadeNear;
-                        previousFar = cascadeFar;
                     }
                 }
             }

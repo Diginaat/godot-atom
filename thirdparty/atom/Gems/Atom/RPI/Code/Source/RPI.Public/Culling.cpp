@@ -386,6 +386,13 @@ namespace AZ
         static bool TestOcclusionCulling(
             const AZStd::shared_ptr<WorklistData>& worklistData, const AzFramework::VisibilityEntry* visibleEntry);
 
+        static bool IsOutOfRange(const Cullable::CullData& cullData, const View& view)
+        {
+            const View* camera = (view.GetUsageFlags() & View::UsageCamera) != 0 ? &view : view.GetLodCamera();
+            return cullData.m_rangeEnd > 0.0f && camera &&
+                cullData.m_boundingSphere.GetCenter().GetDistance(camera->GetViewToWorldMatrix().GetTranslation()) > cullData.m_rangeEnd;
+        }
+
         static void ProcessEntrylist(
             const AZStd::shared_ptr<WorklistData>& worklistData,
             const AZStd::vector<AzFramework::VisibilityEntry*>& entries,
@@ -420,6 +427,7 @@ namespace AZ
                     if ((c->m_cullData.m_drawListMask & worklistData->m_view->GetDrawListMask()).none() ||
                         c->m_cullData.m_hideFlags & worklistData->m_view->GetUsageFlags() ||
                         (c->m_cullData.m_layers & worklistData->m_visibleLayers) == 0 ||
+                        IsOutOfRange(c->m_cullData, *worklistData->m_view) ||
                         c->m_isHidden)
                     {
                         continue;
@@ -1107,7 +1115,24 @@ namespace AZ
             {
                 ++selectedLod;
             }
-            return selectedLod;
+            return view.GetLodCamera() ? AZStd::max(selectedLod, SelectLodByGeometricError(lodData, *view.GetLodCamera())) : selectedLod;
+        }
+
+        static void SetLodCameras(AZStd::span<const ViewPtr> views)
+        {
+            const auto camera = AZStd::find_if(views.begin(), views.end(),
+                [](const ViewPtr& view) { return (view->GetUsageFlags() & View::UsageCamera) != 0; });
+            for (const ViewPtr& view : views)
+            {
+                // The shadows of other lights are kept while the camera moves, so they cannot depend on it.
+                const bool isDirectional = (view->GetUsageFlags() & View::UsageShadow) != 0 && view->GetViewToClipMatrix().GetElement(3, 3) != 0.0f;
+                view->SetLodCamera(isDirectional && camera != views.end() ? camera->get() : nullptr);
+                if (isDirectional)
+                {
+                    // Two pixels of the shadow map: its filter is wider than that.
+                    view->SetMaxLodError(2.0f / 1920.0f);
+                }
+            }
         }
 
         uint32_t AddLodDataToView(
@@ -1273,6 +1298,7 @@ namespace AZ
         void CullingScene::BeginCulling(const Scene& scene, AZStd::span<const ViewPtr> views)
         {
             AZ_PROFILE_SCOPE(RPI, "CullingScene: BeginCulling");
+            SetLodCameras(views);
             if (m_beginCullingCallback)
             {
                 m_beginCullingCallback(views);

@@ -104,6 +104,8 @@ private:
 	Ref<ImageTexture> color_texture;
 	Ref<ImageTexture> normal_texture;
 	RID material;
+	float start = 0.0;
+	Vector3 viewer = Vector3(Math::INF, 0, 0);
 
 	static RID shader; // The same for all.
 	static uint32_t shader_users;
@@ -115,6 +117,10 @@ public:
 	// The material is used for all surfaces, or the ones of the mesh when there is none. The pixels are how large the mesh is on the
 	// screen at the shortest distance from which the pictures are used.
 	void create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_material, float p_pixels);
+	// Once there are pictures. A picture grows inside of the mesh, and is complete before the mesh ends at p_mesh_end. The smallest plants
+	// are gone at p_first_end and the largest ones at p_last_end.
+	void set_distances(float p_mesh_end, float p_first_end, float p_last_end, float p_min_scale, float p_max_scale, const AABB &p_mesh_bounds);
+	void set_viewer(const Vector3 &p_position); // Where the camera is.
 	void clear();
 	// Takes the pictures over from the worker threads when they are done. Returns whether they can be used.
 	bool update(bool p_wait);
@@ -124,6 +130,7 @@ public:
 	RID get_mesh() const { return quad.is_valid() ? quad->get_rid() : RID(); }
 	RID get_material() const { return material; }
 
+	static constexpr float START = 0.78f; // The part of the distance at which the mesh ends.
 	static bool can_show(const Ref<Material> &p_material);
 
 	~AtomPlantPicture() { clear(); }

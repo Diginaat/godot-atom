@@ -61,6 +61,7 @@ class AtomPlant : public Resource {
 	float align_to_ground = 0.0;
 	float height_offset = 0.0;
 
+	float ground_light = 0.0;
 	float wind_bend = 0.0;
 	float wind_flutter = 0.0;
 
@@ -111,6 +112,8 @@ public:
 	float get_align_to_ground() const { return align_to_ground; }
 	void set_height_offset(float p_offset);
 	float get_height_offset() const { return height_offset; }
+	void set_ground_light(float p_amount);
+	float get_ground_light() const { return ground_light; }
 	void set_wind_bend(float p_amount);
 	float get_wind_bend() const { return wind_bend; }
 	void set_wind_flutter(float p_distance);

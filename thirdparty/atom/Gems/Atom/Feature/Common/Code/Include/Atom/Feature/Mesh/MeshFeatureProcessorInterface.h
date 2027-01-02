@@ -183,6 +183,7 @@ namespace AZ
             // Otherwhise this is empty.
             Data::Asset<RPI::ModelAsset> m_productModelAsset;
             uint32_t m_layers = ~0u; // see RPI::CullingScene::SetVisibleLayers
+            float m_rangeEnd = 0.0f; // see RPI::Cullable::CullData
             bool m_isRayTracingEnabled = true;
             bool m_useForwardPassIblSpecular = false;
             bool m_isAlwaysDynamic = false;

@@ -195,6 +195,7 @@ private:
         uint32_t layers = 1;
         uint32_t flags = 0; // SPEED_ATOM_INSTANCE_*
         uint32_t shaderData = 0;
+        float rangeEnd = 0.0f;
         bool visible = true; // as asked by the host
         bool drawable = true; // false while the transform has no volume
         AZStd::vector<uint64_t> materials;

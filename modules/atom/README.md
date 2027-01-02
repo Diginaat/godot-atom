@@ -99,6 +99,11 @@ program. For a big world, set `region_folder`: every region gets its own file, a
 it grows. They are placed around the camera while the game runs, can move in the wind, and can have collision near the camera. With the tools *Add Plants* and
 *Remove Plants* of the terrain you paint more or fewer of one kind than its rules give, also where the rules allow none; *Plants by Their Rules* takes that back. With
 `only_painted`, a kind only grows where you painted it. In scripts: `AtomTerrainData.paint_plants()`.
+For trees in the distance, set `AtomPlant.picture_distance` to about 30 times the height of the plant: from there on it is drawn as a picture of itself, made while
+the game loads. `ground_light` gives grass the soft light of the ground below it instead of that of each blade.
+
+**Levels of detail.** Leaves, grass and other cut out surfaces (*Alpha Scissor*) fade from one level of detail to the next, also in shadows. Other surfaces switch at
+once. With *MSAA 3D*, the edges of cut out surfaces are as smooth as those of other triangles.
 
 **Scenes.** Put scenes below an `AtomSceneStreamer` and choose "Load As Placeholder" in the context menu of each. The game loads them in the background when the camera
 comes within `distance`, and removes them when it leaves. Changes to a scene are lost then, unless the game keeps them with the signals `scene_loaded` and
@@ -106,7 +111,7 @@ comes within `distance`, and removes them when it leaves. Changes to a scene are
 
 ## What does not work yet
 
-- Simple pictures of trees in the distance. PXTGI does not see plants. Atom draws the terrain of one 3D world at a time.
+- PXTGI does not see plants. Atom draws the terrain of one 3D world at a time.
 - The first start on a computer: the graphics driver compiles the shaders then, with freezes of about two seconds together.
 - Particle trails: particle systems that use them are not drawn. `MultiMesh` with indirect rendering.
 - Textures always repeat, which can show as a thin line at the edges of a `Sprite3D`.

@@ -534,6 +534,67 @@ namespace
 
     using LodAssets = AZStd::vector<Data::Asset<RPI::ModelLodAsset>>;
 
+    // A level of detail of a whole mesh.
+    struct MeshLevel
+    {
+        float error = 0.0f;
+        AZStd::vector<uint32_t> lods; // for each surface: 0 = the full surface, otherwise 1 + the place in its lods
+        uint64_t indexCount = 0;
+    };
+
+    // Atom switches all surfaces together, but each surface has lods with its own errors. This makes a level for each error, in which
+    // every surface uses the simplest lod that is good enough. The first level is the full mesh. Of too many levels, the ones that save
+    // the least are left out.
+    AZStd::vector<MeshLevel> MergeLods(const SpeedAtomSceneSurface* surfaces, uint32_t surfaceCount)
+    {
+        AZStd::vector<float> errors;
+        for (uint32_t s = 0; s < surfaceCount; ++s)
+        {
+            for (uint32_t i = 0; i < surfaces[s].lod_count; ++i)
+            {
+                errors.push_back(surfaces[s].lods[i].error);
+            }
+        }
+        AZStd::sort(errors.begin(), errors.end());
+        errors.erase(AZStd::unique(errors.begin(), errors.end()), errors.end());
+
+        AZStd::vector<MeshLevel> levels(errors.size() + 1);
+        for (size_t level = 0; level < levels.size(); ++level)
+        {
+            MeshLevel& target = levels[level];
+            target.error = level > 0 ? errors[level - 1] : 0.0f;
+            target.lods.resize(surfaceCount, 0);
+            for (uint32_t s = 0; s < surfaceCount; ++s)
+            {
+                const SpeedAtomSceneSurface& surface = surfaces[s];
+                uint32_t& lod = target.lods[s];
+                while (level > 0 && lod < surface.lod_count && surface.lods[lod].error <= target.error)
+                {
+                    ++lod;
+                }
+                target.indexCount += lod > 0 ? surface.lods[lod - 1].index_count : surface.index_count;
+            }
+        }
+        while (levels.size() > SPEED_ATOM_SCENE_MAX_LODS + 1)
+        {
+            // Without a level, the one before it is used up to the next one. The distance to an object is proportional to the error.
+            size_t least = 1;
+            double leastCost = 0.0;
+            for (size_t i = 1; i + 1 < levels.size(); ++i)
+            {
+                const double more = double(levels[i - 1].indexCount) - double(levels[i].indexCount);
+                const double cost = more * std::log((levels[i + 1].error + 1e-6) / (levels[i].error + 1e-6));
+                if (i == 1 || cost < leastCost)
+                {
+                    least = i;
+                    leastCost = cost;
+                }
+            }
+            levels.erase(levels.begin() + least);
+        }
+        return levels;
+    }
+
     Data::Asset<RPI::ModelAsset> FinishModel(const LodAssets& lods, uint32_t surfaceCount, const Data::Asset<RPI::MaterialAsset>& material)
     {
         RPI::ModelAssetCreator creator;
@@ -1452,6 +1513,7 @@ bool SceneHost::ApplyHostShader(MaterialEntry& entry, const SpeedAtomSceneMateri
         desc.opacity_mode == SPEED_ATOM_OPACITY_CUTOUT ? "Cutout" : (desc.opacity_mode == SPEED_ATOM_OPACITY_BLENDED ? "Blended" : "Opaque"));
     SetProperty<bool>(material, "general.doubleSided", (desc.flags & SPEED_ATOM_MATERIAL_DOUBLE_SIDED) != 0);
     ApplyLighting(material, desc.flags);
+    SetProperty<bool>(material, "opacity.writesDepth", (desc.flags & SPEED_ATOM_MATERIAL_WRITES_DEPTH) != 0);
     SetProperty<bool>(material, "features.clearCoat", (desc.flags & SPEED_ATOM_MATERIAL_CLEAR_COAT) != 0);
     if ((desc.flags & SPEED_ATOM_MATERIAL_ENHANCED) != 0)
     {
@@ -1851,30 +1913,24 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
     {
         return Fail(SPEED_ATOM_INTERNAL, "cannot create a mesh");
     }
-    uint32_t levelCount = 0;
-    for (uint32_t s = 0; s < surfaceCount; ++s)
+    const AZStd::vector<MeshLevel> levels = MergeLods(surfaces, surfaceCount);
+    for (size_t level = 1; level < levels.size(); ++level)
     {
-        levelCount = AZStd::max(levelCount, surfaces[s].lod_count);
-    }
-    for (uint32_t level = 1; level <= levelCount; ++level)
-    {
-        // Atom switches all surfaces together. A surface without this level keeps its simplest version.
         RPI::ModelLodAssetCreator simple;
         simple.Begin(Uuid::CreateRandom());
-        float error = entry.lodErrors[level - 1];
         for (uint32_t s = 0; s < surfaceCount; ++s)
         {
             RPI::BufferAssetView indexView = lods[level - 1]->GetMeshes()[s].GetIndexBufferAssetView();
-            if (level <= surfaces[s].lod_count)
+            const uint32_t used = levels[level].lods[s];
+            if (used != levels[level - 1].lods[s])
             {
-                const SpeedAtomSceneLod& source = surfaces[s].lods[level - 1];
+                const SpeedAtomSceneLod& source = surfaces[s].lods[used - 1];
                 AZStd::vector<uint32_t> indices(source.indices, source.indices + source.index_count);
                 for (size_t i = 0; i < indices.size(); i += 3)
                 {
                     AZStd::swap(indices[i + 1], indices[i + 2]); // see MorphSurface
                 }
                 indexView = CreateIndexBuffer(indices);
-                error = AZStd::max(error, source.error);
             }
             AddMeshWithIndices(simple, lods[0]->GetMeshes()[s], indexView, s);
         }
@@ -1884,7 +1940,7 @@ SpeedAtomStatus SceneHost::SetMesh(uint64_t id, const SpeedAtomSceneSurface* sur
             return Fail(SPEED_ATOM_INTERNAL, "cannot create a lod");
         }
         lods.push_back(AZStd::move(asset));
-        entry.lodErrors[level] = error;
+        entry.lodErrors[level] = levels[level].error;
     }
     entry.model = FinishModel(lods, surfaceCount, m_assets->baseMaterial);
     if (!entry.model.IsReady())
@@ -2134,6 +2190,7 @@ SpeedAtomStatus SceneHost::RefreshInstance(InstanceEntry& entry)
             descriptor.m_hiddenViewUsages = RPI::View::UsageFlags(RPI::View::UsageCamera | RPI::View::UsageReflectiveCubeMap);
         }
         descriptor.m_layers = entry.layers;
+        descriptor.m_rangeEnd = entry.rangeEnd;
         entry.handle = m_meshFp->AcquireMesh(descriptor);
         if (entry.flags & SPEED_ATOM_INSTANCE_ANIMATED)
         {
@@ -2218,7 +2275,8 @@ static SpeedAtomStatus CheckPose(const SpeedAtomScenePose& pose)
 SpeedAtomStatus SceneHost::CheckInstance(const SpeedAtomSceneInstance& object) const
 {
     if (object.material_count > kMaxSurfaces || (object.material_count > 0 && !object.materials) || !AllFinite(object.transform, 12) ||
-        !AllFinite(&object.lod_bias, 1) || object.lod_bias <= 0.0f || object.shader_data > kMaxShaderData)
+        !AllFinite(&object.lod_bias, 1) || object.lod_bias <= 0.0f || object.shader_data > kMaxShaderData ||
+        !AllFinite(&object.range_end, 1) || object.range_end < 0.0f)
     {
         return Fail(SPEED_ATOM_INVALID_ARGUMENT, "invalid instance description");
     }
@@ -2235,12 +2293,13 @@ SpeedAtomStatus SceneHost::UpdateInstance(
 {
     const uint64_t mesh = object.mesh;
     const float lodBias = object.lod_bias;
-    if (entry.layers != object.layers || entry.flags != object.flags)
+    if (entry.layers != object.layers || entry.flags != object.flags || entry.rangeEnd != object.range_end)
     {
         // Atom reads these when it creates the mesh.
         ReleaseInstanceMesh(entry);
         entry.layers = object.layers;
         entry.flags = object.flags;
+        entry.rangeEnd = object.range_end;
     }
     if (entry.shaderData != object.shader_data)
     {

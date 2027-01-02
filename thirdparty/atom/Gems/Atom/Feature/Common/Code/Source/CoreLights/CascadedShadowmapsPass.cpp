@@ -8,6 +8,9 @@
 
 #include <Atom/RHI/DrawListTagRegistry.h>
 #include <Atom/RHI/RHISystemInterface.h>
+#include <Atom/RPI.Public/Image/AttachmentImage.h>
+#include <Atom/RPI.Public/Image/AttachmentImagePool.h>
+#include <Atom/RPI.Public/Image/ImageSystemInterface.h>
 #include <Atom/RPI.Public/RenderPipeline.h>
 #include <Atom/RPI.Reflect/Pass/RasterPassData.h>
 #include <CoreLights/CascadedShadowmapsPass.h>
@@ -121,6 +124,32 @@ namespace AZ
             const uint32_t shadowmapWidth = static_cast<uint32_t>(m_atlas.GetBaseShadowmapSize());
             imageDescriptor.m_size = RHI::Size(shadowmapWidth, shadowmapWidth, 1);
             imageDescriptor.m_arraySize = m_atlas.GetArraySliceCount();
+            imageDescriptor.m_bindFlags |= RHI::ImageBindFlags::DepthStencil | RHI::ImageBindFlags::ShaderRead;
+
+            if (!m_image || m_image->GetDescriptor().m_size != imageDescriptor.m_size ||
+                m_image->GetDescriptor().m_arraySize != imageDescriptor.m_arraySize)
+            {
+                const RHI::ClearValue clearValue = RHI::ClearValue::CreateDepth(1.0f);
+                m_image = RPI::AttachmentImage::Create(
+                    *RPI::ImageSystemInterface::Get()->GetSystemAttachmentPool().get(), imageDescriptor, Name(attachment->m_path.GetCStr()),
+                    &clearValue, nullptr);
+            }
+            attachment->m_lifetime = RHI::AttachmentLifetimeType::Imported;
+            attachment->m_path = m_image->GetAttachmentId();
+            attachment->m_importedResource = m_image;
+        }
+
+        void CascadedShadowmapsPass::SetIsCascadeWaiting(u16 cascadeIndex, bool isWaiting)
+        {
+            if (cascadeIndex < m_children.size())
+            {
+                static_cast<ShadowmapPass*>(m_children[cascadeIndex].get())->SetIsWaiting(isWaiting);
+            }
+        }
+
+        bool CascadedShadowmapsPass::IsCascadeDrawn(u16 cascadeIndex) const
+        {
+            return cascadeIndex < m_children.size() && static_cast<const ShadowmapPass*>(m_children[cascadeIndex].get())->IsDrawn();
         }
 
         // View related ...

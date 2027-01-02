@@ -77,6 +77,7 @@ class AtomTerrain : public Node3D {
 	HashMap<Vector2i, Region> regions;
 	HashMap<Vector2i, Rect2i> changed_regions; // Since the last update.
 	LocalVector<Color> layer_colors; // Linear.
+	LocalVector<Ref<Material>> converted_layers; // Atom shows these instead of the layers that it cannot read.
 #ifdef TOOLS_ENABLED
 	uint32_t layers_hash = 0;
 	uint32_t _hash_layers() const;

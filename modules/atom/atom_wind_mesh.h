@@ -33,9 +33,22 @@
 #include "scene/resources/material.h"
 #include "scene/resources/mesh.h"
 
-// A copy of a mesh that bends in the wind. Its materials are copies of the ones of the mesh, with a few lines more in their shaders,
+// A copy of a mesh for plants: it bends in the wind, can take its light as the ground does, and shrinks where the plants end. Its materials are copies of the ones of the mesh, with a few lines more in their shaders,
 // so this works with every renderer.
 class AtomWindMesh {
+public:
+	struct Settings {
+		float bend = 0.0;
+		float flutter = 0.0;
+		float ground_light = 0.0;
+		// The smallest plants are gone at the first distance and the largest ones at the second. 0 for no limit.
+		float first_end = 0.0;
+		float last_end = 0.0;
+		float min_scale = 1.0;
+		float max_scale = 1.0;
+	};
+
+private:
 	struct Surface {
 		Ref<BaseMaterial3D> source;
 		RID source_shader;
@@ -48,20 +61,23 @@ class AtomWindMesh {
 	RID mesh;
 	AABB bounds;
 	LocalVector<Surface> surfaces; // Only the ones that bend.
+	float end = 0.0;
+	Vector3 viewer = Vector3(Math::INF, 0, 0);
 
-	void _copy_shader(Surface &r_surface, float p_bend, float p_flutter, float p_height, float p_radius);
+	void _copy_shader(Surface &r_surface, const Settings &p_settings, float p_height, float p_radius);
 
 public:
 	static constexpr float MAX_WIND = 30.0f; // In m/s.
 
 	// The material is used for all surfaces, or the ones of the mesh when there is none.
-	void create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_material, float p_bend, float p_flutter);
+	void create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_material, const Settings &p_settings);
 	void clear();
 	bool is_valid() const { return mesh.is_valid(); }
 	RID get_mesh() const { return mesh; }
 	const AABB &get_bounds() const { return bounds; } // With room for the movement.
 
 	void set_wind(const Vector3 &p_wind);
+	void set_viewer(const Vector3 &p_position); // Where the camera is.
 	// Takes over changes of the materials. Returns false when they need other shaders, so that the mesh has to be made again.
 	bool update_materials();
 

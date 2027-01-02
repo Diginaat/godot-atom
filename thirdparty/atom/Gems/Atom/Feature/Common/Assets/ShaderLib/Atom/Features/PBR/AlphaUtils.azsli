@@ -8,6 +8,10 @@
 
 #pragma once
 
+#ifndef CS_SAMPLERS
+#include <Atom/Features/PBR/CutoutCoverage.azsli>
+#endif
+
 option enum class OpacityMode {Opaque, Cutout, Blended, TintedTransparent} o_opacity_mode;
 
 void CheckClipping(real alpha, real opacityFactor)
@@ -19,14 +23,8 @@ void CheckClipping(real alpha, real opacityFactor)
     {
         case OpacityMode::Cutout:
         {
-            if(alpha)
-            {
-                clip(alpha - (1.0 - opacityFactor));
-            }
-            else
-            {
-                clip(-1);
-            }
+            // Without any alpha there is nothing to see, also with a factor of 1.
+            ApplyCutout(float(alpha) - max(1.0 - float(opacityFactor), 0.001));
             break;
         }
         default:

@@ -267,6 +267,24 @@ uint32_t AtomTerrain::_hash_layers() const {
 }
 #endif
 
+// Atom draws a material with one of these with a shader of its own, and the terrain can only read a material without.
+static bool _has_own_shader(const Ref<BaseMaterial3D> &p_material) {
+	for (const BaseMaterial3D::Feature feature : { BaseMaterial3D::FEATURE_HEIGHT_MAPPING, BaseMaterial3D::FEATURE_DETAIL, BaseMaterial3D::FEATURE_CLEARCOAT, BaseMaterial3D::FEATURE_ANISOTROPY, BaseMaterial3D::FEATURE_SUBSURFACE_SCATTERING, BaseMaterial3D::FEATURE_BACKLIGHT, BaseMaterial3D::FEATURE_REFRACTION }) {
+		if (p_material->get_feature(feature)) {
+			return true;
+		}
+	}
+	for (const BaseMaterial3D::Flags flag : { BaseMaterial3D::FLAG_UV1_USE_TRIPLANAR, BaseMaterial3D::FLAG_UV2_USE_TRIPLANAR, BaseMaterial3D::FLAG_ALBEDO_TEXTURE_FORCE_SRGB, BaseMaterial3D::FLAG_ALBEDO_TEXTURE_MSDF, BaseMaterial3D::FLAG_USE_Z_CLIP_SCALE, BaseMaterial3D::FLAG_USE_FOV_OVERRIDE }) {
+		if (p_material->get_flag(flag)) {
+			return true;
+		}
+	}
+	const BaseMaterial3D::TextureFilter filter = p_material->get_texture_filter();
+	return filter == BaseMaterial3D::TEXTURE_FILTER_NEAREST || filter == BaseMaterial3D::TEXTURE_FILTER_NEAREST_WITH_MIPMAPS || filter == BaseMaterial3D::TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC ||
+			!p_material->get_flag(BaseMaterial3D::FLAG_USE_TEXTURE_REPEAT) || p_material->get_transparency() == BaseMaterial3D::TRANSPARENCY_ALPHA_HASH ||
+			p_material->is_grow_enabled() || p_material->is_proximity_fade_enabled() || p_material->get_distance_fade() != BaseMaterial3D::DISTANCE_FADE_DISABLED;
+}
+
 // Returns whether they are different.
 bool AtomTerrain::_update_layer_colors() {
 	LocalVector<Color> colors;
@@ -594,7 +612,9 @@ void AtomTerrain::_update() {
 	changed_regions.clear();
 
 	settings_changed |= _update_height_range();
+	LocalVector<Ref<Material>> converted(converted_layers); // The previous ones stay until Atom has the new ones.
 	if (settings_changed) {
+		converted_layers.clear();
 		settings_changed = false;
 		update->has_settings = true;
 		AtomTerrainSource::Settings &settings = update->settings;
@@ -611,8 +631,14 @@ void AtomTerrain::_update() {
 		settings.tint = color_on_layers;
 		for (const Variant &layer : layers) {
 			const Ref<Material> material = layer;
+			const Ref<BaseMaterial3D> base = material;
+			if (is_atom && base.is_valid() && _has_own_shader(base)) {
+				converted_layers.push_back(AtomMaterial::create_from(base));
+				settings.layers.push_back(converted_layers[converted_layers.size() - 1]->get_rid());
+				continue;
+			}
 			// A material with a shader of its own cannot be a layer: see the warnings.
-			const bool can_show = Ref<AtomMaterial>(material).is_valid() || Ref<BaseMaterial3D>(material).is_valid();
+			const bool can_show = Ref<AtomMaterial>(material).is_valid() || base.is_valid();
 			settings.layers.push_back(can_show ? material->get_rid() : RID());
 		}
 	}

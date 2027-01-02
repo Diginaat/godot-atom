@@ -30,6 +30,10 @@
 		<member name="distance" type="float" setter="set_distance" getter="get_distance" default="128.0">
 			How far from the camera the plants grow, in meters. From half this distance on there are fewer and fewer of them, or from 80% on with a [member picture_distance].
 		</member>
+		<member name="ground_light" type="float" setter="set_ground_light" getter="get_ground_light" default="0.0">
+			How much the light falls on this plant as on the ground below it, instead of on each leaf by its own direction. Blades of grass are thin and stand upright, so most of them are dark without this. Use about 0.8 for grass and low plants.
+			The materials have to be [StandardMaterial3D] or [ORMMaterial3D].
+		</member>
 		<member name="height_offset" type="float" setter="set_height_offset" getter="get_height_offset" default="0.0">
 			Moves the plants up or down, for example to hide the foot of a tree on a slope. Is multiplied with the size of the plant.
 		</member>

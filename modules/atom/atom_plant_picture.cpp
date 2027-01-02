@@ -55,6 +55,11 @@ uniform vec3 center;
 uniform float extent = 1.0;
 uniform vec2 thickness = vec2(1.0); // Half of it, seen from the side and from above.
 uniform float frame_pixels = 64.0;
+uniform vec3 viewer;
+uniform vec3 mesh_center; // Atom measures the distance to a mesh from here.
+uniform vec2 growth; // The distances where it starts and where it is complete.
+uniform vec2 ends; // For the smallest and the largest plants.
+uniform vec2 scales;
 
 varying flat vec2 frame_a;
 varying flat vec2 frame_b;
@@ -117,7 +122,11 @@ void vertex() {
 	// A bit like the round surface of the plant. Otherwise it is half in its own shadow, which is that of a flat picture.
 	vec3 bulge = view * mix(thickness.x, thickness.y, abs(view.y)) * (1.0 - max(abs(place.x), abs(place.y)));
 	outward = (offset + bulge) / thickness.xyx;
-	VERTEX = center + offset + (IN_SHADOW_PASS ? vec3(0.0) : bulge);
+	float away = distance(viewer, (MODEL_MATRIX * vec4(mesh_center, 1.0)).xyz);
+	float size = smoothstep(growth.x, growth.y, away);
+	float end = mix(ends.x, ends.y, clamp((length(MODEL_MATRIX[1].xyz) - scales.x) / (scales.y - scales.x), 0.0, 1.0));
+	size *= clamp((end - away) / (end * 0.06), 0.0, 1.0);
+	VERTEX = center + (offset + (IN_SHADOW_PASS ? vec3(0.0) : bulge)) * size;
 	NORMAL = view;
 }
 
@@ -504,6 +513,25 @@ bool AtomPlantPicture::update(bool p_wait) {
 	return material.is_valid();
 }
 
+void AtomPlantPicture::set_distances(float p_mesh_end, float p_first_end, float p_last_end, float p_min_scale, float p_max_scale, const AABB &p_mesh_bounds) {
+	RenderingServer *server = RenderingServer::get_singleton();
+	start = p_mesh_end * START;
+	// Atom fades a mesh out in the last tenth of its distance.
+	server->material_set_param(material, SNAME("growth"), Vector2(start, p_mesh_end * 0.9f));
+	server->material_set_param(material, SNAME("mesh_center"), p_mesh_bounds.get_center());
+	server->material_set_param(material, SNAME("ends"), Vector2(p_first_end, p_last_end));
+	server->material_set_param(material, SNAME("scales"), Vector2(p_max_scale - p_min_scale > 0.001f ? p_min_scale : p_max_scale - 1.0f, p_max_scale));
+}
+
+void AtomPlantPicture::set_viewer(const Vector3 &p_position) {
+	constexpr float STEP = 0.003f; // Too small to see.
+	if (material.is_null() || viewer.distance_to(p_position) < start * STEP) {
+		return;
+	}
+	viewer = p_position;
+	RenderingServer::get_singleton()->material_set_param(material, SNAME("viewer"), viewer);
+}
+
 bool AtomPlantPicture::is_outdated() const {
 	if (mesh.is_null()) {
 		return false;
@@ -544,6 +572,7 @@ void AtomPlantPicture::clear() {
 			shader = RID();
 		}
 	}
+	viewer = Vector3(Math::INF, 0, 0);
 	quad.unref();
 	color_texture.unref();
 	normal_texture.unref();

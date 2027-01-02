@@ -41,6 +41,7 @@
 enum AtomShaderUse {
 	ATOM_SHADER_OPAQUE,
 	ATOM_SHADER_CUTOUT,
+	ATOM_SHADER_DEPTH, // Writes its own depth, and can also have holes.
 	ATOM_SHADER_BLENDED,
 	ATOM_SHADER_USE_COUNT,
 };

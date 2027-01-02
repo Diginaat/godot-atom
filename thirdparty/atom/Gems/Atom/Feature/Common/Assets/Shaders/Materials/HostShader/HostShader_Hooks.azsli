@@ -71,6 +71,7 @@ struct HostFragment
     float ambientOcclusion;
     float alpha;
     float depth;                // only used by passes that write their own depth
+    float cutout;               // the surface has a hole where this is negative
     float3 tangent;             // the direction of the scratches, in world space
     float anisotropy;           // -1..1
     float clearCoat;

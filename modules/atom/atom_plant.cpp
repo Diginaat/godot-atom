@@ -133,6 +133,11 @@ void AtomPlant::set_height_offset(float p_offset) {
 	emit_changed();
 }
 
+void AtomPlant::set_ground_light(float p_amount) {
+	ground_light = CLAMP(p_amount, 0.0f, 1.0f);
+	emit_changed();
+}
+
 void AtomPlant::set_wind_bend(float p_amount) {
 	wind_bend = CLAMP(p_amount, 0.0f, 1.0f);
 	emit_changed();
@@ -195,6 +200,8 @@ void AtomPlant::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_align_to_ground"), &AtomPlant::get_align_to_ground);
 	ClassDB::bind_method(D_METHOD("set_height_offset", "offset"), &AtomPlant::set_height_offset);
 	ClassDB::bind_method(D_METHOD("get_height_offset"), &AtomPlant::get_height_offset);
+	ClassDB::bind_method(D_METHOD("set_ground_light", "amount"), &AtomPlant::set_ground_light);
+	ClassDB::bind_method(D_METHOD("get_ground_light"), &AtomPlant::get_ground_light);
 	ClassDB::bind_method(D_METHOD("set_wind_bend", "amount"), &AtomPlant::set_wind_bend);
 	ClassDB::bind_method(D_METHOD("get_wind_bend"), &AtomPlant::get_wind_bend);
 	ClassDB::bind_method(D_METHOD("set_wind_flutter", "distance"), &AtomPlant::set_wind_flutter);
@@ -213,6 +220,7 @@ void AtomPlant::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "picture_distance", PROPERTY_HINT_RANGE, "0,1024,1,or_greater,suffix:m"), "set_picture_distance", "get_picture_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "cast_shadow"), "set_cast_shadow", "is_casting_shadow");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "ground_light", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_ground_light", "get_ground_light");
 	ADD_GROUP("Place", "");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "paint_name"), "set_paint_name", "get_paint_name");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "only_painted"), "set_only_painted", "is_only_painted");

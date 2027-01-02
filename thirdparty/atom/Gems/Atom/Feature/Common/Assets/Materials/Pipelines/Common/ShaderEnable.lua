@@ -66,7 +66,17 @@ function Process(context)
     enableMainPass = not isTransparent and not isTintedTransparent
     enableShadowPass = not isTransparent and not isTintedTransparent and castShadows
 
-    if hasPerPixelDepth or hasPerPixelClip then
+    -- Shaders that only make holes can be a lot faster than those that also change the depth. Not every pipeline has them.
+    useClipShaders = hasPerPixelClip and not hasPerPixelDepth and context:HasShaderWithTag("depth_clip") and context:HasShaderWithTag("forward_clip")
+    TrySetShaderEnabled(context, "depth_clip", useClipShaders and enableDepthPass)
+    TrySetShaderEnabled(context, "shadow_clip", useClipShaders and enableShadowPass)
+    TrySetShaderEnabled(context, "forward_clip", useClipShaders and enableMainPass)
+
+    if useClipShaders then
+        for _, tag in ipairs({"depth", "shadow", "forward", "main", "depth_customZ", "shadow_customZ", "forward_customZ", "main_customZ"}) do
+            TrySetShaderEnabled(context, tag, false)
+        end
+    elseif hasPerPixelDepth or hasPerPixelClip then
         TrySetShaderEnabledWithFallback(context, "depth_customZ", "depth", enableDepthPass)
         TrySetShaderEnabledWithFallback(context, "shadow_customZ", "shadow", enableShadowPass)
         

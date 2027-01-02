@@ -196,7 +196,7 @@ AtomShader *AtomShaders::get_shader(const String &p_code, const String &p_path, 
 	const String material_type = enhanced ? "hostshaderenhanced_mainpipeline_" : "hostshader_mainpipeline_";
 	const String lighting = enhanced ? "_enhancedlighting" : "_standardlighting";
 	LocalVector<String> passes;
-	const char *suffix = p_use == ATOM_SHADER_CUTOUT ? "_customz" : "";
+	const char *suffix = p_use == ATOM_SHADER_CUTOUT ? "_clip" : (p_use == ATOM_SHADER_DEPTH ? "_customz" : "");
 	if (p_use == ATOM_SHADER_BLENDED) {
 		passes = LocalVector<String>{ "transparent" + lighting, "depthpasstransparentmin", "depthpasstransparentmax", "shadowmappass", "shadowmappass_customz" };
 	} else {

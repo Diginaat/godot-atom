@@ -41,6 +41,20 @@ uniform vec3 plant_wind;
 uniform float plant_bend;
 uniform float plant_flutter;
 uniform vec2 plant_size; // Height and radius.
+uniform float plant_ground_light;
+varying flat vec3 plant_up;
+uniform vec3 plant_viewer;
+uniform vec2 plant_end = vec2(0.0); // For the smallest and the largest plants.
+uniform vec2 plant_scales;
+
+// 1, and less close to where a plant ends. AtomVegetation leaves out the plants for which this is 0.
+float get_plant_size(mat4 model) {
+	if (plant_end.y <= 0.0) {
+		return 1.0;
+	}
+	float end = mix(plant_end.x, plant_end.y, clamp((length(model[1].xyz) - plant_scales.x) / (plant_scales.y - plant_scales.x), 0.0, 1.0));
+	return clamp((end - distance(plant_viewer, model[3].xyz)) / (end * 0.12), 0.0, 1.0);
+}
 
 vec3 bend_plant(vec3 position, mat4 model, float time) {
 	vec3 place = model[3].xyz;
@@ -71,22 +85,34 @@ vec3 bend_plant(vec3 position, mat4 model, float time) {
 
 )";
 static const char *VERTEX_START = "void vertex() {";
+static const char *FRAGMENT_START = "void fragment() {";
+// The normal also decides on which side the light comes through a leaf, so that works as well.
+static const char *GROUND_LIGHT = "\n\tNORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(plant_up, 0.0)).xyz, plant_ground_light));";
 
-void AtomWindMesh::_copy_shader(Surface &r_surface, float p_bend, float p_flutter, float p_height, float p_radius) {
+void AtomWindMesh::_copy_shader(Surface &r_surface, const Settings &p_settings, float p_height, float p_radius) {
 	RenderingServer *server = RenderingServer::get_singleton();
 	r_surface.source_shader = r_surface.source->get_shader_rid();
 	String code = server->shader_get_code(r_surface.source_shader);
 	const int start = code.find(VERTEX_START);
 	ERR_FAIL_COND_MSG(start < 0, "The shader of the plant has no vertex function to add the wind to.");
-	code = code.substr(0, start) + WIND_SHADER + VERTEX_START + "\n\tVERTEX = bend_plant(VERTEX, MODEL_MATRIX, TIME);" + code.substr(start + strlen(VERTEX_START));
+	code = code.substr(0, start) + WIND_SHADER + VERTEX_START + "\n\tVERTEX = bend_plant(VERTEX, MODEL_MATRIX, TIME) * get_plant_size(MODEL_MATRIX);\n\tplant_up = normalize(MODEL_MATRIX[1].xyz);" + code.substr(start + strlen(VERTEX_START));
+	const int fragment = code.find(FRAGMENT_START);
+	if (p_settings.ground_light > 0.0f && fragment >= 0) {
+		code = code.insert(fragment + strlen(FRAGMENT_START), GROUND_LIGHT);
+	}
 
 	r_surface.shader = server->shader_create_from_code(code);
 	r_surface.material = server->material_create_from_shader(RID(), r_surface.source->get_render_priority(), r_surface.shader);
 	if (r_surface.source->get_next_pass().is_valid()) {
 		server->material_set_next_pass(r_surface.material, r_surface.source->get_next_pass()->get_rid());
 	}
-	server->material_set_param(r_surface.material, SNAME("plant_bend"), p_bend);
-	server->material_set_param(r_surface.material, SNAME("plant_flutter"), p_flutter);
+	server->material_set_param(r_surface.material, SNAME("plant_bend"), p_settings.bend);
+	server->material_set_param(r_surface.material, SNAME("plant_flutter"), p_settings.flutter);
+	server->material_set_param(r_surface.material, SNAME("plant_ground_light"), p_settings.ground_light);
+	server->material_set_param(r_surface.material, SNAME("plant_end"), Vector2(p_settings.first_end, p_settings.last_end));
+	// Plants that are all as large as each other end at the same distance.
+	const float min_scale = p_settings.max_scale - p_settings.min_scale > 0.001f ? p_settings.min_scale : p_settings.max_scale - 1.0f;
+	server->material_set_param(r_surface.material, SNAME("plant_scales"), Vector2(min_scale, p_settings.max_scale));
 	server->material_set_param(r_surface.material, SNAME("plant_size"), Vector2(p_height, p_radius));
 
 	List<PropertyInfo> parameters;
@@ -97,8 +123,9 @@ void AtomWindMesh::_copy_shader(Surface &r_surface, float p_bend, float p_flutte
 	}
 }
 
-void AtomWindMesh::create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_material, float p_bend, float p_flutter) {
+void AtomWindMesh::create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_material, const Settings &p_settings) {
 	clear();
+	end = p_settings.last_end;
 	const AABB box = p_mesh->get_aabb();
 	const Vector3 end = box.get_end();
 	const float height = MAX(end.y, 0.01f);
@@ -120,7 +147,7 @@ void AtomWindMesh::create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_materi
 		if (can_bend(source)) {
 			Surface surface;
 			surface.source = source;
-			_copy_shader(surface, p_bend, p_flutter, height, radius);
+			_copy_shader(surface, p_settings, height, radius);
 			if (surface.material.is_valid()) {
 				copy.material = surface.material;
 				surfaces.push_back(surface);
@@ -132,12 +159,12 @@ void AtomWindMesh::create(const Ref<Mesh> &p_mesh, const Ref<Material> &p_materi
 	update_materials();
 
 	// Neither leaning nor swaying makes a plant larger than its distance to the foot.
-	const float lean = p_bend * MAX_WIND * 0.1f * 1.6f;
-	const float aside = height * lean / Math::sqrt(1.0f + lean * lean) + p_flutter * MAX_WIND * 0.1f;
-	bounds = box.grow(p_flutter);
+	const float lean = p_settings.bend * MAX_WIND * 0.1f * 1.6f;
+	const float aside = height * lean / Math::sqrt(1.0f + lean * lean) + p_settings.flutter * MAX_WIND * 0.1f;
+	bounds = box.grow(p_settings.flutter);
 	bounds.position -= Vector3(aside, 0, aside);
 	bounds.size += Vector3(aside, 0, aside) * 2.0f;
-	bounds.size.y = MAX(bounds.size.y, Vector2(radius, height).length() + p_flutter - bounds.position.y);
+	bounds.size.y = MAX(bounds.size.y, Vector2(radius, height).length() + p_settings.flutter - bounds.position.y);
 	server->mesh_set_custom_aabb(mesh, bounds);
 }
 
@@ -152,11 +179,23 @@ void AtomWindMesh::clear() {
 		server->free_rid(surface.shader);
 	}
 	surfaces.clear();
+	viewer = Vector3(Math::INF, 0, 0);
 }
 
 void AtomWindMesh::set_wind(const Vector3 &p_wind) {
 	for (const Surface &surface : surfaces) {
 		RenderingServer::get_singleton()->material_set_param(surface.material, SNAME("plant_wind"), p_wind);
+	}
+}
+
+void AtomWindMesh::set_viewer(const Vector3 &p_position) {
+	constexpr float STEP = 0.005f; // Too small to see at the distance where the plants shrink.
+	if (end <= 0.0f || viewer.distance_to(p_position) < end * STEP) {
+		return;
+	}
+	viewer = p_position;
+	for (const Surface &surface : surfaces) {
+		RenderingServer::get_singleton()->material_set_param(surface.material, SNAME("plant_viewer"), viewer);
 	}
 }
 

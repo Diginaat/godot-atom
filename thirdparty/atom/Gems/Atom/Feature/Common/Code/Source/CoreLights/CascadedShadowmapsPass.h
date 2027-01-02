@@ -44,6 +44,10 @@ namespace AZ
             //! This queues the image size and array size which will be updated in the beginning of the frame.
             void SetShadowmapSize(ShadowmapSize shadowmapSize, u16 numCascades);
 
+            //! See ShadowmapPass::SetIsWaiting() and IsDrawn().
+            void SetIsCascadeWaiting(u16 cascadeIndex, bool isWaiting);
+            bool IsCascadeDrawn(u16 cascadeIndex) const;
+
         private:
             CascadedShadowmapsPass() = delete;
             explicit CascadedShadowmapsPass(const RPI::PassDescriptor& descriptor);
@@ -71,6 +75,7 @@ namespace AZ
             u16 m_numCascades = 0;
 
             ShadowmapAtlas m_atlas;
+            Data::Instance<RPI::AttachmentImage> m_image; // Stays between frames for cascades that wait.
             ShadowmapSize m_shadowmapSize = ShadowmapSize::None;
         };
     } // namespace Render

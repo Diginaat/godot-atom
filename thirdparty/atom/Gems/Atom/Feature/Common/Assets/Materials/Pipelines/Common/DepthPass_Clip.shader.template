@@ -1,0 +1,26 @@
+{
+    "Source" : "",
+
+    "DepthStencilState" : { 
+        "Depth" : { "Enable" : true, "CompareFunc" : "GreaterEqual" }
+    },
+
+    "Definitions" : ["CUTOUT_ONLY=1"],
+
+    "ProgramSettings" : 
+    {
+        "EntryPoints":
+        [
+            {
+                "name": "VertexShader",
+                "type" : "Vertex"
+            },
+            {
+              "name": "PixelShader",
+              "type": "Fragment"
+            }
+        ] 
+    },
+
+    "DrawList" : "depth"
+}

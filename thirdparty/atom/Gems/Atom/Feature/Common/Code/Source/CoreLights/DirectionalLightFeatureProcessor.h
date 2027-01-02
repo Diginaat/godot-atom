@@ -140,6 +140,18 @@ namespace AZ
 
                 // Far depth of the segment, i.e., border to the next segment
                 float m_borderFarDepth;
+
+                // What m_view shows, in the space of the light.
+                Matrix3x4 m_lightTransform = Matrix3x4::CreateIdentity();
+                Vector3 m_lightDirection = Vector3::CreateZero();
+                Vector3 m_shownMin = Vector3::CreateZero();
+                Vector3 m_shownMax = Vector3::CreateZero();
+
+                // If true, the camera, the light or the settings have changed since m_view was set.
+                bool m_isOutdated = true;
+
+                // If true, this frame keeps the shadows of the previous one.
+                bool m_isWaiting = false;
             };
 
             struct ShadowProperty
@@ -266,6 +278,11 @@ namespace AZ
             // See DirectionalLightShadowCalculator.azsli : DirectionalShadowCalculator::CalculateCascadeBlendAmount()
             static constexpr const float CascadeBlendArea = 0.015f;
 
+            //! Cascades from this one on are drawn in turns: each every second frame.
+            static constexpr uint16_t FirstWaitingCascade = 2;
+            //! How much larger those are, as a part of their radius. When the camera needs more than that, a cascade does not wait.
+            static constexpr float WaitingCascadeMargin = 0.06f;
+
             // RPI::SceneNotificationBus::Handler overrides...
             void OnRenderPipelineChanged(AZ::RPI::RenderPipeline* pipeline, RPI::SceneNotification::RenderPipelineChangeType changeType) override;
             void OnRenderPipelinePersistentViewChanged(RPI::RenderPipeline* renderPipeline, RPI::PipelineViewTag viewTag, RPI::ViewPtr newView, RPI::ViewPtr previousView) override;
@@ -324,8 +341,10 @@ namespace AZ
             //! This update the boundary of each segment.
             void UpdateBorderDepthsForSegments(LightHandle handle);
 
-            //! This updates the shadowmap view.
+            //! This decides which cascades are drawn in this frame, and updates their views.
             void UpdateShadowmapViews(LightHandle handle);
+            //! This returns whether the shadows in a cascade can still be used for the camera and the light of this frame.
+            bool IsCascadeStillValid(LightHandle handle, const RPI::View* cameraView, uint16_t cascadeIndex);
 
             void UpdateViewsOfCascadeSegments();
             void SetFullscreenPassSettings();
@@ -411,6 +430,7 @@ namespace AZ
             bool m_lightBufferNeedsUpdate = false;
             bool m_shadowBufferNeedsUpdate = false;
             bool m_previousExcludeCvarValue = false;
+            uint32_t m_frameCount = 0;
             uint32_t m_shadowBufferNameIndex = 0;
             uint32_t m_shadowmapIndexTableBufferNameIndex = 0;
 

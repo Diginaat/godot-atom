@@ -19,6 +19,9 @@
 #define ARGUMENTS_STRIDE 5
 #define LOD_SPECIFIC 2
 #define LOD_GEOMETRIC_ERROR 3
+#define GROUP_FADES 0x80000000u // in ModelData::m_groups
+#define FADE_REST 0x80u // see CutoutCoverage.azsli
+#define RANGE_FADE 0.1 // the last part of the range
 
 struct ObjectData
 {
@@ -29,7 +32,7 @@ struct ObjectData
     float m_lodRadius;
     float m_errorScale;
     uint m_layers;
-    uint m_padding;
+    float m_rangeEnd; // No longer there from this distance to the camera on; 0 without a limit.
 };
 
 struct LodData
@@ -64,11 +67,20 @@ ShaderResourceGroup CullingSrg : SRG_PerDraw
     float3 m_cameraPosition;
     float m_yScale;
     float m_allowedError; // at a distance of 1
+    float m_lodFade; // The next lod is complete when this much more error is allowed than it has.
+    float3 m_lodCameraPosition;
+    float m_lodCameraAllowedError; // 0 without another view that limits the detail, see View::SetLodCamera
     uint m_objectCount;
     uint m_viewUsage;
     uint m_visibleLayers;
     uint m_isPerspective;
+    uint m_lodCameraIsPerspective;
     uint m_hasExcludeFrustum;
+}
+
+float GetAllowedError(ObjectData item, float allowedError, uint isPerspective, float3 cameraPosition)
+{
+    return isPerspective != 0 ? allowedError * length(max(abs(cameraPosition - item.m_center) - item.m_halfExtents, 0.0)) : allowedError;
 }
 
 bool IsVisible(ObjectData item)
@@ -93,15 +105,26 @@ bool IsVisible(ObjectData item)
     return !isExcluded;
 }
 
-void AddLod(ModelData model, uint lod, uint objectId)
+uint GetFade(float part, bool isRest)
 {
+    return clamp(uint(part * 128.0 + 0.5), 1u, 127u) | (isRest ? FADE_REST : 0u);
+}
+
+void AddLod(ModelData model, uint lod, uint objectId, uint fade)
+{
+    const bool isMoreThanHalf = ((fade & 0x7F) >= 64) != ((fade & FADE_REST) != 0);
     const uint first = model.m_lods[lod].m_firstGroup;
     for (uint i = 0; i < model.m_lods[lod].m_groupCount; ++i)
     {
-        const uint group = model.m_groups[first + i];
+        const uint group = model.m_groups[first + i] & ~GROUP_FADES;
+        const bool groupFades = (model.m_groups[first + i] & GROUP_FADES) != 0;
+        if (fade != 0 && !groupFades && !isMoreThanHalf)
+        {
+            continue;
+        }
         uint instance;
         InterlockedAdd(CullingSrg::m_arguments[group * ARGUMENTS_STRIDE + 1], 1, instance);
-        CullingSrg::m_instances[CullingSrg::m_groupStarts[group] + instance] = objectId;
+        CullingSrg::m_instances[CullingSrg::m_groupStarts[group] + instance] = objectId | (groupFades ? fade << 24 : 0u);
     }
 }
 
@@ -119,12 +142,24 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
         return;
     }
 
+    uint rangeFade = 0;
+    if (item.m_rangeEnd > 0.0)
+    {
+        const float3 from = CullingSrg::m_lodCameraAllowedError > 0.0 ? CullingSrg::m_lodCameraPosition : CullingSrg::m_cameraPosition;
+        const float part = (distance(from, item.m_center) / item.m_rangeEnd - (1.0 - RANGE_FADE)) / RANGE_FADE;
+        if (part >= 1.0)
+        {
+            return;
+        }
+        rangeFade = part > 0.0 ? GetFade(part, true) : 0;
+    }
+
     const ModelData model = CullingSrg::m_models[item.m_model];
     if (model.m_lodType == LOD_SPECIFIC)
     {
         if (model.m_lodOverride < model.m_lodCount)
         {
-            AddLod(model, model.m_lodOverride, objectId);
+            AddLod(model, model.m_lodOverride, objectId, rangeFade);
         }
         return;
     }
@@ -142,11 +177,9 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
         {
             return;
         }
-        float allowedError = CullingSrg::m_allowedError;
-        if (CullingSrg::m_isPerspective != 0)
-        {
-            allowedError *= length(max(abs(CullingSrg::m_cameraPosition - item.m_center) - item.m_halfExtents, 0.0));
-        }
+        const float allowedError = max(
+            GetAllowedError(item, CullingSrg::m_allowedError, CullingSrg::m_isPerspective, CullingSrg::m_cameraPosition),
+            GetAllowedError(item, CullingSrg::m_lodCameraAllowedError, CullingSrg::m_lodCameraIsPerspective, CullingSrg::m_lodCameraPosition));
         uint selected = 0;
         for (uint next = 1; next < model.m_lodCount && item.m_errorScale > 0.0; ++next)
         {
@@ -156,7 +189,15 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
             }
             selected = next;
         }
-        AddLod(model, selected, objectId);
+        const float error = model.m_lods[selected].m_error * item.m_errorScale;
+        const float part = error > 0.0 ? (allowedError / error - 1.0) / CullingSrg::m_lodFade : 1.0;
+        if (selected == 0 || part >= 1.0 || rangeFade != 0)
+        {
+            AddLod(model, selected, objectId, rangeFade);
+            return;
+        }
+        AddLod(model, selected, objectId, GetFade(part, false));
+        AddLod(model, selected - 1, objectId, GetFade(part, true));
         return;
     }
 
@@ -164,7 +205,7 @@ void MainCS(uint3 threadId : SV_DispatchThreadID)
     {
         if (coverage >= model.m_lods[lod].m_minCoverage && coverage <= model.m_lods[lod].m_maxCoverage)
         {
-            AddLod(model, lod, objectId);
+            AddLod(model, lod, objectId, rangeFade);
         }
     }
 }

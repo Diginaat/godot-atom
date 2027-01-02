@@ -70,6 +70,8 @@ namespace AZ
                 RPI::View::UsageFlags m_hideFlags = RPI::View::UsageNone;
                 //! The object is hidden while it has none of the bits of CullingScene::SetVisibleLayers().
                 uint32_t m_layers = ~0u;
+                //! Cameras and the shadows of directional lights do not show the object when the camera is farther away; 0 for no limit.
+                float m_rangeEnd = 0.0f;
 
                 //! ID of the entity owning this cullable (optional)
                 AZ::EntityId m_entityId{ AZ::EntityId::InvalidEntityId };

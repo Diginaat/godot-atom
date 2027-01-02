@@ -35,6 +35,7 @@
 #include "core/io/marshalls.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
+#include "atom_copy_ranges.h"
 #include "atom_probes.h"
 #include "atom_terrain_source.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
@@ -1035,9 +1036,9 @@ bool AtomScene::_update_shader_material(const MaterialStorage::Material *p_mater
 		r_description.opacity_mode = SPEED_ATOM_OPACITY_BLENDED;
 		r_description.flags |= _get_blend_flags(shader);
 	} else if (shader->uses_discard || shader->uses_alpha_clip || shader->writes_depth) {
-		// Also the passes in which the shader decides about the depth.
-		use = ATOM_SHADER_CUTOUT;
+		use = shader->writes_depth ? ATOM_SHADER_DEPTH : ATOM_SHADER_CUTOUT;
 		r_description.opacity_mode = SPEED_ATOM_OPACITY_CUTOUT;
+		r_description.flags |= shader->writes_depth ? SPEED_ATOM_MATERIAL_WRITES_DEPTH : 0;
 	}
 	// A transparent shader that writes DEPTH compares it with that of the opaque objects itself.
 	if (shader->uses_screen_texture || shader->uses_depth_texture || shader->uses_normal_texture || (use == ATOM_SHADER_BLENDED && shader->writes_depth)) {
@@ -1940,6 +1941,7 @@ void AtomScene::_update_instance(RID p_instance) {
 	description.materials = material_ids.ptr();
 	description.lod_bias = MAX(instance->lod_bias, 0.001f);
 	description.pose = posed ? &pose : nullptr;
+	description.range_end = multimesh.is_valid() ? AtomCopyRanges::get(multimesh) : 0.0f;
 	const bool sent = multimesh.is_valid() ? _send_copies(p_instance, multimesh, description) : _check(api->instance_set(api->instance, p_instance.get_id(), &description), "mesh instance");
 	if (!sent) {
 		_remove_instance(p_instance);

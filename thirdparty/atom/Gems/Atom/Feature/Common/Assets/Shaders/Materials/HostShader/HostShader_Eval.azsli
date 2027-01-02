@@ -10,6 +10,7 @@
 
 #include <viewsrg_all.srgi>
 #include <Atom/Features/ColorManagement/TransformColor.azsli>
+#include <Atom/Features/PBR/CutoutCoverage.azsli>
 
 // Atom has Z up and the host Y up.
 float4x4 WorldToHost(float4x4 m)
@@ -107,7 +108,7 @@ PixelGeometryData EvaluatePixelGeometry_HostShader(VsOutput IN, VsSystemValues S
     return geoData;
 }
 
-// Runs the code of the host, which discards the pixels that it does not want.
+// Runs the code of the host, which can also discard pixels by itself.
 HostFragment EvaluateHostFragment(VsOutput IN, VsSystemValues SV, PixelGeometryData geoData, const MaterialParameters params)
 {
     HostFragment f = (HostFragment)0;
@@ -127,11 +128,13 @@ HostFragment EvaluateHostFragment(VsOutput IN, VsSystemValues SV, PixelGeometryD
     f.normal = f.worldNormal;
     f.tangent = f.worldTangent.xyz;
     f.depth = IN.position.z;
+    f.cutout = 1.0;
 #if defined(PIPELINE_HAS_HOST_COPIES)
     f.instanceData = GetHostInstanceData(SV);
 #endif
     HostFragmentShader(f, IN.varyings, params.m_hostBuffer);
     s_hostDepth = f.depth;
+    ApplyCutout(f.cutout);
     return f;
 }
 

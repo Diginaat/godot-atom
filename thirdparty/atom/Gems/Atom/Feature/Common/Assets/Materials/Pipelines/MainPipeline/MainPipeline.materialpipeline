@@ -21,6 +21,11 @@
             "tag": "forward_customZ"
         },
         {
+            "shader": "./ForwardPass_StandardLighting_Clip.shader.template",
+            "azsli": "./ForwardPass_StandardLighting.azsli",
+            "tag": "forward_clip"
+        },
+        {
             "shader": "./ForwardPass_EnhancedLighting.shader.template",
             "azsli": "./ForwardPass_EnhancedLighting.azsli",
             "tag": "forward"
@@ -29,6 +34,11 @@
             "shader": "./ForwardPass_EnhancedLighting_CustomZ.shader.template",
             "azsli": "./ForwardPass_EnhancedLighting_CustomZ.azsli",
             "tag": "forward_customZ"
+        },
+        {
+            "shader": "./ForwardPass_EnhancedLighting_Clip.shader.template",
+            "azsli": "./ForwardPass_EnhancedLighting.azsli",
+            "tag": "forward_clip"
         },
         {
             "shader": "./ForwardPass_SkinLighting.shader.template",
@@ -70,6 +80,11 @@
             "tag": "depth_customZ"
         },
         {
+            "shader": "../Common/DepthPass_Clip.shader.template",
+            "azsli": "../Common/DepthPass_CustomZ.azsli",
+            "tag": "depth_clip"
+        },
+        {
             "shader": "../Common/ShadowmapPass.shader.template",
             "azsli": "../Common/DepthPass.azsli",
             "tag": "shadow"
@@ -78,6 +93,11 @@
             "shader": "../Common/ShadowmapPass_CustomZ.shader.template",
             "azsli": "../Common/DepthPass_CustomZ.azsli",
             "tag": "shadow_customZ"
+        },
+        {
+            "shader": "../Common/ShadowmapPass_Clip.shader.template",
+            "azsli": "../Common/DepthPass_CustomZ.azsli",
+            "tag": "shadow_clip"
         },
         // TODO(MaterialPipeline): Need to hook up the MeshMotionVector shader for each pipeline
         //{

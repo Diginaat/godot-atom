@@ -16,6 +16,16 @@ partial ShaderResourceGroup ViewSrg
     // The per-instance data for the visible objects in each view. The per-instance data is an index
     // used to look up the actual instance data from a persistant buffer
     StructuredBuffer<uint> m_instanceData;
+
+    // The upper bits tell how an object fades, see CutoutCoverage.azsli.
+    uint GetInstanceObjectId(uint instance)
+    {
+        return m_instanceData[instance] & 0x00FFFFFF;
+    }
+    uint GetInstanceFade(uint instance)
+    {
+        return m_instanceData[instance] >> 24;
+    }
     
     // Light visibility grid is this wide 
     // e.g. if the screen resolution is 1904 x 800 with 16x16 bins then grid width is 1904/16 = 119 

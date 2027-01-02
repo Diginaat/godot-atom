@@ -56,6 +56,7 @@ namespace AZ::Render
 
             MeshInstanceGroupData* m_data = nullptr; // Only valid as long as the instance group owns this too.
             uint32_t m_slot = 0;
+            bool m_canFade = false; // Its depth pass decides about each sample.
             uint32_t m_start = 0; // of its objects in the instance buffer of every view
             AZStd::vector<AZStd::unique_ptr<ViewDraw>> m_viewDraws;
         };
@@ -85,6 +86,7 @@ namespace AZ::Render
         static constexpr uint32_t MaxLods = RPI::Cullable::MaxLodCount;
         static constexpr uint32_t MaxGroups = 40;
         static constexpr uint32_t HiddenFlag = 1u << 31;
+        static constexpr uint32_t GroupFadesFlag = 1u << 31;
 
         // These match MeshGpuCullingCS.azsl
         struct ObjectData
@@ -96,7 +98,7 @@ namespace AZ::Render
             float m_lodRadius = 0.0f;
             float m_errorScale = 0.0f;
             uint32_t m_layers = 0;
-            uint32_t m_padding = 0;
+            float m_rangeEnd = 0.0f;
         };
         struct LodData
         {

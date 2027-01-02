@@ -50,7 +50,7 @@ float4x4 GetObjectToWorldMatrix(VsSystemValues SV)
     }
     if(o_meshInstancingIsEnabled)
     {
-        return SceneSrg::GetObjectToWorldMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetObjectToWorldMatrix(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {
@@ -66,7 +66,7 @@ float3x3 GetObjectToWorldMatrixInverseTranspose(VsSystemValues SV)
     }
     if(o_meshInstancingIsEnabled)
     {
-        return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {
@@ -78,12 +78,18 @@ uint GetHostInstanceData(VsSystemValues SV)
 {
     if(o_meshInstancingIsEnabled && !IsHostCopy())
     {
-        return SceneSrg::GetHostInstanceData(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetHostInstanceData(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {
         return SceneSrg::GetHostInstanceData(ObjectSrg::m_objectId);
     }
+}
+
+// See GetFadeCoverage in CutoutCoverage.azsli.
+uint GetInstanceFade(VsSystemValues SV)
+{
+    return o_meshInstancingIsEnabled && !IsHostCopy() ? ViewSrg::GetInstanceFade(m_rootConstantInstanceDataOffset + SV.m_instanceId) : 0;
 }
 
 float4x4 GetViewProjectionMatrix(VsSystemValues SV)
@@ -100,7 +106,7 @@ float4x4 GetObjectToWorldMatrixPrev(VsSystemValues SV)
     }
     if(o_meshInstancingIsEnabled)
     {
-        return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {

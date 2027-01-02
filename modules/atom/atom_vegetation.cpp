@@ -30,6 +30,8 @@
 
 #include "atom_vegetation.h"
 
+#include "renderer/atom_copy_ranges.h"
+
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -46,9 +48,7 @@ static constexpr float MIN_CELL_SIZE = 8.0f;
 // From this part of its distance on there are fewer and fewer plants of a kind.
 static constexpr float FULL_DISTANCE = 0.5f;
 static constexpr float FULL_DISTANCE_WITH_PICTURES = 0.8f; // As they cost little.
-// From this part of the picture distance on, more and more plants are pictures. All are at the picture distance.
-static constexpr float PICTURE_START = 0.7f;
-static constexpr int STEPS = 16; // In which the numbers change.
+static constexpr int STEPS = 16; // In which the numbers change. The plants shrink one by one, so this cannot be seen.
 static constexpr float MAX_CELLS = 24.0f; // On each side of the area around the camera, about.
 // A screen that is 1080 pixels high, with a field of view of 75 degrees and some room for a larger one.
 static constexpr float PICTURE_PIXELS = 1080.0f / (2.0f * 0.767f) * 1.5f;
@@ -81,6 +81,10 @@ struct PlaceRandom {
 void AtomVegetation::Task::run() {
 	struct Placed {
 		Transform3D transform;
+		float scale;
+	};
+	struct LargestFirst {
+		bool operator()(const Placed &p_a, const Placed &p_b) const { return p_a.scale > p_b.scale; }
 	};
 	const double start_x = cell.x * cell_size;
 	const double start_z = cell.y * cell_size;
@@ -150,15 +154,12 @@ void AtomVegetation::Task::run() {
 				}
 			}
 			const float scale = random.get(min_scale, max_scale);
-			placed.push_back({ Transform3D(basis.scaled(Vector3(scale, scale, scale)), Vector3(x, ground + height_offset * scale, z)) });
+			placed.push_back({ Transform3D(basis.scaled(Vector3(scale, scale, scale)), Vector3(x, ground + height_offset * scale, z)), scale });
 		}
 	}
 
-	// In any order, so that leaving out the last ones makes it thinner everywhere.
-	PlaceRandom random(seed + 1, cell.x, cell.y);
-	for (uint32_t i = placed.size(); i > 1; i--) {
-		SWAP(placed[i - 1], placed[random.next() % i]);
-	}
+	// Small plants end before large ones, see AtomWindMesh and AtomPlantPicture, so the last ones can be left out in the distance.
+	placed.sort_custom<LargestFirst>();
 
 	buffer.resize(placed.size() * FLOATS);
 	float *target = buffer.ptrw();
@@ -249,6 +250,7 @@ void AtomVegetation::_free_drawing(Drawing &r_drawing) {
 	if (r_drawing.instance.is_valid()) {
 		RenderingServer::get_singleton()->free_rid(r_drawing.instance);
 		RenderingServer::get_singleton()->free_rid(r_drawing.multimesh);
+		AtomCopyRanges::remove(r_drawing.multimesh);
 	}
 	r_drawing = Drawing();
 }
@@ -276,22 +278,19 @@ void AtomVegetation::_show(int p_plant, Cell &r_cell, bool p_pictures, int p_sho
 	if (drawing.instance.is_null()) {
 		const Ref<AtomPlant> plant = plants[p_plant];
 		const Field &field = fields[p_plant];
-		Vector<float> buffer = r_cell.buffer;
 		RID mesh = field.wind_mesh.is_valid() ? field.wind_mesh.get_mesh() : plant->get_mesh()->get_rid();
 		RID material = plant->get_material().is_valid() && !field.wind_mesh.is_valid() ? plant->get_material()->get_rid() : RID();
 		if (p_pictures) {
-			// The other way around, so that a plant is either a mesh or a picture when their numbers change.
-			float *target = buffer.ptrw();
-			for (int i = 0; i < r_cell.count; i++) {
-				memcpy(target + i * FLOATS, r_cell.buffer.ptr() + (r_cell.count - 1 - i) * FLOATS, FLOATS * sizeof(float));
-			}
 			mesh = field.picture.get_mesh();
 			material = field.picture.get_material();
 		}
 		drawing.multimesh = server->multimesh_create();
+		if (!p_pictures && _has_pictures(plant)) {
+			AtomCopyRanges::set(drawing.multimesh, plant->get_picture_distance());
+		}
 		server->multimesh_allocate_data(drawing.multimesh, r_cell.count, RSE::MULTIMESH_TRANSFORM_3D);
 		server->multimesh_set_mesh(drawing.multimesh, mesh);
-		server->multimesh_set_buffer(drawing.multimesh, buffer);
+		server->multimesh_set_buffer(drawing.multimesh, r_cell.buffer);
 		server->multimesh_set_custom_aabb(drawing.multimesh, r_cell.bounds);
 		server->multimesh_set_visible_instances(drawing.multimesh, p_shown);
 		drawing.instance = server->instance_create2(drawing.multimesh, get_world_3d()->get_scenario());
@@ -346,8 +345,17 @@ void AtomVegetation::_build_fields() {
 			field.cells_per_region *= 2;
 		}
 		field.cell_size = region_width / field.cells_per_region;
-		if (plant->get_mesh().is_valid() && (plant->get_wind_bend() > 0.0f || plant->get_wind_flutter() > 0.0f)) {
-			field.wind_mesh.create(plant->get_mesh(), plant->get_material(), plant->get_wind_bend(), plant->get_wind_flutter());
+		const bool has_pictures = _has_pictures(plant);
+		if (plant->get_mesh().is_valid() && (!has_pictures || plant->get_wind_bend() > 0.0f || plant->get_wind_flutter() > 0.0f || plant->get_ground_light() > 0.0f)) {
+			AtomWindMesh::Settings settings;
+			settings.bend = plant->get_wind_bend();
+			settings.flutter = plant->get_wind_flutter();
+			settings.ground_light = plant->get_ground_light();
+			settings.first_end = has_pictures ? 0.0f : plant->get_distance() * FULL_DISTANCE;
+			settings.last_end = has_pictures ? 0.0f : plant->get_distance();
+			settings.min_scale = plant->get_min_scale();
+			settings.max_scale = plant->get_max_scale();
+			field.wind_mesh.create(plant->get_mesh(), plant->get_material(), settings);
 			field.wind_mesh.set_wind(wind);
 		}
 		if (plant->get_mesh().is_valid() && _has_pictures(plant)) {
@@ -517,13 +525,36 @@ void AtomVegetation::_update_cells(bool p_wait) {
 		const float size = field.cell_size;
 		const float distance = plant->get_distance();
 		const bool has_pictures = _has_pictures(plant);
+		const bool were_pictures_ready = field.picture.get_material().is_valid();
 		const bool are_pictures_ready = has_pictures && field.picture.update(p_wait);
 		const float picture_distance = plant->get_picture_distance();
 		const float full_distance = distance * (has_pictures ? FULL_DISTANCE_WITH_PICTURES : FULL_DISTANCE);
-		// How many plants there are at a place between where all and none of them are.
-		const auto get_number = [](const Cell &p_cell, float p_distance, float p_all, float p_none) {
-			const float part = CLAMP((p_none - p_distance) / (p_none - p_all), 0.0f, 1.0f);
-			return int(Math::round(Math::ceil(part * STEPS) / STEPS * p_cell.count));
+		if (are_pictures_ready && !were_pictures_ready) {
+			field.picture.set_distances(picture_distance, full_distance, distance, plant->get_min_scale(), plant->get_max_scale(), field.wind_mesh.is_valid() ? field.wind_mesh.get_bounds() : plant->get_mesh()->get_aabb());
+		}
+		field.wind_mesh.set_viewer(view);
+		field.picture.set_viewer(view);
+		// How many plants have not ended yet. They are sorted by their size.
+		const auto get_number = [&](const Cell &p_cell, float p_distance) {
+			if (p_distance <= full_distance) {
+				return p_cell.count;
+			}
+			if (p_distance >= distance) {
+				return 0;
+			}
+			const float min_size = Math::lerp(plant->get_min_scale(), plant->get_max_scale(), (p_distance - full_distance) / (distance - full_distance)) * 0.9999f;
+			int first = 0;
+			int last = p_cell.count;
+			while (first < last) {
+				const int middle = (first + last) / 2;
+				const float *values = p_cell.buffer.ptr() + middle * FLOATS;
+				if (Vector3(values[1], values[5], values[9]).length() >= min_size) {
+					first = middle + 1;
+				} else {
+					last = middle;
+				}
+			}
+			return int(Math::ceil(float(first) / p_cell.count * STEPS) / STEPS * p_cell.count);
 		};
 		const auto get_distance = [&](const Vector2i &p_cell) {
 			return center.distance_to(center.clamp(Vector2(p_cell) * size, Vector2(p_cell + Vector2i(1, 1)) * size));
@@ -542,10 +573,12 @@ void AtomVegetation::_update_cells(bool p_wait) {
 			if (cell.count == 0) {
 				continue;
 			}
-			const int shown = get_number(cell, cell_distance, full_distance, distance);
-			const int meshes = has_pictures ? MIN(shown, get_number(cell, cell_distance, picture_distance * PICTURE_START, picture_distance)) : shown;
-			_show(i, cell, false, meshes);
-			_show(i, cell, true, are_pictures_ready ? MIN(cell.count - meshes, shown) : 0);
+			const int shown = get_number(cell, cell_distance);
+			_show(i, cell, false, !has_pictures || cell_distance < picture_distance ? shown : 0);
+			const Vector2 farthest = (center - (Vector2(E.key) + Vector2(0.5, 0.5)) * size).abs() + Vector2(0.5, 0.5) * size;
+			const float height = view.y - cell.origin.y;
+			const bool has_far_plants = farthest.length_squared() + height * height > picture_distance * picture_distance * AtomPlantPicture::START * AtomPlantPicture::START * 0.9f;
+			_show(i, cell, true, are_pictures_ready && has_far_plants ? shown : 0);
 			if (plant->get_collision_shape().is_valid()) {
 				// Never where some of the plants are left out.
 				const float reach = MIN(plant->get_collision_distance(), full_distance);
@@ -636,7 +669,7 @@ int AtomVegetation::get_visible_count() const {
 	int count = 0;
 	for (const Field &field : fields) {
 		for (const KeyValue<Vector2i, Cell> &E : field.cells) {
-			count += E.value.meshes.shown + E.value.pictures.shown;
+			count += MAX(E.value.meshes.shown, E.value.pictures.shown); // Where both are there, a plant shows one of them.
 		}
 	}
 	return count;
@@ -739,12 +772,12 @@ PackedStringArray AtomVegetation::get_configuration_warnings() const {
 				break;
 			}
 		}
-		if (plant->get_wind_bend() == 0.0f && plant->get_wind_flutter() == 0.0f) {
+		if (plant->get_wind_bend() == 0.0f && plant->get_wind_flutter() == 0.0f && plant->get_ground_light() == 0.0f) {
 			continue;
 		}
 		for (int j = 0; j < plant->get_mesh()->get_surface_count(); j++) {
 			if (!AtomWindMesh::can_bend(plant->get_material().is_valid() ? plant->get_material() : plant->get_mesh()->surface_get_material(j))) {
-				warnings.push_back(vformat(RTR("Plant %d does not move in the wind everywhere, as only a StandardMaterial3D and an ORMMaterial3D can do so."), i));
+				warnings.push_back(vformat(RTR("Plant %d does not use its wind and ground light everywhere, as only a StandardMaterial3D and an ORMMaterial3D can do so."), i));
 				break;
 			}
 		}

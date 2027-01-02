@@ -65,6 +65,12 @@ namespace AZ
             //! Sets the draw packet used for clearing a shadow viewport.
             void SetClearShadowDrawPacket(AZ::RHI::ConstPtr<AZ::RHI::DrawPacket> clearShadowDrawPacket);
 
+            //! A waiting pass draws nothing in this frame, so that the image keeps the shadows that it has.
+            void SetIsWaiting(bool isWaiting);
+
+            //! Returns whether the shadows have been drawn since this pass was built or had to stop waiting.
+            bool IsDrawn() const { return m_isDrawn; }
+
         private:
             ShadowmapPass() = delete;
             explicit ShadowmapPass(const RPI::PassDescriptor& descriptor);
@@ -75,6 +81,7 @@ namespace AZ
             // RHI::Pass overrides...
             void BuildInternal() override;
             void SetupFrameGraphDependencies(RHI::FrameGraphInterface frameGraph) override;
+            void FrameBeginInternal(FramePrepareParams params) override;
             void FrameEndInternal() override;
 
             // RPI::RasterPass overrides...
@@ -85,6 +92,8 @@ namespace AZ
             uint16_t m_arraySlice = 0;
             bool m_clearEnabled = true;
             bool m_isStatic = false;
+            bool m_isWaiting = false;
+            bool m_isDrawn = false;
             uint32_t m_lastFrameDrawCount = 0;
             mutable bool m_forceRenderNextFrame = false;
         };

@@ -37,6 +37,17 @@
                             "type": "ShaderOption",
                             "name": "o_opacity_mode"
                         }
+                    },
+                    {
+                        "name": "writesDepth",
+                        "displayName": "Writes Depth",
+                        "description": "The shader changes the depth of its pixels. Needs the mode Cutout.",
+                        "type": "Bool",
+                        "defaultValue": false,
+                        "connection": {
+                            "type": "InternalProperty",
+                            "name": "hasPerPixelDepth"
+                        }
                     }
                 ],
                 "functors": [

@@ -97,6 +97,11 @@ namespace AZ
             void SetMaxLodError(float maxLodError) { m_maxLodError = maxLodError; }
             float GetMaxLodError() const { return m_maxLodError; }
 
+            //! Draws no lods that are more detailed than those in this other view. CullingScene sets it in each frame for the shadows
+            //! of directional lights, as more detail than the object itself has cannot be seen. Only for LodType::GeometricError.
+            void SetLodCamera(const View* camera) { m_lodCamera = camera; }
+            const View* GetLodCamera() const { return m_lodCamera; }
+
             //! Whether CullingScene skips the objects with Cullable::m_isCulledOnGpu for this view.
             void SetCulledOnGpu(bool isCulledOnGpu) { m_isCulledOnGpu = isCulledOnGpu; }
             bool IsCulledOnGpu() const { return m_isCulledOnGpu; }
@@ -291,6 +296,7 @@ namespace AZ
 
             // One pixel in a view of 1920 pixels wide
             float m_maxLodError = 1.0f / 1920.0f;
+            const View* m_lodCamera = nullptr;
             bool m_isCulledOnGpu = false;
 
             MatrixChangedEvent m_onWorldToClipMatrixChange;

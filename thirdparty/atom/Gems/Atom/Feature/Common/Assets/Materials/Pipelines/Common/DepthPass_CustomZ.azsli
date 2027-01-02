@@ -19,6 +19,7 @@
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
+#include <Atom/Features/PBR/CutoutCoverage.azsli>
 #include <viewsrg_all.srgi>
 #include <scenesrg_all.srgi>
 #include <Atom/Features/Pipeline/Forward/ForwardPassVertexData.azsli>
@@ -38,28 +39,52 @@ VsOutput VertexShader(VsInput IN, uint instanceId : SV_InstanceID)
     return OUT;
 }
 
+// Writing the depth makes the GPU slower at skipping hidden pixels, so only shaders that change it do that. A shadow map has one sample.
+#if !CUTOUT_ONLY || !SHADOWMAP
 struct PsOutput
 {
+#if CUTOUT_ONLY
+    uint m_coverage : SV_Coverage;
+#else
     precise float m_depth : SV_Depth;
+#endif
 };
+#endif
 
+#if CUTOUT_ONLY && SHADOWMAP
+void PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+#else
 PsOutput PixelShader(VsOutput IN, bool isFrontFace : SV_IsFrontFace)
+#endif
 {
+    s_cutoutCoverage = 0xFFFFFFFF;
+
     // ------- Reconstruct the Instance-Id --------
     VsSystemValues SV;
     SV.m_instanceId = IN.m_instanceId;
 
     PixelGeometryData geoData = EvaluatePixelGeometry(IN, SV, isFrontFace, GetMaterialParameters());
 
+#if CUTOUT_ONLY && SHADOWMAP
+    // The filter of the shadow smooths the pattern.
+    clip(GetFadeCoverage(GetInstanceFade(SV), uint2(IN.position.xy), 1) == 0 ? -1 : 1);
+#endif
+
     // Pixel clipping can be done here
     EvaluateSurface(IN, SV, geoData, GetMaterialParameters());
 
+#if CUTOUT_ONLY && !SHADOWMAP
+    PsOutput OUT;
+    OUT.m_coverage = s_cutoutCoverage & GetFadeCoverage(GetInstanceFade(SV), uint2(IN.position.xy), GetRenderTargetSampleCount());
+    clip(OUT.m_coverage == 0 ? -1 : 1);
+    return OUT;
+#elif !CUTOUT_ONLY
     PsOutput OUT;
 #if MATERIAL_USES_HOST_SHADER
     OUT.m_depth = s_hostDepth;
 #else
     OUT.m_depth = IN.position.z;
 #endif
-
     return OUT;
+#endif
 }

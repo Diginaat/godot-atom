@@ -151,6 +151,7 @@ static const HostValue FRAGMENT_OUTPUTS[] = {
 	{ "float", "host_out_transmittance_bias", "f.transmittanceBias" },
 	{ "vec3", "host_out_scatter_distance", "f.scatterDistance" },
 	{ "float", "host_out_scatter_quality", "f.scatterQuality" },
+	{ "float", "host_out_cutout", "f.cutout" },
 };
 
 // For light(), which is a second way through the code of the fragment shader: the variables of the first one are still there then.
@@ -323,6 +324,7 @@ void main() {
 	float alpha_scissor_threshold = 1.0;
 	float alpha_hash_scale = 1.0;
 	float alpha_antialiasing_edge = 0.0;
+	host_out_cutout = 1.0;
 	vec2 alpha_texture_coordinate = vec2(0.0);
 	float sss_strength = 0.0;
 	vec3 normal_map = vec3(0.5);
@@ -341,9 +343,7 @@ void main() {
 	}
 #endif
 #ifdef ALPHA_SCISSOR_USED
-	if (alpha_highp < alpha_scissor_threshold) {
-		discard;
-	}
+	host_out_cutout = alpha_highp - max(alpha_scissor_threshold, 0.001); // Atom makes the holes, with smooth edges.
 	alpha_highp = 1.0;
 #endif
 #ifdef ALPHA_HASH_USED

@@ -70,7 +70,7 @@ class AtomVegetation : public Node3D {
 		float height_offset = 0.0;
 		AABB mesh_bounds;
 
-		Vector<float> buffer; // For a MultiMesh, relative to the origin.
+		Vector<float> buffer; // For a MultiMesh, relative to the origin, with the largest plants first.
 		Vector3 origin;
 		AABB bounds;
 
@@ -85,8 +85,8 @@ class AtomVegetation : public Node3D {
 	};
 
 	struct Cell {
-		Drawing meshes; // The first plants.
-		Drawing pictures; // The last ones, far away.
+		Drawing meshes;
+		Drawing pictures; // Where both are there, Atom and the shaders show one of them for each plant.
 		RID body; // Only near the camera.
 		AABB bounds;
 		Vector<float> buffer;
@@ -100,7 +100,7 @@ class AtomVegetation : public Node3D {
 		HashMap<Vector2i, Cell> cells; // Also the ones without plants.
 		int cells_per_region = 1; // On each side.
 		float cell_size = 0.0;
-		AtomWindMesh wind_mesh; // Only for plants that move in the wind.
+		AtomWindMesh wind_mesh; // Not for plants with a ShaderMaterial or an AtomMaterial, and with pictures only when it is needed.
 		AtomPlantPicture picture; // Only for plants with a picture distance.
 	};
 

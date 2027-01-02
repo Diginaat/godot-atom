@@ -34,7 +34,7 @@ float4x4 GetObjectToWorldMatrix(VsSystemValues SV)
 {
     if(o_meshInstancingIsEnabled)
     {
-        return SceneSrg::GetObjectToWorldMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetObjectToWorldMatrix(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {
@@ -46,7 +46,7 @@ float3x3 GetObjectToWorldMatrixInverseTranspose(VsSystemValues SV)
 {
     if(o_meshInstancingIsEnabled)
     {
-        return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetObjectToWorldInverseTransposeMatrix(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {
@@ -64,7 +64,7 @@ float4x4 GetObjectToWorldMatrixPrev(VsSystemValues SV)
 {
     if(o_meshInstancingIsEnabled)
     {
-        return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::m_instanceData[m_rootConstantInstanceDataOffset + SV.m_instanceId]);
+        return SceneSrg::GetObjectToWorldMatrixPrev(ViewSrg::GetInstanceObjectId(m_rootConstantInstanceDataOffset + SV.m_instanceId));
     }
     else
     {

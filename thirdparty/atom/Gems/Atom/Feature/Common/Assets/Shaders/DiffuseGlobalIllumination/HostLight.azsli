@@ -78,7 +78,7 @@ void AddHostLightAround(float4 clip, float3 normalWS, int2 size, inout HostLight
         float2(0.7f, 0.7f), float2(-0.7f, 0.7f), float2(0.7f, -0.7f), float2(-0.7f, -0.7f) };
     const float2 center = saturate(clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) * size;
     float radius = size.y * 0.008f;
-    for (int ring = 0; ring < 5; ++ring)
+    for (int ring = 0; ring < 3; ++ring)
     {
         float match = 0.0f;
         for (int i = 0; i < 8; ++i)
@@ -88,18 +88,26 @@ void AddHostLightAround(float4 clip, float3 normalWS, int2 size, inout HostLight
             {
                 continue;
             }
-            const float pixelMatch = GetHostLightMatch(pixel, clip.w, normalWS, 10.0f);
-            if (pixelMatch > 0.1f)
+            const float4 surface = PassSrg::m_hostLight.Load(int4(pixel, 2, 0));
+            if (surface.w <= 0.0f)
             {
-                AddHostLight(pixel, pixelMatch, sum);
-                match += pixelMatch;
+                continue;
+            }
+            const float facing = saturate(dot(float3(surface.x, -surface.z, surface.y), normalWS));
+            const float difference = abs(surface.w - clip.w) / clip.w;
+            if (difference < 0.23f && facing > 0.0f)
+            {
+                // The most similar surfaces count the most.
+                AddHostLight(pixel, exp(-difference * 10.0f) * (pow(facing, 8.0f) + 0.02f * facing), sum);
+                match += facing;
             }
         }
-        if (match > 0.5f)
+        // Leaves point in all directions, so waiting for the same one would nearly always take all rings, for every sample.
+        if (match > 1.0f)
         {
             return;
         }
-        radius *= 2.0f;
+        radius *= 4.0f;
     }
 }
 

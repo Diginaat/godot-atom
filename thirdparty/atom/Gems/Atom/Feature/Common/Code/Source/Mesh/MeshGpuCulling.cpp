@@ -66,6 +66,21 @@ namespace AZ::Render
             return true;
         }
 
+        bool CanFade(const RPI::MeshDrawPacket& drawPacket)
+        {
+            static const Name s_tag("depth_clip");
+            bool canFade = false;
+            if (const Data::Instance<RPI::Material> material = drawPacket.GetMaterial())
+            {
+                material->ForAllShaderItems([&canFade](const Name&, const RPI::ShaderCollection::Item& item)
+                {
+                    canFade = canFade || (item.IsEnabled() && item.GetShaderTag() == s_tag);
+                    return !canFade;
+                });
+            }
+            return canFade;
+        }
+
         void StorePlanes(const Matrix4x4& worldToClip, AZStd::array<Vector4, 6>& planes)
         {
             const Frustum frustum = Frustum::CreateFromMatrixColumnMajor(worldToClip);
@@ -162,6 +177,7 @@ namespace AZ::Render
             data.m_lodRadius = cullable.m_lodData.m_lodSelectionRadius;
             data.m_errorScale = cullable.m_lodData.m_geometricErrorScale;
             data.m_layers = cullable.m_cullData.m_layers;
+            data.m_rangeEnd = cullable.m_cullData.m_rangeEnd;
         }
         m_changedBlocks[index / ObjectsPerBlock] = 1;
     }
@@ -217,6 +233,7 @@ namespace AZ::Render
                     }
                     auto group = AZStd::make_shared<Group>();
                     group->m_data = &data;
+                    group->m_canFade = CanFade(data.m_drawPacket);
                     if (m_freeGroups.empty())
                     {
                         group->m_slot = static_cast<uint32_t>(m_groups.size());
@@ -271,7 +288,7 @@ namespace AZ::Render
                 {
                     return false;
                 }
-                model.m_groups[groupCount++] = group->m_slot;
+                model.m_groups[groupCount++] = group->m_slot | (group->m_canFade ? GroupFadesFlag : 0);
             }
             target.m_groupCount = groupCount - target.m_firstGroup;
         }
@@ -493,10 +510,20 @@ namespace AZ::Render
         setConstant("m_hasExcludeFrustum", exclude ? 1u : 0u);
 
         const Matrix4x4& viewToClip = view.GetViewToClipMatrix();
-        const float xScale = Abs(viewToClip.GetElement(0, 0));
+        const auto getAllowedError = [](const RPI::View& source)
+        {
+            const float xScale = Abs(source.GetViewToClipMatrix().GetElement(0, 0));
+            return xScale > 0.0f ? source.GetMaxLodError() * 2.0f / xScale : 0.0f;
+        };
         setConstant("m_cameraPosition", view.GetViewToWorldMatrix().GetTranslation());
         setConstant("m_yScale", viewToClip.GetElement(1, 1));
-        setConstant("m_allowedError", xScale > 0.0f ? view.GetMaxLodError() * 2.0f / xScale : 0.0f);
+        setConstant("m_allowedError", getAllowedError(view));
+        // Both lods are drawn during a fade. Shadow maps are soft, so a short fade is enough there.
+        setConstant("m_lodFade", (view.GetUsageFlags() & RPI::View::UsageCamera) != 0 ? 0.15f : 0.04f);
+        const RPI::View* lodCamera = view.GetLodCamera();
+        setConstant("m_lodCameraPosition", lodCamera ? lodCamera->GetViewToWorldMatrix().GetTranslation() : Vector3::CreateZero());
+        setConstant("m_lodCameraAllowedError", lodCamera ? getAllowedError(*lodCamera) : 0.0f);
+        setConstant("m_lodCameraIsPerspective", lodCamera && lodCamera->GetViewToClipMatrix().GetElement(3, 3) == 0.0f ? 1u : 0u);
         setConstant("m_isPerspective", viewToClip.GetElement(3, 3) == 0.0f ? 1u : 0u);
         setConstant("m_objectCount", static_cast<uint32_t>(m_objects.size()));
         setConstant("m_viewUsage", static_cast<uint32_t>(view.GetUsageFlags()));

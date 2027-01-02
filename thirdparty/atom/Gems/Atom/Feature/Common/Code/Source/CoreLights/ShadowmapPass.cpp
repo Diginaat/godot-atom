@@ -85,6 +85,7 @@ namespace AZ
 
         void ShadowmapPass::BuildInternal()
         {
+            m_isDrawn = false;
             RPI::Ptr<RPI::ParentPass> parentPass = GetParent();
             if (!parentPass)
             {
@@ -216,8 +217,27 @@ namespace AZ
             Base::SubmitDrawItems(context, startIndex, endIndex, offset);
         }
 
+        void ShadowmapPass::SetIsWaiting(bool isWaiting)
+        {
+            m_isWaiting = isWaiting;
+            m_isDrawn = m_isDrawn && isWaiting;
+        }
+
+        void ShadowmapPass::FrameBeginInternal(FramePrepareParams params)
+        {
+            if (!m_isWaiting)
+            {
+                Base::FrameBeginInternal(params);
+            }
+        }
+
         void ShadowmapPass::FrameEndInternal()
         {
+            if (m_isWaiting)
+            {
+                return;
+            }
+            m_isDrawn = true;
             if (m_clearShadowDrawPacket)
             {
                 // If m_clearShadowDrawPacket is valid, then this pass would have rendered this frame if

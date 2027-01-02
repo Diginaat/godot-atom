@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define SPEED_ATOM_SCENE_VERSION 29u
+#define SPEED_ATOM_SCENE_VERSION 30u
 
 /*
  * Value for SpeedAtomProbeConfig::flags: the host fills the scene. mesh_count may then be 0 (meshes == NULL),
@@ -145,6 +145,7 @@ enum SpeedAtomOpacityMode {
 #define SPEED_ATOM_MATERIAL_ENHANCED \
     (SPEED_ATOM_MATERIAL_ANISOTROPY | SPEED_ATOM_MATERIAL_SUBSURFACE | SPEED_ATOM_MATERIAL_BACKLIGHT | SPEED_ATOM_MATERIAL_TRANSMITTANCE)
 
+#define SPEED_ATOM_MATERIAL_WRITES_DEPTH 0x10000u /* its shader changes the depth; only with SPEED_ATOM_OPACITY_CUTOUT */
 #define SPEED_ATOM_MATERIAL_BACK_ONLY 0x8000u /* only the back of the triangles is visible; not with DOUBLE_SIDED */
 
 /* One of the shaders of Atom's material types HostShader or HostShaderEnhanced, with the code of the host in it. DXIL; the offsets are pairs of a
@@ -287,6 +288,7 @@ typedef struct SpeedAtomSceneInstance {
     const SpeedAtomScenePose* pose; /* NULL = no skeleton or blend shapes. Ignored for copies and rigid meshes */
     uint32_t flags;    /* SPEED_ATOM_INSTANCE_* */
     uint32_t shader_data; /* for the shaders of the host: HostVertex::instanceData. Below 2^24 */
+    float range_end;   /* metres; not drawn when the camera is farther away. Fades out before, if it is cut out. 0 = no limit */
 } SpeedAtomSceneInstance;
 
 #define SPEED_ATOM_SCENE_MAX_COPIES 1048576u

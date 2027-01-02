@@ -39,7 +39,10 @@
 #include <AzCore/IO/Streamer/StreamerComponent.h>
 #include <AzCore/Jobs/JobManagerComponent.h>
 #include <AzCore/Module/Module.h>
+#include <AzCore/Script/ScriptAsset.h>
+#include <AzCore/Script/ScriptContext.h>
 #include <AzCore/Script/ScriptSystemComponent.h>
+#include <AzCore/Script/lua/lua.h>
 #include <AzCore/Settings/SettingsRegistry.h>
 #include <AzCore/Settings/SettingsRegistryMergeUtils.h>
 #include <AzCore/Task/TaskGraphSystemComponent.h>
@@ -114,7 +117,7 @@ namespace
 
     // What is made here. Without a source file anymore, these files are removed from the result.
     const std::set<std::string> kMadeExtensions = { ".attimage", ".azasset", ".azmaterial", ".azmaterialtype", ".azshader",
-        ".azshadervariant", ".pass" };
+        ".azshadervariant", ".luac", ".pass" };
 
     fs::path ToPath(const std::string& text)
     {
@@ -274,6 +277,55 @@ namespace
     {
         static MessageReceiver* receiver = new MessageReceiver;
         return *receiver;
+    }
+
+    int WriteLua(lua_State*, const void* data, size_t size, void* stream)
+    {
+        return static_cast<AZ::IO::GenericStream*>(stream)->Write(size, data) == size ? 0 : 1;
+    }
+
+    // Compiles the scripts that switch the shaders of a material on and off. In O3DE this is a part of the LmbrCentral gem. The scripts
+    // of Atom do not use other scripts.
+    AssetBuilderSDK::AssetBuilderDesc GetScriptBuilder()
+    {
+        AssetBuilderSDK::AssetBuilderDesc builder;
+        builder.m_name = "Lua";
+        builder.m_version = 1;
+        builder.m_busId = AZ::Uuid::CreateName("Atom Lua Builder");
+        builder.m_patterns.push_back({ "*.lua", AssetBuilderSDK::AssetBuilderPattern::PatternType::Wildcard });
+        builder.m_createJobFunction = [](const AssetBuilderSDK::CreateJobsRequest&, AssetBuilderSDK::CreateJobsResponse& response)
+        {
+            AssetBuilderSDK::JobDescriptor job;
+            job.m_jobKey = "Lua Compile";
+            job.SetPlatformIdentifier(kPlatform);
+            response.m_createJobOutputs.push_back(job);
+            response.m_result = AssetBuilderSDK::CreateJobsResultCode::Success;
+        };
+        builder.m_processJobFunction = [](const AssetBuilderSDK::ProcessJobRequest& request, AssetBuilderSDK::ProcessJobResponse& response)
+        {
+            response.m_resultCode = AssetBuilderSDK::ProcessJobResult_Failed;
+            AZ::LuaScriptData data;
+            data.m_debugName = ToAz("@" + Lower(ToText(request.m_sourceFile)));
+            AZ::ScriptContext context(AZ::DefaultScriptContextId);
+            AZ::IO::FileIOStream input(request.m_fullPath.c_str(), AZ::IO::OpenMode::ModeRead | AZ::IO::OpenMode::ModeBinary);
+            if (!input.IsOpen() || !context.LoadFromStream(&input, data.m_debugName.c_str(), "t"))
+            {
+                AZ_Error("Lua", false, "%s", input.IsOpen() ? lua_tostring(context.NativeContext(), -1) : "The script cannot be read.");
+                return;
+            }
+            AZ::IO::ByteContainerStream<AZStd::vector<char>> script = data.CreateScriptWriteStream();
+            const fs::path name = ToPath(ToText(request.m_sourceFile)).filename().replace_extension(".luac");
+            const AZStd::string path = request.m_tempDirPath + "/" + ToAz(ToText(name));
+            if (lua_dump(context.NativeContext(), WriteLua, &script, 0) != 0 ||
+                !AZ::Utils::SaveObjectToFile(path, AZ::DataStream::ST_BINARY, &data))
+            {
+                AZ_Error("Lua", false, "The compiled script cannot be written.");
+                return;
+            }
+            response.m_outputProducts.push_back({ path, azrtti_typeid<AZ::ScriptAsset>(), AZ::ScriptAsset::CompiledAssetSubId });
+            response.m_resultCode = AssetBuilderSDK::ProcessJobResult_Success;
+        };
+        return builder;
     }
 
     class BuilderApplication final : public AtomApplication
@@ -480,6 +532,7 @@ namespace
             }
 
             using namespace AZ::RPI;
+            RegisterBuilderInformation(GetScriptBuilder());
             m_materialBuilder.RegisterBuilder();
             m_materialTypeBuilder.RegisterBuilder();
             m_anyAssetBuilder.RegisterBuilder();
@@ -547,13 +600,21 @@ namespace
                 FindSources(m_folders[i], sources);
             }
 
+            // Material types read the compiled scripts, and a part of what is in them becomes a part of the material type.
+            std::vector<Job*> scriptJobs;
             // Material types first give source files: shaders for every pass, and a material type that uses them.
             std::vector<Job*> firstJobs;
             std::vector<Job*> otherJobs;
             for (Job* job : CreateJobs(sources))
             {
                 const bool first = job->description.GetPlatformIdentifier() == AssetBuilderSDK::CommonPlatformName;
-                (first ? firstJobs : otherJobs).push_back(job);
+                const bool script = Extension(job->source.file) == ".lua";
+                (script ? scriptJobs : (first ? firstJobs : otherJobs)).push_back(job);
+            }
+            RunJobs(scriptJobs, 1);
+            for (const Job* job : scriptJobs)
+            {
+                m_scriptHash = Combine(job->fingerprint, m_scriptHash);
             }
             RunJobs(firstJobs, 1); // They share O3DE's script context.
             sources.clear();
@@ -840,6 +901,10 @@ namespace
             }
             std::sort(hashes.begin(), hashes.end());
             AZ::u64 result = HashFile(job.source.GetFullPath(), seed);
+            if (Extension(job.source.file) == ".materialtype")
+            {
+                result = Combine(m_scriptHash, result);
+            }
             for (const AZ::u64 hash : hashes)
             {
                 result = Combine(hash, result);
@@ -913,7 +978,16 @@ namespace
             AssetBuilderSDK::ProcessJobResponse response;
             std::string messages;
             tMessages = &messages;
-            job.builder->m_processJobFunction(request, response);
+            {
+                // All material types and materials run their scripts in the same script context of O3DE.
+                const std::string extension = Extension(job.source.file);
+                std::unique_lock<std::mutex> lock(m_scriptMutex, std::defer_lock);
+                if (extension == ".materialtype" || extension == ".material")
+                {
+                    lock.lock();
+                }
+                job.builder->m_processJobFunction(request, response);
+            }
             tMessages = nullptr;
             job.failed = response.m_resultCode != AssetBuilderSDK::ProcessJobResult_Success || !TakeProducts(job, response, temporaryPath, messages);
             fs::remove_all(temporaryPath, error);
@@ -1262,6 +1336,8 @@ namespace
         std::mutex m_hashMutex;
         std::map<std::string, AZ::u64> m_fileHashes;
         AZ::u64 m_toolHash = 0;
+        AZ::u64 m_scriptHash = 0;
+        std::mutex m_scriptMutex;
         std::mutex m_catalogMutex;
         AzFramework::AssetRegistry m_catalog;
         std::mutex m_messageMutex;
